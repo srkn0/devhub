@@ -1,0 +1,38 @@
+{
+  "name": "devhub",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "check-types": "turbo check-types",
+    "dev:web": "turbo -F web dev",
+    "dev:server": "turbo -F server dev",
+    "db:push": "turbo -F @devhub/db db:push",
+    "db:studio": "turbo -F @devhub/db db:studio",
+    "db:generate": "turbo -F @devhub/db db:generate",
+    "db:migrate": "turbo -F @devhub/db db:migrate",
+    "db:start": "turbo -F @devhub/db db:start",
+    "db:watch": "turbo -F @devhub/db db:watch",
+    "db:stop": "turbo -F @devhub/db db:stop",
+    "db:down": "turbo -F @devhub/db db:down",
+    "check": "biome check --write ."
+  },
+  "dependencies": {
+    "@devhub/env": "workspace:*",
+    "dotenv": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.2.0",
+    "@devhub/config": "workspace:*",
+    "@types/node": "^22.13.14",
+    "turbo": "^2.8.12",
+    "typescript": "catalog:"
+  },
+  "packageManager": "pnpm@10.28.2"
+}
