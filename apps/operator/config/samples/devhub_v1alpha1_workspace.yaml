@@ -1,0 +1,18 @@
+apiVersion: devhub.srkn.me/v1alpha1
+kind: Workspace
+metadata:
+  labels:
+    app.kubernetes.io/name: devhub-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: workspace-sample
+spec:
+  repositories:
+    - url: git@github.com:srkn0/doclee.git
+      branch: main
+    - url: git@github.com:srkn0/homelab-k8s.git
+      branch: main
+  resources:
+    cpu: "500m"
+    memory: "128Mi"
+  sshKeySecretRef:
+    name: my-ssh-secret
