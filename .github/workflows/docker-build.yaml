@@ -1,0 +1,314 @@
+name: Docker Build (Affected Apps)
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      app:
+        description: 'Select app to build (leave empty for affected detection)'
+        required: false
+        type: choice
+        default: ''
+        options:
+          - ''
+          - web
+          - server
+          - docs
+          - operator
+      force-build-all:
+        description: 'Force build all apps (ignore affected detection)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write  # Required for pushing to ghcr.io
+  pull-requests: write  # For PR comments with image tags
+
+concurrency:
+  group: docker-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  # Change this to your GitHub username/org
+  REGISTRY_NAMESPACE: ${{ github.repository_owner }}
+
+jobs:
+  detect-affected:
+    name: Detect Affected Apps
+    runs-on: ubuntu-latest
+    outputs:
+      affected-apps: ${{ steps.affected.outputs.apps }}
+      has-affected: ${{ steps.affected.outputs.has-affected }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 0  # Required for Turborepo affected detection
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6.2.0
+        with:
+          node-version: '24'
+
+      - name: Enable pnpm
+        run: corepack enable pnpm
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: |
+          echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v5.0.3
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Determine affected apps
+        id: affected
+        run: |
+          if [ "${{ github.event_name }}" == "pull_request" ]; then
+            BASE_REF="origin/${{ github.base_ref }}"
+          else
+            BASE_REF="origin/main~1"
+          fi
+
+          echo "=== Turborepo Affected Detection ==="
+          echo "Event: ${{ github.event_name }}"
+          echo "Base ref: $BASE_REF"
+          echo ""
+
+          SELECTED_APP="${{ github.event.inputs.app }}"
+          if [ -n "$SELECTED_APP" ]; then
+            echo "Building selected app: $SELECTED_APP"
+            AFFECTED_APPS="[\"$SELECTED_APP\"]"
+            HAS_AFFECTED="true"
+          elif [ "${{ github.event.inputs.force-build-all }}" == "true" ]; then
+            echo "Force building all apps (workflow_dispatch override)"
+            AFFECTED_APPS='["web","server","docs","operator"]'
+            HAS_AFFECTED="true"
+          else
+            DRY_RUN=$(pnpm turbo run build --filter="[$BASE_REF...HEAD]" --dry=json 2>&1 || echo '{}')
+            echo "Raw Turbo output:"
+            echo "$DRY_RUN" | head -50
+            echo ""
+
+            AFFECTED_APPS=$(echo "$DRY_RUN" | jq -c '[.packages // [] | .[] | select(. == "web" or . == "server" or . == "docs")]')
+
+            CHANGED_FILES=$(git diff --name-only "$BASE_REF" HEAD -- operator/ 2>/dev/null || true)
+            if [ -n "$CHANGED_FILES" ]; then
+              echo "operator has changed files, adding to affected list"
+              AFFECTED_APPS=$(echo "$AFFECTED_APPS" | jq -c '. + ["operator"] | unique')
+            fi
+
+            if [ "$AFFECTED_APPS" == "[]" ] || [ "$AFFECTED_APPS" == "null" ]; then
+              echo "No affected apps with Dockerfiles"
+              AFFECTED_APPS="[]"
+              HAS_AFFECTED="false"
+            else
+              echo "Affected apps with Dockerfiles: $AFFECTED_APPS"
+              HAS_AFFECTED="true"
+            fi
+          fi
+
+          echo "apps=$AFFECTED_APPS" >> "$GITHUB_OUTPUT"
+          echo "has-affected=$HAS_AFFECTED" >> "$GITHUB_OUTPUT"
+
+          echo ""
+          echo "=== Final Output ==="
+          echo "Affected apps: $AFFECTED_APPS"
+          echo "Has affected: $HAS_AFFECTED"
+
+  build-and-push:
+    name: Build ${{ matrix.app }}
+    needs: detect-affected
+    if: needs.detect-affected.outputs.has-affected == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJson(needs.detect-affected.outputs.affected-apps) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3.12.0
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3.7.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve Dockerfile path
+        id: dockerfile
+        run: |
+          APP="${{ matrix.app }}"
+          echo "path=apps/${APP}/Dockerfile" >> "$GITHUB_OUTPUT"
+          echo "Dockerfile path: $(grep path "$GITHUB_OUTPUT" | tail -1)"
+
+      - name: Generate image metadata
+        id: meta
+        run: |
+          APP_NAME="${{ matrix.app }}"
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+
+          # Base image name
+          IMAGE_NAME="${{ env.REGISTRY }}/${{ env.REGISTRY_NAMESPACE }}/${APP_NAME}"
+
+          # Generate tags based on context
+          if [ "${{ github.event_name }}" == "pull_request" ]; then
+            # PR builds: app:branch-name-abc1234 (using source branch name)
+            BRANCH_NAME=$(echo "${{ github.head_ref }}" | sed 's/[^a-zA-Z0-9_-]/-/g')
+            TAGS="${IMAGE_NAME}:${BRANCH_NAME}-${SHORT_SHA}"
+          elif [ "${{ github.ref }}" == "refs/heads/main" ]; then
+            # Main branch: app:main-abc1234, app:latest
+            TAGS="${IMAGE_NAME}:main-${SHORT_SHA},${IMAGE_NAME}:latest"
+          else
+            # Feature branch: app:branch-name-abc1234
+            BRANCH_NAME=$(echo "${{ github.ref_name }}" | sed 's/[^a-zA-Z0-9_-]/-/g')
+            TAGS="${IMAGE_NAME}:${BRANCH_NAME}-${SHORT_SHA}"
+          fi
+
+          {
+            echo "tags=${TAGS}"
+            echo "image-name=${IMAGE_NAME}"
+            echo "short-sha=${SHORT_SHA}"
+            echo "branch-name=${BRANCH_NAME}"
+          } >> "$GITHUB_OUTPUT"
+
+          # Print for debugging
+          echo "Image tags: ${TAGS}"
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6.19.2
+        with:
+          context: .
+          file: ${{ steps.dockerfile.outputs.path }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ github.event.repository.updated_at }}
+
+      - name: Generate image summary
+        run: |
+          # Get the first tag from the list
+          FIRST_TAG=$(echo "${{ steps.meta.outputs.tags }}" | cut -d',' -f1)
+
+          {
+            cat <<EOF
+          ## 🐳 Docker Image Built: \`${{ matrix.app }}\`
+
+          **Image:** \`${{ steps.meta.outputs.image-name }}\`
+
+          **Tags:**
+          EOF
+
+            # Split tags and format as list
+            IFS=',' read -ra TAG_ARRAY <<< "${{ steps.meta.outputs.tags }}"
+            for tag in "${TAG_ARRAY[@]}"; do
+              echo "- \`${tag}\`"
+            done
+
+            cat <<EOF
+
+          **Pull command:**
+          \`\`\`bash
+          docker pull ${FIRST_TAG}
+          \`\`\`
+
+          **Run command:**
+          \`\`\`bash
+          docker run --rm -p 3000:3000 ${FIRST_TAG}
+          \`\`\`
+          EOF
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  comment-pr:
+    name: Comment on PR
+    needs: [detect-affected, build-and-push]
+    if: github.event_name == 'pull_request' && needs.detect-affected.outputs.has-affected == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment PR with image tags
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const apps = ${{ needs.detect-affected.outputs.affected-apps }};
+            const shortSha = '${{ github.sha }}'.substring(0, 7);
+            const prNumber = context.payload.pull_request.number;
+            const owner = context.repo.owner;
+            const branchName = context.payload.pull_request.head.ref.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+            let comment = '## 🐳 Docker Images Built\n\n';
+            comment += `Built **${apps.length}** affected app(s) for this PR:\n\n`;
+
+            apps.forEach(app => {
+              const imageTag = `ghcr.io/${owner}/${app}:${branchName}-${shortSha}`;
+              comment += `### \`${app}\`\n`;
+              comment += '```bash\n';
+              comment += `docker pull ${imageTag}\n`;
+              comment += '```\n\n';
+            });
+
+            comment += '---\n';
+            comment += '_Images are automatically cleaned up by retention policy._';
+
+            github.rest.issues.createComment({
+              issue_number: prNumber,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+
+  summary:
+    name: Build Summary
+    needs: [detect-affected, build-and-push]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate summary
+        run: |
+          if [ "${{ needs.detect-affected.outputs.has-affected }}" == "false" ]; then
+            {
+              echo "## ✅ No Affected Apps"
+              echo ""
+              echo "No apps were affected by this change. Docker builds were skipped."
+            } >> "$GITHUB_STEP_SUMMARY"
+          elif [ "${{ needs.build-and-push.result }}" == "success" ]; then
+            {
+              echo "## ✅ All Affected Apps Built Successfully"
+              echo ""
+              echo "Affected apps: ${{ needs.detect-affected.outputs.affected-apps }}"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## ❌ Build Failed"
+              echo ""
+              echo "Some Docker builds failed. Check the logs above for details."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
