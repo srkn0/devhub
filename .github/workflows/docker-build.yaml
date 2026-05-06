@@ -101,7 +101,7 @@ jobs:
             AFFECTED_APPS='["web","server","docs","operator"]'
             HAS_AFFECTED="true"
           else
-            DRY_RUN=$(pnpm turbo run build --filter="[$BASE_REF...HEAD]" --dry=json 2>&1 || echo '{}')
+            DRY_RUN=$(pnpm turbo run build --filter="[$BASE_REF...HEAD]" --dry-run=json 2>/dev/null || echo '{}')
             echo "Raw Turbo output:"
             echo "$DRY_RUN" | head -50
             echo ""
