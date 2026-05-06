@@ -75,7 +75,7 @@ jobs:
             ${{ runner.os }}-pnpm-store-
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Determine affected apps
         id: affected
@@ -171,7 +171,7 @@ jobs:
           SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
 
           # Base image name
-          IMAGE_NAME="${{ env.REGISTRY }}/${{ env.REGISTRY_NAMESPACE }}/${APP_NAME}"
+          IMAGE_NAME="${{ env.REGISTRY }}/${{ env.REGISTRY_NAMESPACE }}/devhub-${APP_NAME}"
 
           # Generate tags based on context
           if [ "${{ github.event_name }}" == "pull_request" ]; then
@@ -268,7 +268,7 @@ jobs:
             comment += `Built **${apps.length}** affected app(s) for this PR:\n\n`;
 
             apps.forEach(app => {
-              const imageTag = `ghcr.io/${owner}/${app}:${branchName}-${shortSha}`;
+              const imageTag = `ghcr.io/${owner}/devhub-${app}:${branchName}-${shortSha}`;
               comment += `### \`${app}\`\n`;
               comment += '```bash\n';
               comment += `docker pull ${imageTag}\n`;
