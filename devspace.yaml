@@ -1,0 +1,114 @@
+version: v2beta1
+name: devhub
+
+commands:
+  up: |-
+    flux suspend kustomization app -n devhub && devspace dev
+  down: |-
+    devspace reset pods && flux resume kustomization app -n devhub
+
+dev:
+  web:
+    labelSelector:
+      app: web
+    namespace: devhub
+    devImage: node:24
+    workingDir: /app
+    command:
+      - sh
+      - -c
+      - |
+        echo 'Waiting for sync...' && while [ ! -f package.json ]; do sleep 1; done
+        echo 'Sync complete.'
+        mkdir -p apps/server && echo 'DATABASE_URL="postgresql://dummy:dummy@localhost:5432/dummy"' > apps/server/.env
+        mkdir -p apps/web && echo "NEXT_PUBLIC_SERVER_URL=${NEXT_PUBLIC_SERVER_URL}" > apps/web/.env
+        corepack enable pnpm && pnpm install --frozen-lockfile
+        cd apps/web && npx next dev --port 3000
+    env:
+      - name: NODE_ENV
+        value: development
+    sync:
+      - path: ./:/app
+        excludePaths:
+          - .git/
+          - .claude/
+          - .claudeignore
+          - .devspace/
+          - .github/
+          - .nx/
+          - .turbo/
+          - .venv/
+          - .vscode/
+          - "**/node_modules/"
+          - "**/.next/"
+          - "**/dist/"
+          - "**/tmp/"
+          - "**/Dockerfile"
+          - "**/.env"
+          - "**/.env.*"
+          - CLAUDE.md
+          - README.md
+          - .mcp.json
+          - .dockerignore
+          - .prettierignore
+          - .prettierrc
+          - .gitignore
+        initialSync: mirrorLocal
+        startContainer: true
+    persistPaths:
+      - path: /app/node_modules
+      - path: /app/apps/web/node_modules
+
+  server:
+    labelSelector:
+      app: server
+    namespace: devhub
+    devImage: node:24
+    workingDir: /app
+    command:
+      - sh
+      - -c
+      - |
+        echo 'Waiting for sync...' && while [ ! -f package.json ]; do sleep 1; done
+        echo 'Sync complete.'
+        mkdir -p apps/server
+        echo "DATABASE_URL=${DATABASE_URL}" > apps/server/.env
+        echo "BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}" >> apps/server/.env
+        echo "BETTER_AUTH_URL=${BETTER_AUTH_URL}" >> apps/server/.env
+        echo "CORS_ORIGIN=${CORS_ORIGIN}" >> apps/server/.env
+        corepack enable pnpm && pnpm install --frozen-lockfile
+        pnpm dev:server
+    env:
+      - name: NODE_ENV
+        value: development
+    sync:
+      - path: ./:/app
+        excludePaths:
+          - .git/
+          - .claude/
+          - .claudeignore
+          - .devspace/
+          - .github/
+          - .nx/
+          - .turbo/
+          - .venv/
+          - .vscode/
+          - "**/node_modules/"
+          - "**/.next/"
+          - "**/dist/"
+          - "**/tmp/"
+          - "**/Dockerfile"
+          - "**/.env"
+          - "**/.env.*"
+          - CLAUDE.md
+          - README.md
+          - .mcp.json
+          - .dockerignore
+          - .prettierignore
+          - .prettierrc
+          - .gitignore
+        initialSync: mirrorLocal
+        startContainer: true
+    persistPaths:
+      - path: /app/node_modules
+      - path: /app/apps/server/node_modules
