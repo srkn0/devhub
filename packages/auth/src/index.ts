@@ -29,6 +29,9 @@ export function createAuth() {
         httpOnly: true,
       },
     },
+    // enableSessionForAPIKeys: @better-auth/api-key@1.6.10 has no verifyApiKey() — keys are
+    // hashed so direct DB lookup isn't viable. Drop this once the package ships a server-side
+    // verify function and replace with an explicit verifyApiKey call in context.ts.
     plugins: [admin(), apiKey({ enableSessionForAPIKeys: true })],
   });
 }
