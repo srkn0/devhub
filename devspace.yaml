@@ -1,16 +1,12 @@
 version: v2beta1
 name: devhub
 
-initCommands:
-  - command: sh
-    args:
-      - -c
-      - cd apps/operator && make install
+hooks:
+  - events: ["before:devCommand"]
+    command: "cd apps/operator && make install"
     name: install-crds
-  - command: sh
-    args:
-      - -c
-      - kubectl apply -k apps/operator/config/dev
+  - events: ["before:devCommand"]
+    command: "kubectl apply -k apps/operator/config/dev"
     name: apply-operator-rbac
 
 commands:
@@ -131,7 +127,7 @@ dev:
 
   operator:
     labelSelector:
-      control-plane: controller-manager
+      app: operator
     namespace: devhub
     devImage: golang:1.24
     workingDir: /workspace
