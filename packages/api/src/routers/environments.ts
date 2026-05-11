@@ -22,38 +22,14 @@ interface DevEnvList {
 
 export const environmentsRouter = router({
   list: adminProcedure.query(async ({ ctx }) => {
+    let list: DevEnvList;
     try {
       const { body } = await ctx.k8sCustomObjects.listClusterCustomObject(
         DEVENV_GROUP,
         DEVENV_VERSION,
         DEVENV_PLURAL,
       );
-      const list = body as unknown as DevEnvList;
-
-      const envRecords = await prisma.environment.findMany({
-        select: { envName: true, orgId: true },
-      });
-      const memberCounts = await prisma.member.groupBy({
-        by: ["organizationId"],
-        where: { organizationId: { in: envRecords.map((e) => e.orgId) } },
-        _count: { id: true },
-      });
-      const countByOrg = Object.fromEntries(
-        memberCounts.map((m) => [m.organizationId, m._count.id]),
-      );
-      const orgIdByEnv = Object.fromEntries(envRecords.map((e) => [e.envName, e.orgId]));
-
-      return (list.items ?? []).map((item) => {
-        const orgId = orgIdByEnv[item.metadata.name];
-        return {
-          name: item.metadata.name,
-          ownerEmail: item.spec.ownerEmail,
-          phase: item.status?.phase ?? "Unknown",
-          namespaceName: item.status?.namespaceName ?? "",
-          createdAt: item.metadata.creationTimestamp,
-          memberCount: orgId ? (countByOrg[orgId] ?? 0) : 0,
-        };
-      });
+      list = body as unknown as DevEnvList;
     } catch (err) {
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",
@@ -61,6 +37,31 @@ export const environmentsRouter = router({
         cause: err,
       });
     }
+
+    const envRecords = await prisma.environment.findMany({
+      select: { envName: true, orgId: true },
+    });
+    const memberCounts = await prisma.member.groupBy({
+      by: ["organizationId"],
+      where: { organizationId: { in: envRecords.map((e) => e.orgId) } },
+      _count: { id: true },
+    });
+    const countByOrg = Object.fromEntries(
+      memberCounts.map((m) => [m.organizationId, m._count.id]),
+    );
+    const orgIdByEnv = Object.fromEntries(envRecords.map((e) => [e.envName, e.orgId]));
+
+    return (list.items ?? []).map((item) => {
+      const orgId = orgIdByEnv[item.metadata.name];
+      return {
+        name: item.metadata.name,
+        ownerEmail: item.spec.ownerEmail,
+        phase: item.status?.phase ?? "Unknown",
+        namespaceName: item.status?.namespaceName ?? "",
+        createdAt: item.metadata.creationTimestamp,
+        memberCount: orgId ? (countByOrg[orgId] ?? 0) : 0,
+      };
+    });
   }),
 
   create: adminProcedure
@@ -70,7 +71,7 @@ export const environmentsRouter = router({
           .string()
           .min(2)
           .max(40)
-          .regex(/^[a-z0-9-]+$/, "Lowercase alphanumeric and hyphens only"),
+          .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/, "Lowercase alphanumeric and hyphens only, no leading/trailing hyphens"),
         ownerEmail: z.string().email(),
       }),
     )
@@ -139,6 +140,7 @@ export const environmentsRouter = router({
       return { name: input.name, ownerEmail: input.ownerEmail };
     }),
 
+  // Intentionally idempotent: safe to call on already-deleted environments.
   delete: adminProcedure
     .input(z.object({ name: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
