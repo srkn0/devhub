@@ -1,0 +1,16 @@
+root = "."
+tmp_dir = "/tmp/air"
+
+[build]
+  cmd = "go build -o /tmp/manager ./cmd/main.go"
+  bin = "/tmp/manager"
+  args_bin = ["--leader-elect", "--health-probe-bind-address=:8081"]
+  include_ext = ["go"]
+  exclude_dir = ["bin", "test", "vendor", "config"]
+  delay = 1000
+
+[log]
+  time = true
+
+[misc]
+  clean_on_exit = true

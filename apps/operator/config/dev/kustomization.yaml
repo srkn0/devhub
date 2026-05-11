@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: devhub
+
+resources:
+  - ../rbac
+
+patches:
+  # Override ServiceAccount namespace in ClusterRoleBinding subjects
+  # (generated manifests default to "system")
+  - patch: |-
+      - op: replace
+        path: /subjects/0/namespace
+        value: devhub
+    target:
+      group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+  # Override ServiceAccount namespace in RoleBinding subjects
+  - patch: |-
+      - op: replace
+        path: /subjects/0/namespace
+        value: devhub
+    target:
+      group: rbac.authorization.k8s.io
+      kind: RoleBinding

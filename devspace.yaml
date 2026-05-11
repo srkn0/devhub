@@ -1,11 +1,27 @@
 version: v2beta1
 name: devhub
 
+initCommands:
+  - command: sh
+    args:
+      - -c
+      - cd apps/operator && make install
+    name: install-crds
+  - command: sh
+    args:
+      - -c
+      - kubectl apply -k apps/operator/config/dev
+    name: apply-operator-rbac
+
 commands:
   up: |-
     flux suspend kustomization app -n devhub && devspace dev
   down: |-
     devspace reset pods && flux resume kustomization app -n devhub
+  regen-crds: |-
+    cd apps/operator && make generate manifests install
+  apply-manifests: |-
+    kubectl apply -k apps/operator/config/dev
 
 dev:
   web:
@@ -112,3 +128,30 @@ dev:
     persistPaths:
       - path: /app/node_modules
       - path: /app/apps/server/node_modules
+
+  operator:
+    labelSelector:
+      control-plane: controller-manager
+    namespace: devhub
+    devImage: golang:1.24
+    workingDir: /workspace
+    command:
+      - sh
+      - -c
+      - |
+        echo 'Waiting for sync...' && while [ ! -f cmd/main.go ]; do sleep 1; done
+        echo 'Installing air...'
+        go install github.com/air-verse/air@latest
+        echo 'Starting operator with hot reload...'
+        air
+    sync:
+      - path: ./apps/operator/:/workspace
+        excludePaths:
+          - bin/
+          - test/
+          - "**/*_test.go"
+        initialSync: mirrorLocal
+        startContainer: true
+    persistPaths:
+      - path: /root/go/pkg/mod
+      - path: /root/.cache/go-build
