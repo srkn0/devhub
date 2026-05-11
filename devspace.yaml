@@ -140,9 +140,9 @@ dev:
       - |
         echo 'Waiting for sync...' && while [ ! -f cmd/main.go ]; do sleep 1; done
         echo 'Installing air...'
-        [ -f /root/go/bin/air ] || GOTOOLCHAIN=auto go install github.com/air-verse/air@latest
+        [ -f /go/bin/air ] || GOTOOLCHAIN=auto go install github.com/air-verse/air@latest
         echo 'Starting operator with hot reload...'
-        /root/go/bin/air
+        /go/bin/air
     sync:
       - path: ./apps/operator/:/workspace
         excludePaths:
@@ -152,6 +152,6 @@ dev:
         initialSync: mirrorLocal
         startContainer: true
     persistPaths:
-      - path: /root/go/pkg/mod
+      - path: /go/pkg/mod
       - path: /root/.cache/go-build
-      - path: /root/go/bin
+      - path: /go/bin
