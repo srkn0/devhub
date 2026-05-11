@@ -4,6 +4,37 @@
 ## Description
 // TODO(user): An in-depth paragraph about your project and overview of use
 
+## Dev Workflow (DevSpace)
+
+Live development against a real cluster with hot reload. Run from the **monorepo root**.
+
+**Start dev session:**
+```sh
+devspace run up
+```
+This suspends Flux (prevents GitOps from overwriting the pod), applies CRDs and RBAC into the `devhub` namespace, then starts DevSpace. The operator pod is swapped with a `golang:1.24` dev container, source files are synced in, and `air` watches for `.go` changes — rebuilding and restarting the manager automatically on every save.
+
+**When you add or change a CRD type** (`*_types.go`):
+```sh
+devspace run regen-crds
+```
+Runs `make generate manifests install` in sequence: regenerates deepcopy functions, regenerates CRD YAML, and applies the updated CRD to the cluster. `air` then picks up the Go file changes and rebuilds.
+
+**Re-apply RBAC outside a dev session:**
+```sh
+devspace run apply-manifests
+```
+
+**Stop dev session:**
+```sh
+devspace run down
+```
+Resets pods (restores original containers) and resumes Flux.
+
+> **Note:** The operator Deployment must specify `serviceAccountName: controller-manager` so the pod gets the RBAC permissions applied by `config/dev/`.
+
+---
+
 ## Getting Started
 
 ### Prerequisites
