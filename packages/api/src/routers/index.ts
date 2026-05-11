@@ -1,4 +1,5 @@
 import { protectedProcedure, publicProcedure, router } from "../index";
+import { environmentsRouter } from "./environments";
 import { todoRouter } from "./todo";
 
 export const appRouter = router({
@@ -12,5 +13,6 @@ export const appRouter = router({
     };
   }),
   todo: todoRouter,
+  environment: environmentsRouter,
 });
 export type AppRouter = typeof appRouter;
