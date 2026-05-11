@@ -1,5 +1,6 @@
 import { createContext } from "@devhub/api/context";
 import { appRouter } from "@devhub/api/routers/index";
+import { k8sCustomObjects, k8sCoreV1 } from "./k8s";
 import { auth } from "@devhub/auth";
 import { env } from "@devhub/env/server";
 import { trpcServer } from "@hono/trpc-server";
@@ -43,7 +44,7 @@ app.use(
   trpcServer({
     router: appRouter,
     createContext: (_opts, context) => {
-      return createContext({ context });
+      return createContext({ context, k8sCustomObjects, k8sCoreV1 });
     },
   }),
 );

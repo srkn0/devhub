@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "@devhub/config": "workspace:*",
+    "@kubernetes/client-node": "^0.21.0",
     "hono": "catalog:",
     "typescript": "catalog:"
   }
