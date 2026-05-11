@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@devhub/ui/components/
 import { Input } from "@devhub/ui/components/input";
 import { Label } from "@devhub/ui/components/label";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Loader2, Plus, Trash2, UserPlus, Zap } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, Plus, Trash2, UserPlus } from "lucide-react";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
@@ -174,7 +174,6 @@ export default function EnvironmentsClient() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [expandedEnv, setExpandedEnv] = useState<string | null>(null);
-  const [activating, setActivating] = useState<string | null>(null);
 
   const { data: session } = authClient.useSession();
   const activeOrgId = (session as { activeOrganizationId?: string } | null)?.activeOrganizationId;
@@ -204,19 +203,6 @@ export default function EnvironmentsClient() {
       onError: (err) => toast.error(err.message),
     }),
   );
-
-  async function activate(orgId: string, envName: string) {
-    setActivating(envName);
-    try {
-      await authClient.organization.setActive({ organizationId: orgId });
-      await session?.refetch?.();
-      toast.success(`Switched to ${envName}`);
-    } catch {
-      toast.error("Failed to switch environment");
-    } finally {
-      setActivating(null);
-    }
-  }
 
   return (
     <>
@@ -389,33 +375,16 @@ export default function EnvironmentsClient() {
                         className="px-4 py-2 text-right"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="flex items-center justify-end gap-1">
-                          {!isActive && env.orgId && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 px-2 text-xs"
-                              disabled={activating === env.name}
-                              onClick={() => activate(env.orgId!, env.name)}
-                            >
-                              {activating === env.name ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              ) : (
-                                <Zap className="h-3 w-3" />
-                              )}
-                            </Button>
-                          )}
-                          {env.myRole === "owner" && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7"
-                              onClick={() => setConfirmDelete(env.name)}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          )}
-                        </div>
+                        {env.myRole === "owner" && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7"
+                            onClick={() => setConfirmDelete(env.name)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
                       </td>
                     </tr>
                     {expandedEnv === env.name && (
