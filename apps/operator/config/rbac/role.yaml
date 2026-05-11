@@ -14,6 +14,18 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - namespaces
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - ""
+  resources:
   - pods
   verbs:
   - get
@@ -34,6 +46,7 @@ rules:
 - apiGroups:
   - devhub.srkn.me
   resources:
+  - developerenvironments
   - workspaces
   verbs:
   - create
@@ -46,14 +59,28 @@ rules:
 - apiGroups:
   - devhub.srkn.me
   resources:
+  - developerenvironments/finalizers
   - workspaces/finalizers
   verbs:
   - update
 - apiGroups:
   - devhub.srkn.me
   resources:
+  - developerenvironments/status
   - workspaces/status
   verbs:
   - get
   - patch
   - update
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch

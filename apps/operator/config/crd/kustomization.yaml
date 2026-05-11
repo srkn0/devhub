@@ -3,6 +3,7 @@
 # It should be run by config/default
 resources:
 - bases/devhub.srkn.me_workspaces.yaml
+- bases/devhub.srkn.me_developerenvironments.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

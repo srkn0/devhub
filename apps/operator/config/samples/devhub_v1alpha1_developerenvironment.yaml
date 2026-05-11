@@ -1,0 +1,6 @@
+apiVersion: devhub.srkn.me/v1alpha1
+kind: DeveloperEnvironment
+metadata:
+  name: alice-dev
+spec:
+  ownerEmail: alice@example.com
