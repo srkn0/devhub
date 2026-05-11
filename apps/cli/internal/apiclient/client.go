@@ -25,7 +25,7 @@ func (c *Client) Query(procedure string, input any, result any) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	req.Header.Set("x-api-key", c.APIKey)
 	if input != nil {
 		inputJSON, err := json.Marshal(input)
 		if err != nil {
@@ -53,7 +53,7 @@ func (c *Client) Mutation(procedure string, input any, result any) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	req.Header.Set("x-api-key", c.APIKey)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
