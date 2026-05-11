@@ -2,6 +2,8 @@ import { createPrismaClient } from "@devhub/db";
 import { env } from "@devhub/env/server";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { admin } from "better-auth/plugins";
+import { apiKey } from "@better-auth/api-key";
 
 export function createAuth() {
   const prisma = createPrismaClient();
@@ -10,7 +12,6 @@ export function createAuth() {
     database: prismaAdapter(prisma, {
       provider: "postgresql",
     }),
-
     trustedOrigins: [env.CORS_ORIGIN],
     emailAndPassword: {
       enabled: true,
@@ -24,7 +25,7 @@ export function createAuth() {
         httpOnly: true,
       },
     },
-    plugins: [],
+    plugins: [admin(), apiKey()],
   });
 }
 

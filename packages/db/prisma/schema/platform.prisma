@@ -1,0 +1,24 @@
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String
+  action     String
+  resourceId String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([resourceId])
+  @@map("audit_log")
+}
+
+model UserEnvironment {
+  id         String   @id @default(cuid())
+  userId     String
+  envName    String
+  ownerEmail String
+  createdAt  DateTime @default(now())
+
+  @@unique([envName])
+  @@index([userId])
+  @@map("user_environment")
+}
