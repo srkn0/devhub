@@ -6,7 +6,7 @@ import { Input } from "@devhub/ui/components/input";
 import { Label } from "@devhub/ui/components/label";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Loader2, Plus, Trash2, UserPlus } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
 import { trpc } from "@/utils/trpc";
@@ -268,9 +268,8 @@ export default function EnvironmentsClient() {
             </thead>
             <tbody>
               {environments.data?.map((env) => (
-                <>
+                <Fragment key={env.name}>
                   <tr
-                    key={env.name}
                     className="cursor-pointer border-b hover:bg-muted/30"
                     onClick={() => setExpandedEnv(expandedEnv === env.name ? null : env.name)}
                   >
@@ -318,7 +317,7 @@ export default function EnvironmentsClient() {
                       </td>
                     </tr>
                   )}
-                </>
+                </Fragment>
               ))}
             </tbody>
           </table>
