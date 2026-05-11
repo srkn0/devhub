@@ -2,7 +2,7 @@ import { createPrismaClient } from "@devhub/db";
 import { env } from "@devhub/env/server";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { admin } from "better-auth/plugins";
+import { admin, organization } from "better-auth/plugins";
 import { apiKey } from "@better-auth/api-key";
 
 export function createAuth() {
@@ -32,7 +32,7 @@ export function createAuth() {
     // enableSessionForAPIKeys: @better-auth/api-key@1.6.10 has no verifyApiKey() — keys are
     // hashed so direct DB lookup isn't viable. Drop this once the package ships a server-side
     // verify function and replace with an explicit verifyApiKey call in context.ts.
-    plugins: [admin(), apiKey({ enableSessionForAPIKeys: true })],
+    plugins: [admin(), organization(), apiKey({ enableSessionForAPIKeys: true })],
   });
 }
 

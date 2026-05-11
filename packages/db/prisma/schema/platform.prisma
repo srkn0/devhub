@@ -11,14 +11,10 @@ model AuditLog {
   @@map("audit_log")
 }
 
-model UserEnvironment {
-  id         String   @id @default(cuid())
-  userId     String
-  envName    String
-  ownerEmail String
-  createdAt  DateTime @default(now())
+model Environment {
+  id      String @id @default(cuid())
+  envName String @unique
+  orgId   String @unique
 
-  @@unique([envName])
-  @@index([userId])
-  @@map("user_environment")
+  @@map("environment")
 }
