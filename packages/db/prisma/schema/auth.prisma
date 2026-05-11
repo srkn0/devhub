@@ -1,14 +1,14 @@
 
 model User {
-  id            String    @id
+  id            String       @id
   name          String
   email         String
-  emailVerified Boolean   @default(false)
+  emailVerified Boolean      @default(false)
   image         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
   role          String?
-  banned        Boolean?  @default(false)
+  banned        Boolean?     @default(false)
   banReason     String?
   banExpires    DateTime?
   sessions      Session[]
@@ -31,6 +31,8 @@ model Session {
   userId         String
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   impersonatedBy String?
+
+  activeOrganizationId String?
 
   @@unique([token])
   @@index([userId])
@@ -141,4 +143,5 @@ model Invitation {
   @@index([organizationId])
   @@index([inviterId])
   @@map("invitation")
+  @@index([email])
 }
