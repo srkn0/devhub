@@ -115,7 +115,66 @@ function MemberPanel({ envName }: { envName: string }) {
   );
 }
 
-export default function EnvironmentsClient() {
+function UserEnvironmentsView() {
+  const { data, isLoading } = useQuery(trpc.environment.listMine.queryOptions());
+
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-8">
+        <Loader2 className="h-8 w-8 animate-spin" />
+      </div>
+    );
+  }
+
+  if (!data?.length) {
+    return (
+      <p className="py-8 text-center text-muted-foreground">
+        You are not a member of any environments yet.
+      </p>
+    );
+  }
+
+  return (
+    <div className="rounded border">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b bg-muted/50">
+            <th className="px-4 py-2 text-left font-medium">Environment</th>
+            <th className="px-4 py-2 text-left font-medium">Your Role</th>
+            <th className="px-4 py-2 text-left font-medium">Member Since</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.map((env) => (
+            <tr key={env.envName} className="border-b last:border-0">
+              <td className="px-4 py-2 font-mono">{env.envName}</td>
+              <td className="px-4 py-2">
+                <span
+                  className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
+                    env.role === "owner"
+                      ? "bg-blue-100 text-blue-800"
+                      : env.role === "admin"
+                        ? "bg-purple-100 text-purple-800"
+                        : "bg-gray-100 text-gray-700"
+                  }`}
+                >
+                  {env.role}
+                </span>
+              </td>
+              <td className="px-4 py-2 text-muted-foreground">
+                {new Date(env.joinedAt).toLocaleDateString()}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export default function EnvironmentsClient({ isAdmin }: { isAdmin: boolean }) {
+  if (!isAdmin) return <UserEnvironmentsView />;
+
   const [showModal, setShowModal] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [newName, setNewName] = useState("");

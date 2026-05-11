@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { randomUUID } from "crypto";
 import z from "zod";
 
-import { adminProcedure, router } from "../index";
+import { adminProcedure, protectedProcedure, router } from "../index";
 import { DEVENV_GROUP, DEVENV_PLURAL, DEVENV_VERSION } from "../k8s-constants";
 
 interface DevEnvObject {
@@ -21,6 +21,32 @@ interface DevEnvList {
 }
 
 export const environmentsRouter = router({
+  listMine: protectedProcedure.query(async ({ ctx }) => {
+    const userId = ctx.session.user.id;
+
+    const memberships = await prisma.member.findMany({
+      where: { userId },
+      select: { organizationId: true, role: true, createdAt: true },
+    });
+
+    if (memberships.length === 0) return [];
+
+    const envRecords = await prisma.environment.findMany({
+      where: { orgId: { in: memberships.map((m) => m.organizationId) } },
+      select: { envName: true, orgId: true },
+    });
+
+    const envByOrgId = Object.fromEntries(envRecords.map((e) => [e.orgId, e.envName]));
+
+    return memberships
+      .filter((m) => envByOrgId[m.organizationId])
+      .map((m) => ({
+        envName: envByOrgId[m.organizationId]!,
+        role: m.role,
+        joinedAt: m.createdAt.toISOString(),
+      }));
+  }),
+
   list: adminProcedure.query(async ({ ctx }) => {
     let list: DevEnvList;
     try {
