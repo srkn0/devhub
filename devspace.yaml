@@ -11,7 +11,10 @@ hooks:
 
 commands:
   up: |-
-    flux suspend kustomization app -n devhub && devspace dev
+    flux suspend kustomization app -n devhub
+    make -C apps/operator install
+    kubectl apply -k apps/operator/config/dev
+    devspace dev
   down: |-
     devspace reset pods && flux resume kustomization app -n devhub
   regen-crds: |-
@@ -137,9 +140,9 @@ dev:
       - |
         echo 'Waiting for sync...' && while [ ! -f cmd/main.go ]; do sleep 1; done
         echo 'Installing air...'
-        go install github.com/air-verse/air@latest
+        [ -f /root/go/bin/air ] || GOTOOLCHAIN=auto go install github.com/air-verse/air@latest
         echo 'Starting operator with hot reload...'
-        air
+        /root/go/bin/air
     sync:
       - path: ./apps/operator/:/workspace
         excludePaths:
@@ -151,3 +154,4 @@ dev:
     persistPaths:
       - path: /root/go/pkg/mod
       - path: /root/.cache/go-build
+      - path: /root/go/bin
