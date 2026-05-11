@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -48,7 +49,7 @@ var loginCmd = &cobra.Command{
 
 		var sessionCookie string
 		for _, cookie := range signInResp.Cookies() {
-			if cookie.Name == "better-auth.session_token" {
+			if strings.Contains(cookie.Name, "session_token") {
 				sessionCookie = cookie.Name + "=" + cookie.Value
 				break
 			}
@@ -61,6 +62,7 @@ var loginCmd = &cobra.Command{
 		apiKeyReq, _ := http.NewRequest("POST", serverURL+"/api/auth/api-key/create", bytes.NewReader(apiKeyBody))
 		apiKeyReq.Header.Set("Content-Type", "application/json")
 		apiKeyReq.Header.Set("Cookie", sessionCookie)
+		apiKeyReq.Header.Set("Origin", serverURL)
 
 		apiKeyResp, err := http.DefaultClient.Do(apiKeyReq)
 		if err != nil {
