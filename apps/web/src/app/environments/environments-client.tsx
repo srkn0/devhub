@@ -11,7 +11,7 @@ import { toast } from "sonner";
 
 import { trpc } from "@/utils/trpc";
 
-function MemberPanel({ envName }: { envName: string }) {
+function MemberPanel({ envName, isManager }: { envName: string; isManager: boolean }) {
   const [addEmail, setAddEmail] = useState("");
   const [showAdd, setShowAdd] = useState(false);
 
@@ -42,13 +42,22 @@ function MemberPanel({ envName }: { envName: string }) {
   return (
     <div className="border-t bg-muted/30 px-4 py-3">
       <div className="mb-2 flex items-center justify-between">
-        <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Members</span>
-        <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setShowAdd((v) => !v)}>
-          <UserPlus className="mr-1 h-3 w-3" /> Add
-        </Button>
+        <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          Members
+        </span>
+        {isManager && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 text-xs"
+            onClick={() => setShowAdd((v) => !v)}
+          >
+            <UserPlus className="mr-1 h-3 w-3" /> Add
+          </Button>
+        )}
       </div>
 
-      {showAdd && (
+      {isManager && showAdd && (
         <form
           className="mb-3 flex gap-2"
           onSubmit={(e) => {
@@ -67,7 +76,13 @@ function MemberPanel({ envName }: { envName: string }) {
           <Button type="submit" size="sm" className="h-8" disabled={addMutation.isPending}>
             {addMutation.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : "Add"}
           </Button>
-          <Button type="button" variant="ghost" size="sm" className="h-8" onClick={() => setShowAdd(false)}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8"
+            onClick={() => setShowAdd(false)}
+          >
             Cancel
           </Button>
         </form>
@@ -82,26 +97,35 @@ function MemberPanel({ envName }: { envName: string }) {
       ) : (
         <ul className="space-y-1">
           {members.data?.map((m) => (
-            <li key={m.memberId} className="flex items-center justify-between rounded px-2 py-1 text-sm hover:bg-muted/50">
+            <li
+              key={m.memberId}
+              className="flex items-center justify-between rounded px-2 py-1 text-sm hover:bg-muted/50"
+            >
               <span>
                 <span className="font-medium">{m.name}</span>
                 <span className="ml-2 text-muted-foreground">{m.email}</span>
               </span>
               <div className="flex items-center gap-2">
-                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                  m.role === "owner" ? "bg-blue-100 text-blue-800"
-                  : m.role === "admin" ? "bg-purple-100 text-purple-800"
-                  : "bg-gray-100 text-gray-700"
-                }`}>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                    m.role === "owner"
+                      ? "bg-blue-100 text-blue-800"
+                      : m.role === "admin"
+                        ? "bg-purple-100 text-purple-800"
+                        : "bg-gray-100 text-gray-700"
+                  }`}
+                >
                   {m.role}
                 </span>
-                {m.role !== "owner" && (
+                {isManager && m.role !== "owner" && (
                   <Button
                     variant="ghost"
                     size="icon"
                     className="h-6 w-6"
                     disabled={removeMutation.isPending}
-                    onClick={() => removeMutation.mutate({ name: envName, memberId: m.memberId })}
+                    onClick={() =>
+                      removeMutation.mutate({ name: envName, memberId: m.memberId })
+                    }
                   >
                     <Trash2 className="h-3 w-3" />
                   </Button>
@@ -115,70 +139,10 @@ function MemberPanel({ envName }: { envName: string }) {
   );
 }
 
-function UserEnvironmentsView() {
-  const { data, isLoading } = useQuery(trpc.environment.listMine.queryOptions());
-
-  if (isLoading) {
-    return (
-      <div className="flex justify-center py-8">
-        <Loader2 className="h-8 w-8 animate-spin" />
-      </div>
-    );
-  }
-
-  if (!data?.length) {
-    return (
-      <p className="py-8 text-center text-muted-foreground">
-        You are not a member of any environments yet.
-      </p>
-    );
-  }
-
-  return (
-    <div className="rounded border">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b bg-muted/50">
-            <th className="px-4 py-2 text-left font-medium">Environment</th>
-            <th className="px-4 py-2 text-left font-medium">Your Role</th>
-            <th className="px-4 py-2 text-left font-medium">Member Since</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.map((env) => (
-            <tr key={env.envName} className="border-b last:border-0">
-              <td className="px-4 py-2 font-mono">{env.envName}</td>
-              <td className="px-4 py-2">
-                <span
-                  className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
-                    env.role === "owner"
-                      ? "bg-blue-100 text-blue-800"
-                      : env.role === "admin"
-                        ? "bg-purple-100 text-purple-800"
-                        : "bg-gray-100 text-gray-700"
-                  }`}
-                >
-                  {env.role}
-                </span>
-              </td>
-              <td className="px-4 py-2 text-muted-foreground">
-                {new Date(env.joinedAt).toLocaleDateString()}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-export default function EnvironmentsClient({ isAdmin }: { isAdmin: boolean }) {
-  if (!isAdmin) return <UserEnvironmentsView />;
-
+export default function EnvironmentsClient() {
   const [showModal, setShowModal] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
-  const [newEmail, setNewEmail] = useState("");
   const [expandedEnv, setExpandedEnv] = useState<string | null>(null);
 
   const environments = useQuery(trpc.environment.list.queryOptions());
@@ -189,7 +153,6 @@ export default function EnvironmentsClient({ isAdmin }: { isAdmin: boolean }) {
         environments.refetch();
         setShowModal(false);
         setNewName("");
-        setNewEmail("");
         toast.success("Environment created");
       },
       onError: (err) => toast.error(err.message),
@@ -226,7 +189,7 @@ export default function EnvironmentsClient({ isAdmin }: { isAdmin: boolean }) {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  createMutation.mutate({ name: newName, ownerEmail: newEmail });
+                  createMutation.mutate({ name: newName });
                 }}
                 className="space-y-4"
               >
@@ -238,17 +201,6 @@ export default function EnvironmentsClient({ isAdmin }: { isAdmin: boolean }) {
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder="my-env (lowercase, hyphens)"
                     pattern="[a-z0-9][a-z0-9-]*[a-z0-9]"
-                    required
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="env-email">Owner Email</Label>
-                  <Input
-                    id="env-email"
-                    type="email"
-                    value={newEmail}
-                    onChange={(e) => setNewEmail(e.target.value)}
-                    placeholder="developer@example.com"
                     required
                   />
                 </div>
@@ -308,7 +260,13 @@ export default function EnvironmentsClient({ isAdmin }: { isAdmin: boolean }) {
         </div>
       ) : environments.data?.length === 0 ? (
         <p className="py-8 text-center text-muted-foreground">
-          No environments yet. Create one above.
+          No environments yet.{" "}
+          <button
+            className="underline underline-offset-2"
+            onClick={() => setShowModal(true)}
+          >
+            Create your first one.
+          </button>
         </p>
       ) : (
         <div className="rounded border">
@@ -317,7 +275,7 @@ export default function EnvironmentsClient({ isAdmin }: { isAdmin: boolean }) {
               <tr className="border-b bg-muted/50">
                 <th className="w-8 px-2 py-2" />
                 <th className="px-4 py-2 text-left font-medium">Name</th>
-                <th className="px-4 py-2 text-left font-medium">Owner</th>
+                <th className="px-4 py-2 text-left font-medium">Your Role</th>
                 <th className="px-4 py-2 text-left font-medium">Namespace</th>
                 <th className="px-4 py-2 text-left font-medium">Phase</th>
                 <th className="px-4 py-2 text-left font-medium">Members</th>
@@ -326,58 +284,77 @@ export default function EnvironmentsClient({ isAdmin }: { isAdmin: boolean }) {
               </tr>
             </thead>
             <tbody>
-              {environments.data?.map((env) => (
-                <Fragment key={env.name}>
-                  <tr
-                    className="cursor-pointer border-b hover:bg-muted/30"
-                    onClick={() => setExpandedEnv(expandedEnv === env.name ? null : env.name)}
-                  >
-                    <td className="px-2 py-2 text-center text-muted-foreground">
-                      {expandedEnv === env.name ? (
-                        <ChevronDown className="h-3 w-3" />
-                      ) : (
-                        <ChevronRight className="h-3 w-3" />
-                      )}
-                    </td>
-                    <td className="px-4 py-2 font-mono">{env.name}</td>
-                    <td className="px-4 py-2">{env.ownerEmail}</td>
-                    <td className="px-4 py-2 font-mono">{env.namespaceName || "—"}</td>
-                    <td className="px-4 py-2">
-                      <span
-                        className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
-                          env.phase === "Ready"
-                            ? "bg-green-100 text-green-800"
-                            : env.phase === "Provisioning"
-                              ? "bg-yellow-100 text-yellow-800"
-                              : env.phase === "Terminating"
-                                ? "bg-red-100 text-red-800"
-                                : "bg-gray-100 text-gray-800"
-                        }`}
-                      >
-                        {env.phase}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2 text-muted-foreground">{env.memberCount}</td>
-                    <td className="px-4 py-2">{new Date(env.createdAt).toLocaleDateString()}</td>
-                    <td className="px-4 py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => setConfirmDelete(env.name)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </td>
-                  </tr>
-                  {expandedEnv === env.name && (
-                    <tr key={`${env.name}-members`} className="border-b last:border-0">
-                      <td colSpan={8} className="p-0">
-                        <MemberPanel envName={env.name} />
+              {environments.data?.map((env) => {
+                const isManager = env.myRole === "owner" || env.myRole === "admin";
+                return (
+                  <Fragment key={env.name}>
+                    <tr
+                      className="cursor-pointer border-b hover:bg-muted/30"
+                      onClick={() => setExpandedEnv(expandedEnv === env.name ? null : env.name)}
+                    >
+                      <td className="px-2 py-2 text-center text-muted-foreground">
+                        {expandedEnv === env.name ? (
+                          <ChevronDown className="h-3 w-3" />
+                        ) : (
+                          <ChevronRight className="h-3 w-3" />
+                        )}
+                      </td>
+                      <td className="px-4 py-2 font-mono">{env.name}</td>
+                      <td className="px-4 py-2">
+                        <span
+                          className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
+                            env.myRole === "owner"
+                              ? "bg-blue-100 text-blue-800"
+                              : env.myRole === "admin"
+                                ? "bg-purple-100 text-purple-800"
+                                : "bg-gray-100 text-gray-700"
+                          }`}
+                        >
+                          {env.myRole}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2 font-mono">{env.namespaceName || "—"}</td>
+                      <td className="px-4 py-2">
+                        <span
+                          className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
+                            env.phase === "Ready"
+                              ? "bg-green-100 text-green-800"
+                              : env.phase === "Provisioning"
+                                ? "bg-yellow-100 text-yellow-800"
+                                : env.phase === "Terminating"
+                                  ? "bg-red-100 text-red-800"
+                                  : "bg-gray-100 text-gray-800"
+                          }`}
+                        >
+                          {env.phase}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2 text-muted-foreground">{env.memberCount}</td>
+                      <td className="px-4 py-2">
+                        {new Date(env.createdAt).toLocaleDateString()}
+                      </td>
+                      <td className="px-4 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                        {env.myRole === "owner" && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => setConfirmDelete(env.name)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
                       </td>
                     </tr>
-                  )}
-                </Fragment>
-              ))}
+                    {expandedEnv === env.name && (
+                      <tr className="border-b last:border-0">
+                        <td colSpan={8} className="p-0">
+                          <MemberPanel envName={env.name} isManager={isManager} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>

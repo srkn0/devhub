@@ -7,13 +7,12 @@ import UserMenu from "./user-menu";
 
 export default function Header() {
   const { data: session } = authClient.useSession();
-  const isAdmin = (session?.user as { role?: string } | undefined)?.role === "admin";
 
   const links = [
     { to: "/", label: "Home" },
     { to: "/dashboard", label: "Dashboard" },
     { to: "/todos", label: "Todos" },
-    ...(isAdmin ? [{ to: "/environments", label: "Environments" }] : []),
+    ...(session?.user ? [{ to: "/environments", label: "Environments" }] : []),
   ];
 
   return (

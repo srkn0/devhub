@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { randomUUID } from "crypto";
 import z from "zod";
 
-import { adminProcedure, protectedProcedure, router } from "../index";
+import { protectedProcedure, router } from "../index";
 import { DEVENV_GROUP, DEVENV_PLURAL, DEVENV_VERSION } from "../k8s-constants";
 
 interface DevEnvObject {
@@ -20,34 +20,44 @@ interface DevEnvList {
   items: DevEnvObject[];
 }
 
+async function requireMembership(
+  userId: string,
+  envName: string,
+  allowedRoles?: string[],
+) {
+  const env = await prisma.environment.findUnique({ where: { envName } });
+  if (!env) throw new TRPCError({ code: "NOT_FOUND", message: "Environment not found" });
+
+  const member = await prisma.member.findFirst({
+    where: { userId, organizationId: env.orgId },
+  });
+  if (!member) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "Not a member of this environment" });
+  }
+  if (allowedRoles && !allowedRoles.includes(member.role)) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "Insufficient permissions" });
+  }
+  return { env, member };
+}
+
 export const environmentsRouter = router({
-  listMine: protectedProcedure.query(async ({ ctx }) => {
+  list: protectedProcedure.query(async ({ ctx }) => {
     const userId = ctx.session.user.id;
 
     const memberships = await prisma.member.findMany({
       where: { userId },
-      select: { organizationId: true, role: true, createdAt: true },
+      select: { organizationId: true, role: true },
     });
-
     if (memberships.length === 0) return [];
 
     const envRecords = await prisma.environment.findMany({
       where: { orgId: { in: memberships.map((m) => m.organizationId) } },
       select: { envName: true, orgId: true },
     });
+    const roleByOrgId = Object.fromEntries(memberships.map((m) => [m.organizationId, m.role]));
+    const userEnvNames = new Set(envRecords.map((e) => e.envName));
+    const orgIdByEnv = Object.fromEntries(envRecords.map((e) => [e.envName, e.orgId]));
 
-    const envByOrgId = Object.fromEntries(envRecords.map((e) => [e.orgId, e.envName]));
-
-    return memberships
-      .filter((m) => envByOrgId[m.organizationId])
-      .map((m) => ({
-        envName: envByOrgId[m.organizationId]!,
-        role: m.role,
-        joinedAt: m.createdAt.toISOString(),
-      }));
-  }),
-
-  list: adminProcedure.query(async ({ ctx }) => {
     let list: DevEnvList;
     try {
       const { body } = await ctx.k8sCustomObjects.listClusterCustomObject(
@@ -64,9 +74,6 @@ export const environmentsRouter = router({
       });
     }
 
-    const envRecords = await prisma.environment.findMany({
-      select: { envName: true, orgId: true },
-    });
     const memberCounts = await prisma.member.groupBy({
       by: ["organizationId"],
       where: { organizationId: { in: envRecords.map((e) => e.orgId) } },
@@ -75,33 +82,39 @@ export const environmentsRouter = router({
     const countByOrg = Object.fromEntries(
       memberCounts.map((m) => [m.organizationId, m._count.id]),
     );
-    const orgIdByEnv = Object.fromEntries(envRecords.map((e) => [e.envName, e.orgId]));
 
-    return (list.items ?? []).map((item) => {
-      const orgId = orgIdByEnv[item.metadata.name];
-      return {
-        name: item.metadata.name,
-        ownerEmail: item.spec.ownerEmail,
-        phase: item.status?.phase ?? "Unknown",
-        namespaceName: item.status?.namespaceName ?? "",
-        createdAt: item.metadata.creationTimestamp,
-        memberCount: orgId ? (countByOrg[orgId] ?? 0) : 0,
-      };
-    });
+    return (list.items ?? [])
+      .filter((item) => userEnvNames.has(item.metadata.name))
+      .map((item) => {
+        const orgId = orgIdByEnv[item.metadata.name];
+        return {
+          name: item.metadata.name,
+          ownerEmail: item.spec.ownerEmail,
+          phase: item.status?.phase ?? "Unknown",
+          namespaceName: item.status?.namespaceName ?? "",
+          createdAt: item.metadata.creationTimestamp,
+          memberCount: orgId ? (countByOrg[orgId] ?? 0) : 0,
+          myRole: orgId ? (roleByOrgId[orgId] ?? "member") : "member",
+        };
+      });
   }),
 
-  create: adminProcedure
+  create: protectedProcedure
     .input(
       z.object({
         name: z
           .string()
           .min(2)
           .max(40)
-          .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/, "Lowercase alphanumeric and hyphens only, no leading/trailing hyphens"),
-        ownerEmail: z.string().email(),
+          .regex(
+            /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/,
+            "Lowercase alphanumeric and hyphens only, no leading/trailing hyphens",
+          ),
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      const ownerEmail = ctx.session.user.email;
+
       const existing = await prisma.environment.findUnique({
         where: { envName: input.name },
       });
@@ -109,14 +122,6 @@ export const environmentsRouter = router({
         throw new TRPCError({
           code: "CONFLICT",
           message: `Environment "${input.name}" already exists`,
-        });
-      }
-
-      const owner = await prisma.user.findUnique({ where: { email: input.ownerEmail } });
-      if (!owner) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: `No user found with email "${input.ownerEmail}"`,
         });
       }
 
@@ -129,7 +134,7 @@ export const environmentsRouter = router({
             apiVersion: `${DEVENV_GROUP}/${DEVENV_VERSION}`,
             kind: "DeveloperEnvironment",
             metadata: { name: input.name },
-            spec: { ownerEmail: input.ownerEmail },
+            spec: { ownerEmail },
           },
         );
       } catch (err) {
@@ -148,7 +153,7 @@ export const environmentsRouter = router({
         data: {
           id: randomUUID(),
           organizationId: orgId,
-          userId: owner.id,
+          userId: ctx.session.user.id,
           role: "owner",
         },
       });
@@ -159,17 +164,19 @@ export const environmentsRouter = router({
           userId: ctx.session.user.id,
           action: "env.create",
           resourceId: input.name,
-          metadata: { ownerEmail: input.ownerEmail },
+          metadata: { ownerEmail },
         },
       });
 
-      return { name: input.name, ownerEmail: input.ownerEmail };
+      return { name: input.name, ownerEmail };
     }),
 
   // Intentionally idempotent: safe to call on already-deleted environments.
-  delete: adminProcedure
+  delete: protectedProcedure
     .input(z.object({ name: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
+      await requireMembership(ctx.session.user.id, input.name, ["owner"]);
+
       try {
         await ctx.k8sCustomObjects.deleteClusterCustomObject(
           DEVENV_GROUP,
@@ -202,13 +209,10 @@ export const environmentsRouter = router({
       return { deleted: input.name };
     }),
 
-  listMembers: adminProcedure
+  listMembers: protectedProcedure
     .input(z.object({ name: z.string().min(1) }))
-    .query(async ({ input }) => {
-      const env = await prisma.environment.findUnique({ where: { envName: input.name } });
-      if (!env) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Environment not found" });
-      }
+    .query(async ({ ctx, input }) => {
+      const { env } = await requireMembership(ctx.session.user.id, input.name);
 
       const members = await prisma.member.findMany({
         where: { organizationId: env.orgId },
@@ -226,7 +230,7 @@ export const environmentsRouter = router({
       }));
     }),
 
-  addMember: adminProcedure
+  addMember: protectedProcedure
     .input(
       z.object({
         name: z.string().min(1),
@@ -235,10 +239,10 @@ export const environmentsRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const env = await prisma.environment.findUnique({ where: { envName: input.name } });
-      if (!env) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Environment not found" });
-      }
+      const { env } = await requireMembership(ctx.session.user.id, input.name, [
+        "owner",
+        "admin",
+      ]);
 
       const user = await prisma.user.findUnique({ where: { email: input.email } });
       if (!user) {
@@ -277,13 +281,13 @@ export const environmentsRouter = router({
       return { memberId: member.id, email: member.user.email, role: member.role };
     }),
 
-  removeMember: adminProcedure
+  removeMember: protectedProcedure
     .input(z.object({ name: z.string().min(1), memberId: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
-      const env = await prisma.environment.findUnique({ where: { envName: input.name } });
-      if (!env) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Environment not found" });
-      }
+      const { env } = await requireMembership(ctx.session.user.id, input.name, [
+        "owner",
+        "admin",
+      ]);
 
       const member = await prisma.member.findFirst({
         where: { id: input.memberId, organizationId: env.orgId },
@@ -306,9 +310,11 @@ export const environmentsRouter = router({
       return { removed: input.memberId };
     }),
 
-  getStatus: adminProcedure
+  getStatus: protectedProcedure
     .input(z.object({ name: z.string().min(1) }))
     .query(async ({ ctx, input }) => {
+      await requireMembership(ctx.session.user.id, input.name);
+
       try {
         const { body } = await ctx.k8sCustomObjects.getClusterCustomObject(
           DEVENV_GROUP,
