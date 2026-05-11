@@ -8,6 +8,7 @@
     "start": "next start"
   },
   "dependencies": {
+    "@better-auth/api-key": "latest",
     "@devhub/api": "workspace:*",
     "@devhub/env": "workspace:*",
     "@devhub/ui": "workspace:*",

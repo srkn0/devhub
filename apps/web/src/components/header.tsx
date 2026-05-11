@@ -1,15 +1,20 @@
 "use client";
 import Link from "next/link";
 
+import { authClient } from "@/lib/auth-client";
 import { ModeToggle } from "./mode-toggle";
 import UserMenu from "./user-menu";
 
 export default function Header() {
+  const { data: session } = authClient.useSession();
+  const isAdmin = (session?.user as { role?: string } | undefined)?.role === "admin";
+
   const links = [
     { to: "/", label: "Home" },
     { to: "/dashboard", label: "Dashboard" },
     { to: "/todos", label: "Todos" },
-  ] as const;
+    ...(isAdmin ? [{ to: "/environments", label: "Environments" }] : []),
+  ];
 
   return (
     <div>
@@ -17,7 +22,8 @@ export default function Header() {
         <nav className="flex gap-4 text-lg">
           {links.map(({ to, label }) => {
             return (
-              <Link key={to} href={to}>
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              <Link key={to} href={to as any}>
                 {label}
               </Link>
             );
