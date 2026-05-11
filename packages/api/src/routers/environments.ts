@@ -95,6 +95,7 @@ export const environmentsRouter = router({
           createdAt: item.metadata.creationTimestamp,
           memberCount: orgId ? (countByOrg[orgId] ?? 0) : 0,
           myRole: orgId ? (roleByOrgId[orgId] ?? "member") : "member",
+          orgId: orgId ?? null,
         };
       });
   }),
@@ -308,6 +309,27 @@ export const environmentsRouter = router({
       });
 
       return { removed: input.memberId };
+    }),
+
+  leaveEnvironment: protectedProcedure
+    .input(z.object({ name: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      const { member } = await requireMembership(ctx.session.user.id, input.name);
+      if (member.role === "owner") {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Owner cannot leave. Delete the environment to remove it.",
+        });
+      }
+      await prisma.member.delete({ where: { id: member.id } });
+      await prisma.auditLog.create({
+        data: {
+          userId: ctx.session.user.id,
+          action: "env.member.leave",
+          resourceId: input.name,
+        },
+      });
+      return { left: input.name };
     }),
 
   getStatus: protectedProcedure

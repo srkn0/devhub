@@ -5,15 +5,18 @@ import { Card, CardContent, CardHeader, CardTitle } from "@devhub/ui/components/
 import { Input } from "@devhub/ui/components/input";
 import { Label } from "@devhub/ui/components/label";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Loader2, Plus, Trash2, UserPlus } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, Plus, Trash2, UserPlus, Zap } from "lucide-react";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
+import { authClient } from "@/lib/auth-client";
 import { trpc } from "@/utils/trpc";
 
 function MemberPanel({ envName, isManager }: { envName: string; isManager: boolean }) {
   const [addEmail, setAddEmail] = useState("");
   const [showAdd, setShowAdd] = useState(false);
+  const { data: session } = authClient.useSession();
+  const currentUserId = session?.user?.id;
 
   const members = useQuery(trpc.environment.listMembers.queryOptions({ name: envName }));
 
@@ -34,6 +37,16 @@ function MemberPanel({ envName, isManager }: { envName: string; isManager: boole
       onSuccess: () => {
         members.refetch();
         toast.success("Member removed");
+      },
+      onError: (err) => toast.error(err.message),
+    }),
+  );
+
+  const leaveMutation = useMutation(
+    trpc.environment.leaveEnvironment.mutationOptions({
+      onSuccess: () => {
+        members.refetch();
+        toast.success(`Left ${envName}`);
       },
       onError: (err) => toast.error(err.message),
     }),
@@ -96,43 +109,60 @@ function MemberPanel({ envName, isManager }: { envName: string; isManager: boole
         <p className="text-xs text-muted-foreground">No members yet.</p>
       ) : (
         <ul className="space-y-1">
-          {members.data?.map((m) => (
-            <li
-              key={m.memberId}
-              className="flex items-center justify-between rounded px-2 py-1 text-sm hover:bg-muted/50"
-            >
-              <span>
-                <span className="font-medium">{m.name}</span>
-                <span className="ml-2 text-muted-foreground">{m.email}</span>
-              </span>
-              <div className="flex items-center gap-2">
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                    m.role === "owner"
-                      ? "bg-blue-100 text-blue-800"
-                      : m.role === "admin"
-                        ? "bg-purple-100 text-purple-800"
-                        : "bg-gray-100 text-gray-700"
-                  }`}
-                >
-                  {m.role}
+          {members.data?.map((m) => {
+            const isMe = m.userId === currentUserId;
+            return (
+              <li
+                key={m.memberId}
+                className="flex items-center justify-between rounded px-2 py-1 text-sm hover:bg-muted/50"
+              >
+                <span>
+                  <span className="font-medium">{m.name ?? m.email}</span>
+                  {isMe && (
+                    <span className="ml-1 text-xs text-muted-foreground">(you)</span>
+                  )}
+                  <span className="ml-2 text-muted-foreground">{m.email}</span>
                 </span>
-                {isManager && m.role !== "owner" && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-6 w-6"
-                    disabled={removeMutation.isPending}
-                    onClick={() =>
-                      removeMutation.mutate({ name: envName, memberId: m.memberId })
-                    }
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                      m.role === "owner"
+                        ? "bg-blue-100 text-blue-800"
+                        : m.role === "admin"
+                          ? "bg-purple-100 text-purple-800"
+                          : "bg-gray-100 text-gray-700"
+                    }`}
                   >
-                    <Trash2 className="h-3 w-3" />
-                  </Button>
-                )}
-              </div>
-            </li>
-          ))}
+                    {m.role}
+                  </span>
+                  {isMe && m.role !== "owner" && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-xs text-muted-foreground"
+                      disabled={leaveMutation.isPending}
+                      onClick={() => leaveMutation.mutate({ name: envName })}
+                    >
+                      Leave
+                    </Button>
+                  )}
+                  {!isMe && isManager && m.role !== "owner" && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6"
+                      disabled={removeMutation.isPending}
+                      onClick={() =>
+                        removeMutation.mutate({ name: envName, memberId: m.memberId })
+                      }
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </Button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -144,6 +174,10 @@ export default function EnvironmentsClient() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [expandedEnv, setExpandedEnv] = useState<string | null>(null);
+  const [activating, setActivating] = useState<string | null>(null);
+
+  const { data: session } = authClient.useSession();
+  const activeOrgId = (session as { activeOrganizationId?: string } | null)?.activeOrganizationId;
 
   const environments = useQuery(trpc.environment.list.queryOptions());
 
@@ -170,6 +204,19 @@ export default function EnvironmentsClient() {
       onError: (err) => toast.error(err.message),
     }),
   );
+
+  async function activate(orgId: string, envName: string) {
+    setActivating(envName);
+    try {
+      await authClient.organization.setActive({ organizationId: orgId });
+      await session?.refetch?.();
+      toast.success(`Switched to ${envName}`);
+    } catch {
+      toast.error("Failed to switch environment");
+    } finally {
+      setActivating(null);
+    }
+  }
 
   return (
     <>
@@ -261,10 +308,7 @@ export default function EnvironmentsClient() {
       ) : environments.data?.length === 0 ? (
         <p className="py-8 text-center text-muted-foreground">
           No environments yet.{" "}
-          <button
-            className="underline underline-offset-2"
-            onClick={() => setShowModal(true)}
-          >
+          <button className="underline underline-offset-2" onClick={() => setShowModal(true)}>
             Create your first one.
           </button>
         </p>
@@ -286,10 +330,11 @@ export default function EnvironmentsClient() {
             <tbody>
               {environments.data?.map((env) => {
                 const isManager = env.myRole === "owner" || env.myRole === "admin";
+                const isActive = env.orgId != null && env.orgId === activeOrgId;
                 return (
                   <Fragment key={env.name}>
                     <tr
-                      className="cursor-pointer border-b hover:bg-muted/30"
+                      className={`cursor-pointer border-b hover:bg-muted/30 ${isActive ? "bg-primary/5" : ""}`}
                       onClick={() => setExpandedEnv(expandedEnv === env.name ? null : env.name)}
                     >
                       <td className="px-2 py-2 text-center text-muted-foreground">
@@ -299,7 +344,14 @@ export default function EnvironmentsClient() {
                           <ChevronRight className="h-3 w-3" />
                         )}
                       </td>
-                      <td className="px-4 py-2 font-mono">{env.name}</td>
+                      <td className="px-4 py-2 font-mono">
+                        <span>{env.name}</span>
+                        {isActive && (
+                          <span className="ml-2 rounded-full bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary">
+                            active
+                          </span>
+                        )}
+                      </td>
                       <td className="px-4 py-2">
                         <span
                           className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -333,16 +385,37 @@ export default function EnvironmentsClient() {
                       <td className="px-4 py-2">
                         {new Date(env.createdAt).toLocaleDateString()}
                       </td>
-                      <td className="px-4 py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                        {env.myRole === "owner" && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => setConfirmDelete(env.name)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        )}
+                      <td
+                        className="px-4 py-2 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-end gap-1">
+                          {!isActive && env.orgId && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 px-2 text-xs"
+                              disabled={activating === env.name}
+                              onClick={() => activate(env.orgId!, env.name)}
+                            >
+                              {activating === env.name ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Zap className="h-3 w-3" />
+                              )}
+                            </Button>
+                          )}
+                          {env.myRole === "owner" && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7"
+                              onClick={() => setConfirmDelete(env.name)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                     {expandedEnv === env.name && (
