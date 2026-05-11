@@ -105,7 +105,7 @@ model Organization {
   slug        String?      @unique
   logo        String?
   metadata    String?
-  createdAt   DateTime
+  createdAt   DateTime     @default(now())
   members     Member[]
   invitations Invitation[]
 
@@ -117,7 +117,7 @@ model Member {
   organizationId String
   userId         String
   role           String
-  createdAt      DateTime
+  createdAt      DateTime     @default(now())
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -134,10 +134,11 @@ model Invitation {
   role           String?
   status         String
   expiresAt      DateTime
-  createdAt      DateTime
+  createdAt      DateTime     @default(now())
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   inviter        User         @relation("Inviter", fields: [inviterId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
+  @@index([inviterId])
   @@map("invitation")
 }

@@ -12,9 +12,10 @@ model AuditLog {
 }
 
 model Environment {
-  id      String @id @default(cuid())
-  envName String @unique
-  orgId   String @unique
+  id        String   @id @default(cuid())
+  envName   String   @unique
+  orgId     String   @unique
+  createdAt DateTime @default(now())
 
   @@map("environment")
 }
