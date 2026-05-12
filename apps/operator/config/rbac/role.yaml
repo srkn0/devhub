@@ -15,6 +15,9 @@ rules:
   - ""
   resources:
   - namespaces
+  - persistentvolumeclaims
+  - secrets
+  - services
   verbs:
   - create
   - delete
@@ -46,6 +49,8 @@ rules:
 - apiGroups:
   - devhub.srkn.me
   resources:
+  - appinstances
+  - apptemplates
   - developerenvironments
   - workspaces
   verbs:
@@ -59,6 +64,7 @@ rules:
 - apiGroups:
   - devhub.srkn.me
   resources:
+  - appinstances/finalizers
   - developerenvironments/finalizers
   - workspaces/finalizers
   verbs:
@@ -66,6 +72,8 @@ rules:
 - apiGroups:
   - devhub.srkn.me
   resources:
+  - appinstances/status
+  - apptemplates/status
   - developerenvironments/status
   - workspaces/status
   verbs:
