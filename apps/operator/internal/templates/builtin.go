@@ -81,14 +81,14 @@ func BuildCredentials(preset, namespace, name, password string) *corev1.Secret {
 			"POSTGRES_DB":       []byte(name),
 			"POSTGRES_HOST":     []byte(host),
 			"POSTGRES_PORT":     []byte("5432"),
-			"DATABASE_URL":      []byte(fmt.Sprintf("postgres://postgres:%s@%s:5432/%s", password, host, name)),
+			"DATABASE_URL":      fmt.Appendf(nil, "postgres://postgres:%s@%s:5432/%s", password, host, name),
 		}
 	case "mysql":
 		data = map[string][]byte{
 			"MYSQL_ROOT_PASSWORD": []byte(password),
 			"MYSQL_HOST":          []byte(host),
 			"MYSQL_PORT":          []byte("3306"),
-			"DATABASE_URL":        []byte(fmt.Sprintf("mysql://root:%s@%s:3306/%s", password, host, name)),
+			"DATABASE_URL":        fmt.Appendf(nil, "mysql://root:%s@%s:3306/%s", password, host, name),
 		}
 	case "mongodb":
 		data = map[string][]byte{
@@ -96,7 +96,7 @@ func BuildCredentials(preset, namespace, name, password string) *corev1.Secret {
 			"MONGO_INITDB_ROOT_PASSWORD": []byte(password),
 			"MONGO_HOST":                 []byte(host),
 			"MONGO_PORT":                 []byte("27017"),
-			"MONGODB_URL":                []byte(fmt.Sprintf("mongodb://admin:%s@%s:27017", password, host)),
+			"MONGODB_URL":                fmt.Appendf(nil, "mongodb://admin:%s@%s:27017", password, host),
 		}
 	case "rabbitmq":
 		data = map[string][]byte{
@@ -104,7 +104,7 @@ func BuildCredentials(preset, namespace, name, password string) *corev1.Secret {
 			"RABBITMQ_DEFAULT_PASS": []byte(password),
 			"RABBITMQ_HOST":         []byte(host),
 			"RABBITMQ_PORT":         []byte("5672"),
-			"RABBITMQ_URL":          []byte(fmt.Sprintf("amqp://admin:%s@%s:5672", password, host)),
+			"RABBITMQ_URL":          fmt.Appendf(nil, "amqp://admin:%s@%s:5672", password, host),
 		}
 	case "minio":
 		data = map[string][]byte{
@@ -112,7 +112,7 @@ func BuildCredentials(preset, namespace, name, password string) *corev1.Secret {
 			"MINIO_ROOT_PASSWORD": []byte(password),
 			"MINIO_HOST":          []byte(host),
 			"MINIO_PORT":          []byte("9000"),
-			"MINIO_ENDPOINT":      []byte(fmt.Sprintf("http://%s:9000", host)),
+			"MINIO_ENDPOINT":      fmt.Appendf(nil, "http://%s:9000", host),
 		}
 	default:
 		return nil
