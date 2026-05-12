@@ -2,12 +2,29 @@
 import { auth } from "@devhub/auth";
 import prisma from "@devhub/db";
 import type { ServerType } from "@hono/node-server";
+
 import * as k8s from "@kubernetes/client-node";
 import type { IncomingMessage } from "http";
 import type { Duplex } from "stream";
 import { createWebSocketStream, WebSocket, WebSocketServer } from "ws";
 
 import { k8sCoreV1 } from "../k8s";
+
+// Returns the set of dev namespaces the user belongs to (via org membership → environment)
+async function getUserNamespaces(userId: string): Promise<Set<string>> {
+  const members = await prisma.member.findMany({
+    where: { userId },
+    select: { organizationId: true },
+  });
+  const orgIds = members.map((m) => m.organizationId);
+  if (orgIds.length === 0) return new Set();
+
+  const envs = await prisma.environment.findMany({
+    where: { orgId: { in: orgIds } },
+    select: { envName: true },
+  });
+  return new Set(envs.map((e) => `devhub-${e.envName}`));
+}
 
 const kc = new k8s.KubeConfig();
 if (process.env.KUBERNETES_SERVICE_HOST) {
@@ -17,12 +34,6 @@ if (process.env.KUBERNETES_SERVICE_HOST) {
 }
 
 const portForwardApi = new k8s.PortForward(kc);
-
-async function getActiveNamespace(activeOrgId: string): Promise<string> {
-  const env = await prisma.environment.findUnique({ where: { orgId: activeOrgId } });
-  if (!env) throw new Error("No environment for active org");
-  return `devhub-${env.envName}`;
-}
 
 // Returns the first running pod name for the given service selector in a namespace
 async function resolvePod(
@@ -106,17 +117,10 @@ export function attachPortForwardWS(server: ServerType) {
         return;
       }
 
-      // Authorize: namespace must match the user's active org environment
+      // Authorize: requested namespace must belong to one of the user's environments
       try {
-        const activeOrgId = (session!.session as { activeOrganizationId?: string })
-          .activeOrganizationId;
-        if (!activeOrgId) {
-          socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
-          socket.destroy();
-          return;
-        }
-        const activeNamespace = await getActiveNamespace(activeOrgId);
-        if (namespace !== activeNamespace) {
+        const userNamespaces = await getUserNamespaces(session!.user.id);
+        if (!userNamespaces.has(namespace!)) {
           socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
           socket.destroy();
           return;

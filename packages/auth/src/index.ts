@@ -16,6 +16,25 @@ export function createAuth() {
     emailAndPassword: {
       enabled: true,
     },
+    databaseHooks: {
+      session: {
+        create: {
+          before: async (session) => {
+            const member = await prisma.member.findFirst({
+              where: { userId: session.userId },
+              select: { organizationId: true },
+              orderBy: { createdAt: "asc" },
+            });
+            return {
+              data: {
+                ...session,
+                activeOrganizationId: member?.organizationId ?? null,
+              },
+            };
+          },
+        },
+      },
+    },
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     advanced: {
@@ -32,7 +51,18 @@ export function createAuth() {
     // enableSessionForAPIKeys: @better-auth/api-key@1.6.10 has no verifyApiKey() — keys are
     // hashed so direct DB lookup isn't viable. Drop this once the package ships a server-side
     // verify function and replace with an explicit verifyApiKey call in context.ts.
-    plugins: [admin(), organization(), apiKey({ enableSessionForAPIKeys: true })],
+    plugins: [
+      admin(),
+      organization(),
+      apiKey({
+        enableSessionForAPIKeys: true,
+        // Generous default: CLI usage typically needs many calls per day
+        rateLimit: {
+          maxRequests: 1000,
+          timeWindow: 86400000, // 24h in ms
+        },
+      }),
+    ],
   });
 }
 

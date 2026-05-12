@@ -76,7 +76,6 @@ export default function Header() {
   const links = [
     { to: "/", label: "Home" },
     { to: "/dashboard", label: "Dashboard" },
-    { to: "/todos", label: "Todos" },
     ...(session?.user ? [{ to: "/environments", label: "Environments" }] : []),
     ...(isAdmin ? [{ to: "/templates", label: "Templates" }] : []),
   ];
