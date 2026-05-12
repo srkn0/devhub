@@ -1,0 +1,96 @@
+package templates
+
+import (
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
+)
+
+// BuildFieldsResources builds a Deployment (+ optional Service and PVC) from a FieldsSource.
+func BuildFieldsResources(ns, name string, src *devhubv1alpha1.FieldsSource) []client.Object {
+	lbs := labels(name)
+
+	container := corev1.Container{
+		Name:  name,
+		Image: src.Image,
+	}
+
+	for _, p := range src.Ports {
+		container.Ports = append(container.Ports, corev1.ContainerPort{
+			Name:          p.Name,
+			ContainerPort: p.Port,
+		})
+	}
+
+	for _, e := range src.Env {
+		container.Env = append(container.Env, corev1.EnvVar{
+			Name:  e.Name,
+			Value: e.Value,
+		})
+	}
+
+	if src.Resources != nil {
+		reqs := corev1.ResourceList{}
+		if src.Resources.CPU != "" {
+			reqs[corev1.ResourceCPU] = resource.MustParse(src.Resources.CPU)
+		}
+		if src.Resources.Memory != "" {
+			reqs[corev1.ResourceMemory] = resource.MustParse(src.Resources.Memory)
+		}
+		if len(reqs) > 0 {
+			container.Resources = corev1.ResourceRequirements{
+				Requests: reqs,
+				Limits:   reqs,
+			}
+		}
+	}
+
+	var volumes []corev1.Volume
+	if src.Storage != "" {
+		container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{
+			Name:      name + "-data",
+			MountPath: "/data",
+		})
+		volumes = append(volumes, pvcVolume(name))
+	}
+
+	deploy := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+		Spec: appsv1.DeploymentSpec{
+			Selector: &metav1.LabelSelector{MatchLabels: lbs},
+			Template: corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Labels: lbs},
+				Spec: corev1.PodSpec{
+					Containers: []corev1.Container{container},
+					Volumes:    volumes,
+				},
+			},
+		},
+	}
+
+	var objs []client.Object
+
+	if src.Storage != "" {
+		objs = append(objs, pvc(ns, name, src.Storage))
+	}
+	objs = append(objs, deploy)
+
+	if len(src.Ports) > 0 {
+		ports := make([]corev1.ServicePort, len(src.Ports))
+		for i, p := range src.Ports {
+			ports[i] = corev1.ServicePort{
+				Name:       p.Name,
+				Port:       p.Port,
+				TargetPort: intstr.FromInt32(p.Port),
+			}
+		}
+		objs = append(objs, svc(ns, name, ports))
+	}
+
+	return objs
+}
