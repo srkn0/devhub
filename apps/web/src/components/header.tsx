@@ -12,17 +12,18 @@ import UserMenu from "./user-menu";
 
 function OrgSwitcher() {
   const [open, setOpen] = useState(false);
-  const { data: session } = authClient.useSession();
-  const activeOrgId = (session as { activeOrganizationId?: string } | null)
-    ?.activeOrganizationId;
+  const { data: session, refetch: refetchSession } = authClient.useSession();
+  const activeOrgId = session?.session?.activeOrganizationId;
 
-  const { data: envs } = useQuery(trpc.environment.list.queryOptions());
+  const { data: envs, refetch: refetchEnvs } = useQuery(trpc.environment.list.queryOptions());
   const activeEnv = envs?.find((e) => e.orgId === activeOrgId);
 
-  async function switchTo(orgId: string, name: string) {
+  async function switchTo(orgId: string, name: string, slug: string | null) {
     setOpen(false);
     try {
-      await authClient.organization.setActive({ organizationId: orgId });
+      await authClient.organization.setActive({ organizationId: orgId, organizationSlug: slug ?? undefined });
+      await refetchSession();
+      refetchEnvs();
       toast.success(`Switched to ${name}`);
     } catch {
       toast.error("Failed to switch environment");
@@ -52,7 +53,7 @@ function OrgSwitcher() {
                 className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-muted ${
                   env.orgId === activeOrgId ? "font-medium text-primary" : ""
                 }`}
-                onClick={() => env.orgId && switchTo(env.orgId, env.name)}
+                onClick={() => env.orgId && switchTo(env.orgId, env.name, env.name)}
               >
                 <span className="font-mono">{env.name}</span>
                 {env.orgId === activeOrgId && (
@@ -70,11 +71,14 @@ function OrgSwitcher() {
 export default function Header() {
   const { data: session } = authClient.useSession();
 
+  const isAdmin = (session?.user as { role?: string } | undefined)?.role === "admin";
+
   const links = [
     { to: "/", label: "Home" },
     { to: "/dashboard", label: "Dashboard" },
     { to: "/todos", label: "Todos" },
     ...(session?.user ? [{ to: "/environments", label: "Environments" }] : []),
+    ...(isAdmin ? [{ to: "/templates", label: "Templates" }] : []),
   ];
 
   return (
