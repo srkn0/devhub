@@ -91,6 +91,8 @@ dev:
         echo "BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}" >> apps/server/.env
         echo "BETTER_AUTH_URL=${BETTER_AUTH_URL}" >> apps/server/.env
         echo "CORS_ORIGIN=${CORS_ORIGIN}" >> apps/server/.env
+        echo "KUBERNETES_SERVICE_HOST=${KUBERNETES_SERVICE_HOST}" >> apps/server/.env
+        echo "KUBERNETES_SERVICE_PORT=${KUBERNETES_SERVICE_PORT}" >> apps/server/.env
         corepack enable pnpm && pnpm install --frozen-lockfile
         pnpm dev:server
     env:
@@ -132,7 +134,7 @@ dev:
     labelSelector:
       app: operator
     namespace: devhub
-    devImage: golang:1.24
+    devImage: golang:1.25
     workingDir: /workspace
     command:
       - sh
