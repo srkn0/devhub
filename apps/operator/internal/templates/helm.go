@@ -1,0 +1,152 @@
+package templates
+
+import (
+	"fmt"
+
+	"helm.sh/helm/v3/pkg/action"
+	"helm.sh/helm/v3/pkg/chart/loader"
+	"helm.sh/helm/v3/pkg/chartutil"
+	helmcli "helm.sh/helm/v3/pkg/cli"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/discovery/cached/memory"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/restmapper"
+	"k8s.io/client-go/tools/clientcmd"
+
+	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
+)
+
+type restClientGetter struct {
+	config    *rest.Config
+	namespace string
+}
+
+func (r *restClientGetter) ToRESTConfig() (*rest.Config, error) {
+	return r.config, nil
+}
+
+func (r *restClientGetter) ToDiscoveryClient() (discovery.CachedDiscoveryInterface, error) {
+	dc, err := discovery.NewDiscoveryClientForConfig(r.config)
+	if err != nil {
+		return nil, err
+	}
+	return memory.NewMemCacheClient(dc), nil
+}
+
+func (r *restClientGetter) ToRESTMapper() (meta.RESTMapper, error) {
+	dc, err := r.ToDiscoveryClient()
+	if err != nil {
+		return nil, err
+	}
+	return restmapper.NewDeferredDiscoveryRESTMapper(dc), nil
+}
+
+func (r *restClientGetter) ToRawKubeConfigLoader() clientcmd.ClientConfig {
+	loadingRules := clientcmd.NewDefaultClientConfigLoadingRules()
+	configOverrides := &clientcmd.ConfigOverrides{}
+	return clientcmd.NewNonInteractiveDeferredLoadingClientConfig(loadingRules, configOverrides)
+}
+
+func newActionConfig(restCfg *rest.Config, namespace string) (*action.Configuration, error) {
+	getter := &restClientGetter{config: restCfg, namespace: namespace}
+	cfg := &action.Configuration{}
+	if err := cfg.Init(getter, namespace, "secret", func(format string, v ...interface{}) {}); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// HelmInstallOrUpgrade installs a Helm release if it doesn't exist, or upgrades it if it does.
+func HelmInstallOrUpgrade(restCfg *rest.Config, namespace, releaseName string, src *devhubv1alpha1.HelmSource) error {
+	settings := helmcli.New()
+	settings.SetNamespace(namespace)
+
+	cfg, err := newActionConfig(restCfg, namespace)
+	if err != nil {
+		return fmt.Errorf("helm config: %w", err)
+	}
+
+	var vals map[string]interface{}
+	if src.Values != "" {
+		parsed, err := chartutil.ReadValues([]byte(src.Values))
+		if err != nil {
+			return fmt.Errorf("helm values yaml: %w", err)
+		}
+		vals = parsed.AsMap()
+	}
+
+	chartRef := fmt.Sprintf("%s/%s", src.Repo, src.Chart)
+
+	histClient := action.NewHistory(cfg)
+	histClient.Max = 1
+	_, histErr := histClient.Run(releaseName)
+	releaseExists := histErr == nil
+
+	if releaseExists {
+		client := action.NewUpgrade(cfg)
+		client.Namespace = namespace
+		if src.Version != "" {
+			client.Version = src.Version
+		}
+		cp, err := client.ChartPathOptions.LocateChart(chartRef, settings)
+		if err != nil {
+			return fmt.Errorf("locate chart: %w", err)
+		}
+		chrt, err := loader.Load(cp)
+		if err != nil {
+			return fmt.Errorf("load chart: %w", err)
+		}
+		if _, err := client.Run(releaseName, chrt, vals); err != nil {
+			return fmt.Errorf("helm upgrade: %w", err)
+		}
+	} else {
+		client := action.NewInstall(cfg)
+		client.ReleaseName = releaseName
+		client.Namespace = namespace
+		client.CreateNamespace = false
+		if src.Version != "" {
+			client.Version = src.Version
+		}
+		cp, err := client.ChartPathOptions.LocateChart(chartRef, settings)
+		if err != nil {
+			return fmt.Errorf("locate chart: %w", err)
+		}
+		chrt, err := loader.Load(cp)
+		if err != nil {
+			return fmt.Errorf("load chart: %w", err)
+		}
+		if _, err := client.Run(chrt, vals); err != nil {
+			return fmt.Errorf("helm install: %w", err)
+		}
+	}
+	return nil
+}
+
+// HelmUninstall removes a Helm release.
+func HelmUninstall(restCfg *rest.Config, namespace, releaseName string) error {
+	cfg, err := newActionConfig(restCfg, namespace)
+	if err != nil {
+		return fmt.Errorf("helm config: %w", err)
+	}
+	client := action.NewUninstall(cfg)
+	_, err = client.Run(releaseName)
+	if err != nil {
+		return fmt.Errorf("helm uninstall: %w", err)
+	}
+	return nil
+}
+
+// HelmReleaseReady returns true if the named Helm release is in "deployed" status.
+func HelmReleaseReady(restCfg *rest.Config, namespace, releaseName string) (bool, error) {
+	cfg, err := newActionConfig(restCfg, namespace)
+	if err != nil {
+		return false, fmt.Errorf("helm config: %w", err)
+	}
+	client := action.NewStatus(cfg)
+	rel, err := client.Run(releaseName)
+	if err != nil {
+		return false, err
+	}
+	return rel.Info.Status == "deployed", nil
+}
