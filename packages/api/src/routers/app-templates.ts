@@ -16,6 +16,15 @@ interface AppTemplateObject {
     needsPassword?: boolean;
     source: {
       builtin?: { preset: string };
+      fields?: {
+        image: string;
+        ports?: { name: string; port: number }[];
+        env?: { name: string; value: string }[];
+        storage?: string;
+        resources?: { cpu?: string; memory?: string };
+      };
+      helm?: { repo: string; chart: string; version?: string; values?: string };
+      manifest?: { inline: string };
     };
   };
   status?: {
@@ -28,23 +37,65 @@ interface AppTemplateList {
 }
 
 const VALID_PRESETS = [
-  "postgres",
-  "redis",
-  "mongodb",
-  "mysql",
-  "nats",
-  "rabbitmq",
-  "elasticsearch",
-  "minio",
+  "postgres", "redis", "mongodb", "mysql",
+  "nats", "rabbitmq", "elasticsearch", "minio",
 ] as const;
+
+const commonFields = {
+  name: z.string().regex(/^[a-z0-9-]+$/, "lowercase alphanumeric and hyphens only"),
+  displayName: z.string().min(1),
+  description: z.string().optional(),
+  needsPassword: z.boolean().optional(),
+};
+
+const createInput = z.discriminatedUnion("sourceType", [
+  z.object({
+    ...commonFields,
+    sourceType: z.literal("builtin"),
+    preset: z.enum(VALID_PRESETS),
+  }),
+  z.object({
+    ...commonFields,
+    sourceType: z.literal("fields"),
+    image: z.string().min(1, "Image is required"),
+    ports: z.array(z.object({ name: z.string(), port: z.number().int().min(1).max(65535) })).optional(),
+    env: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
+    storage: z.string().optional(),
+    resources: z.object({ cpu: z.string().optional(), memory: z.string().optional() }).optional(),
+  }),
+  z.object({
+    ...commonFields,
+    sourceType: z.literal("helm"),
+    repo: z.string().url("Must be a valid URL"),
+    chart: z.string().min(1, "Chart name is required"),
+    version: z.string().optional(),
+    values: z.string().optional(),
+  }),
+  z.object({
+    ...commonFields,
+    sourceType: z.literal("manifest"),
+    inline: z.string().min(1, "Manifest YAML is required"),
+  }),
+]);
+
+function sourceTypeOf(src: AppTemplateObject["spec"]["source"]): string {
+  if (src.builtin) return "builtin";
+  if (src.fields) return "fields";
+  if (src.helm) return "helm";
+  if (src.manifest) return "manifest";
+  return "unknown";
+}
+
+const presetDefaults: Record<string, boolean> = {
+  postgres: true, mysql: true, mongodb: true, redis: false,
+  nats: false, rabbitmq: true, elasticsearch: false, minio: true,
+};
 
 export const appTemplatesRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
     try {
       const { body } = await ctx.k8sCustomObjects.listClusterCustomObject(
-        APPTEMPLATE_GROUP,
-        APPTEMPLATE_VERSION,
-        APPTEMPLATE_PLURAL,
+        APPTEMPLATE_GROUP, APPTEMPLATE_VERSION, APPTEMPLATE_PLURAL,
       );
       const list = body as unknown as AppTemplateList;
       return list.items.map((t) => ({
@@ -52,11 +103,14 @@ export const appTemplatesRouter = router({
         displayName: t.spec.displayName,
         description: t.spec.description ?? "",
         needsPassword: t.spec.needsPassword ?? false,
+        sourceType: sourceTypeOf(t.spec.source),
         preset: t.spec.source.builtin?.preset ?? "",
+        image: t.spec.source.fields?.image ?? "",
+        repo: t.spec.source.helm?.repo ?? "",
+        chart: t.spec.source.helm?.chart ?? "",
         createdAt: t.metadata.creationTimestamp,
         available:
-          t.status?.conditions?.find((c) => c.type === "Available")?.status ===
-          "True",
+          t.status?.conditions?.find((c) => c.type === "Available")?.status === "True",
       }));
     } catch (err) {
       throw new TRPCError({
@@ -67,83 +121,80 @@ export const appTemplatesRouter = router({
     }
   }),
 
-  create: adminProcedure
-    .input(
-      z.object({
-        name: z.string().regex(/^[a-z0-9-]+$/, "lowercase alphanumeric and hyphens only"),
-        displayName: z.string().min(1),
-        description: z.string().optional(),
-        preset: z.enum(VALID_PRESETS),
-        needsPassword: z.boolean().optional(),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      const presetDefaults: Record<string, { needsPassword: boolean }> = {
-        postgres: { needsPassword: true },
-        mysql: { needsPassword: true },
-        mongodb: { needsPassword: true },
-        redis: { needsPassword: false },
-        nats: { needsPassword: false },
-        rabbitmq: { needsPassword: true },
-        elasticsearch: { needsPassword: false },
-        minio: { needsPassword: true },
-      };
+  create: adminProcedure.input(createInput).mutation(async ({ ctx, input }) => {
+    let source: Record<string, unknown>;
+    let needsPassword = input.needsPassword;
 
-      const body = {
-        apiVersion: `${APPTEMPLATE_GROUP}/${APPTEMPLATE_VERSION}`,
-        kind: "AppTemplate",
-        metadata: { name: input.name },
-        spec: {
-          displayName: input.displayName,
-          description: input.description,
-          needsPassword: input.needsPassword ?? (presetDefaults[input.preset]?.needsPassword ?? false),
-          source: { builtin: { preset: input.preset } },
+    if (input.sourceType === "builtin") {
+      source = { builtin: { preset: input.preset } };
+      needsPassword = input.needsPassword ?? (presetDefaults[input.preset] ?? false);
+    } else if (input.sourceType === "fields") {
+      source = {
+        fields: {
+          image: input.image,
+          ports: input.ports,
+          env: input.env,
+          storage: input.storage,
+          resources: input.resources,
         },
       };
+    } else if (input.sourceType === "helm") {
+      source = {
+        helm: {
+          repo: input.repo,
+          chart: input.chart,
+          version: input.version,
+          values: input.values,
+        },
+      };
+    } else {
+      source = { manifest: { inline: input.inline } };
+    }
 
-      try {
-        await ctx.k8sCustomObjects.createClusterCustomObject(
-          APPTEMPLATE_GROUP,
-          APPTEMPLATE_VERSION,
-          APPTEMPLATE_PLURAL,
-          body,
-        );
-        return { name: input.name };
-      } catch (err: any) {
-        if (err?.body?.reason === "AlreadyExists") {
-          throw new TRPCError({
-            code: "CONFLICT",
-            message: `AppTemplate "${input.name}" already exists`,
-          });
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to create AppTemplate",
-          cause: err,
-        });
-      }
-    }),
+    const body = {
+      apiVersion: `${APPTEMPLATE_GROUP}/${APPTEMPLATE_VERSION}`,
+      kind: "AppTemplate",
+      metadata: { name: input.name },
+      spec: {
+        displayName: input.displayName,
+        description: input.description,
+        needsPassword: needsPassword ?? false,
+        source,
+      },
+    };
 
-  delete: adminProcedure
-    .input(z.object({ name: z.string() }))
-    .mutation(async ({ ctx, input }) => {
-      try {
-        await ctx.k8sCustomObjects.deleteClusterCustomObject(
-          APPTEMPLATE_GROUP,
-          APPTEMPLATE_VERSION,
-          APPTEMPLATE_PLURAL,
-          input.name,
-        );
-        return { name: input.name };
-      } catch (err: any) {
-        if (err?.body?.reason === "NotFound") {
-          throw new TRPCError({ code: "NOT_FOUND", message: "AppTemplate not found" });
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to delete AppTemplate",
-          cause: err,
-        });
+    try {
+      await ctx.k8sCustomObjects.createClusterCustomObject(
+        APPTEMPLATE_GROUP, APPTEMPLATE_VERSION, APPTEMPLATE_PLURAL, body,
+      );
+      return { name: input.name };
+    } catch (err: any) {
+      if (err?.body?.reason === "AlreadyExists") {
+        throw new TRPCError({ code: "CONFLICT", message: `AppTemplate "${input.name}" already exists` });
       }
-    }),
+      throw new TRPCError({
+        code: "INTERNAL_SERVER_ERROR",
+        message: "Failed to create AppTemplate",
+        cause: err,
+      });
+    }
+  }),
+
+  delete: adminProcedure.input(z.object({ name: z.string() })).mutation(async ({ ctx, input }) => {
+    try {
+      await ctx.k8sCustomObjects.deleteClusterCustomObject(
+        APPTEMPLATE_GROUP, APPTEMPLATE_VERSION, APPTEMPLATE_PLURAL, input.name,
+      );
+      return { name: input.name };
+    } catch (err: any) {
+      if (err?.body?.reason === "NotFound") {
+        throw new TRPCError({ code: "NOT_FOUND", message: "AppTemplate not found" });
+      }
+      throw new TRPCError({
+        code: "INTERNAL_SERVER_ERROR",
+        message: "Failed to delete AppTemplate",
+        cause: err,
+      });
+    }
+  }),
 });
