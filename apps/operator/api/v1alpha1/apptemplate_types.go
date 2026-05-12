@@ -11,12 +11,54 @@ type AppTemplateSpec struct {
 }
 
 type AppTemplateSource struct {
-	Builtin *BuiltinSource `json:"builtin,omitempty"`
+	Builtin  *BuiltinSource  `json:"builtin,omitempty"`
+	Fields   *FieldsSource   `json:"fields,omitempty"`
+	Helm     *HelmSource     `json:"helm,omitempty"`
+	Manifest *ManifestSource `json:"manifest,omitempty"`
 }
 
 type BuiltinSource struct {
 	// +kubebuilder:validation:Enum=postgres;redis;mongodb;mysql;nats;rabbitmq;elasticsearch;minio
 	Preset string `json:"preset"`
+}
+
+type FieldsSource struct {
+	// +kubebuilder:validation:Required
+	Image     string        `json:"image"`
+	Ports     []PortSpec    `json:"ports,omitempty"`
+	Env       []EnvVarSpec  `json:"env,omitempty"`
+	Storage   string        `json:"storage,omitempty"`
+	Resources *ResourceSpec `json:"resources,omitempty"`
+}
+
+type PortSpec struct {
+	Name string `json:"name"`
+	Port int32  `json:"port"`
+}
+
+type EnvVarSpec struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type ResourceSpec struct {
+	CPU    string `json:"cpu,omitempty"`
+	Memory string `json:"memory,omitempty"`
+}
+
+type HelmSource struct {
+	// +kubebuilder:validation:Required
+	Repo string `json:"repo"`
+	// +kubebuilder:validation:Required
+	Chart   string `json:"chart"`
+	Version string `json:"version,omitempty"`
+	// Values is a YAML string passed to Helm as --values
+	Values string `json:"values,omitempty"`
+}
+
+type ManifestSource struct {
+	// +kubebuilder:validation:Required
+	Inline string `json:"inline"`
 }
 
 type AppTemplateStatus struct {
@@ -27,6 +69,9 @@ type AppTemplateStatus struct {
 	Conditions []metav1.Condition `json:"conditions,omitempty" patchStrategy:"merge" patchMergeKey:"type"`
 }
 
+// AppTemplate is the Schema for the apptemplates API.
+// It defines a blueprint for deployable services, supporting builtin presets,
+// custom container images (fields), Helm charts, and raw Kubernetes manifests.
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster,shortName=apptmpl
