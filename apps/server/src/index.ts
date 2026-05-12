@@ -9,6 +9,8 @@ import { createAuthMiddleware, type BetterAuthInstance } from "evlog/better-auth
 import { evlog, type EvlogVariables } from "evlog/hono";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { serve } from "@hono/node-server";
+import { attachPortForwardWS } from "./routes/portforward";
 
 initLogger({
   env: { service: "devhub-server" },
@@ -53,9 +55,7 @@ app.get("/", (c) => {
   return c.text("OK");
 });
 
-import { serve } from "@hono/node-server";
-
-serve(
+const server = serve(
   {
     fetch: app.fetch,
     port: 3000,
@@ -64,3 +64,5 @@ serve(
     console.log(`Server is running on http://localhost:${info.port}`);
   },
 );
+
+attachPortForwardWS(server);
