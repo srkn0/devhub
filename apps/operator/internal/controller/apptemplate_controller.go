@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -40,31 +41,74 @@ func (r *AppTemplateReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	log.Info("Reconciling AppTemplate", "name", tmpl.Name)
 
 	var condition metav1.Condition
-	if tmpl.Spec.Source.Builtin != nil {
+
+	switch {
+	case tmpl.Spec.Source.Builtin != nil:
 		if _, ok := templates.Presets[tmpl.Spec.Source.Builtin.Preset]; ok {
 			log.Info("AppTemplate preset valid", "name", tmpl.Name, "preset", tmpl.Spec.Source.Builtin.Preset)
 			condition = metav1.Condition{
-				Type:    "Available",
-				Status:  metav1.ConditionTrue,
-				Reason:  "ValidPreset",
-				Message: "Builtin preset is valid",
+				Type: "Available", Status: metav1.ConditionTrue,
+				Reason: "ValidPreset", Message: "Builtin preset is valid",
 			}
 		} else {
 			log.Info("AppTemplate unknown preset", "name", tmpl.Name, "preset", tmpl.Spec.Source.Builtin.Preset)
 			condition = metav1.Condition{
-				Type:    "Available",
-				Status:  metav1.ConditionFalse,
-				Reason:  "UnknownPreset",
-				Message: "Unknown builtin preset: " + tmpl.Spec.Source.Builtin.Preset,
+				Type: "Available", Status: metav1.ConditionFalse,
+				Reason: "UnknownPreset", Message: "Unknown builtin preset: " + tmpl.Spec.Source.Builtin.Preset,
 			}
 		}
-	} else {
-		log.Info("AppTemplate has no source", "name", tmpl.Name)
+
+	case tmpl.Spec.Source.Fields != nil:
+		if tmpl.Spec.Source.Fields.Image == "" {
+			log.Info("AppTemplate fields source missing image", "name", tmpl.Name)
+			condition = metav1.Condition{
+				Type: "Available", Status: metav1.ConditionFalse,
+				Reason: "MissingImage", Message: "fields source requires a non-empty image",
+			}
+		} else {
+			log.Info("AppTemplate fields source valid", "name", tmpl.Name, "image", tmpl.Spec.Source.Fields.Image)
+			condition = metav1.Condition{
+				Type: "Available", Status: metav1.ConditionTrue,
+				Reason: "ValidFields", Message: "Fields source is valid",
+			}
+		}
+
+	case tmpl.Spec.Source.Helm != nil:
+		src := tmpl.Spec.Source.Helm
+		if src.Repo == "" || src.Chart == "" {
+			log.Info("AppTemplate helm source incomplete", "name", tmpl.Name)
+			condition = metav1.Condition{
+				Type: "Available", Status: metav1.ConditionFalse,
+				Reason: "IncompleteHelmSource", Message: "helm source requires repo and chart",
+			}
+		} else {
+			log.Info("AppTemplate helm source valid", "name", tmpl.Name, "chart", src.Chart)
+			condition = metav1.Condition{
+				Type: "Available", Status: metav1.ConditionTrue,
+				Reason: "ValidHelm", Message: fmt.Sprintf("Helm chart %s/%s", src.Repo, src.Chart),
+			}
+		}
+
+	case tmpl.Spec.Source.Manifest != nil:
+		if _, err := templates.ParseManifestObjects("validate", tmpl.Spec.Source.Manifest.Inline); err != nil {
+			log.Info("AppTemplate manifest invalid", "name", tmpl.Name, "error", err)
+			condition = metav1.Condition{
+				Type: "Available", Status: metav1.ConditionFalse,
+				Reason: "InvalidManifest", Message: err.Error(),
+			}
+		} else {
+			log.Info("AppTemplate manifest valid", "name", tmpl.Name)
+			condition = metav1.Condition{
+				Type: "Available", Status: metav1.ConditionTrue,
+				Reason: "ValidManifest", Message: "Manifest YAML is valid",
+			}
+		}
+
+	default:
+		log.Info("AppTemplate has no source type", "name", tmpl.Name)
 		condition = metav1.Condition{
-			Type:    "Available",
-			Status:  metav1.ConditionFalse,
-			Reason:  "NoSource",
-			Message: "No source type specified",
+			Type: "Available", Status: metav1.ConditionFalse,
+			Reason: "NoSource", Message: "No source type specified",
 		}
 	}
 
