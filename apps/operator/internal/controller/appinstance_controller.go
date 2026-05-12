@@ -11,8 +11,10 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -31,8 +33,9 @@ const (
 
 type AppInstanceReconciler struct {
 	client.Client
-	Scheme   *runtime.Scheme
-	Recorder record.EventRecorder
+	Scheme     *runtime.Scheme
+	Recorder   record.EventRecorder
+	RestConfig *rest.Config
 }
 
 // +kubebuilder:rbac:groups=devhub.srkn.me,resources=appinstances,verbs=get;list;watch;create;update;patch;delete
@@ -58,6 +61,7 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 	log.Info("Reconciling AppInstance", "name", instance.Name, "namespace", instance.Namespace, "phase", instance.Status.Phase)
 
+	// Init status on first observation
 	if len(instance.Status.Conditions) == 0 {
 		log.Info("Initialising AppInstance status", "name", instance.Name)
 		meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
@@ -67,32 +71,17 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			Message: "Starting reconciliation",
 		})
 		instance.Status.Phase = "Provisioning"
-		// Return after status init — watch will re-trigger with a fresh resourceVersion,
-		// avoiding a conflict when we subsequently call r.Update() to add the finalizer.
 		return ctrl.Result{}, r.Status().Update(ctx, instance)
 	}
 
-	if instance.GetDeletionTimestamp() != nil {
-		if controllerutil.ContainsFinalizer(instance, appInstanceFinalizer) {
-			log.Info("Deleting AppInstance, removing finalizer", "name", instance.Name)
-			controllerutil.RemoveFinalizer(instance, appInstanceFinalizer)
-			return ctrl.Result{}, r.Update(ctx, instance)
-		}
-		return ctrl.Result{}, nil
-	}
-
-	if !controllerutil.ContainsFinalizer(instance, appInstanceFinalizer) {
-		log.Info("Adding finalizer", "name", instance.Name)
-		controllerutil.AddFinalizer(instance, appInstanceFinalizer)
-		if err := r.Update(ctx, instance); err != nil {
-			return ctrl.Result{}, err
-		}
-	}
-
-	// Fetch referenced AppTemplate
+	// Fetch AppTemplate early — needed for deletion cleanup (Helm)
 	tmpl := &devhubv1alpha1.AppTemplate{}
 	if err := r.Get(ctx, types.NamespacedName{Name: instance.Spec.TemplateRef}, tmpl); err != nil {
 		if apierrors.IsNotFound(err) {
+			if instance.GetDeletionTimestamp() != nil {
+				controllerutil.RemoveFinalizer(instance, appInstanceFinalizer)
+				return ctrl.Result{}, r.Update(ctx, instance)
+			}
 			log.Info("AppTemplate not found", "template", instance.Spec.TemplateRef)
 			meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
 				Type:    typeAvailableAppInstance,
@@ -106,22 +95,68 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, err
 	}
 
-	if tmpl.Spec.Source.Builtin == nil {
-		log.Info("AppTemplate has no builtin source", "template", instance.Spec.TemplateRef)
+	// Handle deletion
+	if instance.GetDeletionTimestamp() != nil {
+		if controllerutil.ContainsFinalizer(instance, appInstanceFinalizer) {
+			log.Info("Deleting AppInstance, removing finalizer", "name", instance.Name)
+			if tmpl.Spec.Source.Helm != nil {
+				if err := templates.HelmUninstall(r.RestConfig, instance.Namespace, instance.Name); err != nil {
+					log.Error(err, "Helm uninstall failed (continuing)", "name", instance.Name)
+				}
+			}
+			controllerutil.RemoveFinalizer(instance, appInstanceFinalizer)
+			return ctrl.Result{}, r.Update(ctx, instance)
+		}
+		return ctrl.Result{}, nil
+	}
+
+	// Add finalizer
+	if !controllerutil.ContainsFinalizer(instance, appInstanceFinalizer) {
+		log.Info("Adding finalizer", "name", instance.Name)
+		controllerutil.AddFinalizer(instance, appInstanceFinalizer)
+		if err := r.Update(ctx, instance); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+
+	// Dispatch to source-type handler
+	switch {
+	case tmpl.Spec.Source.Builtin != nil:
+		if err := r.reconcileBuiltin(ctx, instance, tmpl); err != nil {
+			return ctrl.Result{}, err
+		}
+	case tmpl.Spec.Source.Fields != nil:
+		if err := r.reconcileFields(ctx, instance, tmpl); err != nil {
+			return ctrl.Result{}, err
+		}
+	case tmpl.Spec.Source.Helm != nil:
+		if err := r.reconcileHelm(ctx, instance, tmpl); err != nil {
+			return ctrl.Result{}, err
+		}
+	case tmpl.Spec.Source.Manifest != nil:
+		if err := r.reconcileManifest(ctx, instance, tmpl); err != nil {
+			return ctrl.Result{}, err
+		}
+	default:
+		log.Info("AppTemplate has no source type set", "template", instance.Spec.TemplateRef)
 		meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
 			Type:    typeAvailableAppInstance,
 			Status:  metav1.ConditionFalse,
-			Reason:  "UnsupportedSource",
-			Message: "Only builtin source type is supported in Slice 2",
+			Reason:  "NoSource",
+			Message: "AppTemplate has no source type configured",
 		})
 		instance.Status.Phase = "Failed"
 		return ctrl.Result{}, r.Status().Update(ctx, instance)
 	}
 
+	return ctrl.Result{RequeueAfter: 10_000_000_000}, nil
+}
+
+func (r *AppInstanceReconciler) reconcileBuiltin(ctx context.Context, instance *devhubv1alpha1.AppInstance, tmpl *devhubv1alpha1.AppTemplate) error {
+	log := logf.FromContext(ctx)
 	preset := tmpl.Spec.Source.Builtin.Preset
 	log.Info("Provisioning from preset", "name", instance.Name, "preset", preset)
 
-	// Get or create credentials secret
 	var password string
 	if tmpl.Spec.NeedsPassword {
 		secretName := instance.Name + "-credentials"
@@ -133,17 +168,16 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			secret := templates.BuildCredentials(preset, instance.Namespace, instance.Name, password)
 			if secret != nil {
 				if err := ctrl.SetControllerReference(instance, secret, r.Scheme); err != nil {
-					return ctrl.Result{}, err
+					return err
 				}
 				if err := r.Create(ctx, secret); err != nil && !apierrors.IsAlreadyExists(err) {
-					return ctrl.Result{}, err
+					return err
 				}
 			}
 			instance.Status.CredentialsSecret = secretName
 		} else if err != nil {
-			return ctrl.Result{}, err
+			return err
 		} else {
-			// Secret already exists — read password back for Deployment env consistency
 			passwordKeys := []string{
 				"POSTGRES_PASSWORD", "MYSQL_ROOT_PASSWORD",
 				"MONGO_INITDB_ROOT_PASSWORD", "RABBITMQ_DEFAULT_PASS", "MINIO_ROOT_PASSWORD",
@@ -158,7 +192,6 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		}
 	}
 
-	// Build and create/ensure K8s objects
 	objs, err := templates.BuildResources(preset, instance.Namespace, instance.Name, templates.BuildOpts{
 		Password: password,
 		Storage:  instance.Spec.Storage,
@@ -172,12 +205,104 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			Message: err.Error(),
 		})
 		instance.Status.Phase = "Failed"
-		return ctrl.Result{}, r.Status().Update(ctx, instance)
+		return r.Status().Update(ctx, instance)
 	}
+
+	return r.applyObjects(ctx, instance, objs, func() (bool, error) {
+		return r.deploymentReady(ctx, instance)
+	})
+}
+
+func (r *AppInstanceReconciler) reconcileFields(ctx context.Context, instance *devhubv1alpha1.AppInstance, tmpl *devhubv1alpha1.AppTemplate) error {
+	log := logf.FromContext(ctx)
+	log.Info("Provisioning from fields source", "name", instance.Name)
+
+	src := tmpl.Spec.Source.Fields
+	if instance.Spec.Storage != "" {
+		src = src.DeepCopy()
+		src.Storage = instance.Spec.Storage
+	}
+
+	objs := templates.BuildFieldsResources(instance.Namespace, instance.Name, src)
+	return r.applyObjects(ctx, instance, objs, func() (bool, error) {
+		return r.deploymentReady(ctx, instance)
+	})
+}
+
+func (r *AppInstanceReconciler) reconcileHelm(ctx context.Context, instance *devhubv1alpha1.AppInstance, tmpl *devhubv1alpha1.AppTemplate) error {
+	log := logf.FromContext(ctx)
+	log.Info("Provisioning from Helm source", "name", instance.Name, "chart", tmpl.Spec.Source.Helm.Chart)
+
+	if err := templates.HelmInstallOrUpgrade(r.RestConfig, instance.Namespace, instance.Name, tmpl.Spec.Source.Helm); err != nil {
+		log.Error(err, "Helm install/upgrade failed", "name", instance.Name)
+		meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+			Type:    typeAvailableAppInstance,
+			Status:  metav1.ConditionFalse,
+			Reason:  "HelmFailed",
+			Message: err.Error(),
+		})
+		instance.Status.Phase = "Failed"
+		return r.Status().Update(ctx, instance)
+	}
+
+	ready, err := templates.HelmReleaseReady(r.RestConfig, instance.Namespace, instance.Name)
+	if err != nil {
+		log.Error(err, "Helm status check failed", "name", instance.Name)
+	}
+	if ready && instance.Status.Phase != "Ready" {
+		log.Info("AppInstance (Helm) is Ready", "name", instance.Name)
+		instance.Status.Phase = "Ready"
+		instance.Status.Ready = true
+		meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+			Type:    typeAvailableAppInstance,
+			Status:  metav1.ConditionTrue,
+			Reason:  "HelmDeployed",
+			Message: "Helm release is deployed",
+		})
+	} else if !ready {
+		instance.Status.Phase = "Provisioning"
+	}
+	return r.Status().Update(ctx, instance)
+}
+
+func (r *AppInstanceReconciler) reconcileManifest(ctx context.Context, instance *devhubv1alpha1.AppInstance, tmpl *devhubv1alpha1.AppTemplate) error {
+	log := logf.FromContext(ctx)
+	log.Info("Provisioning from manifest source", "name", instance.Name)
+
+	objs, err := templates.ParseManifestObjects(instance.Namespace, tmpl.Spec.Source.Manifest.Inline)
+	if err != nil {
+		log.Error(err, "Manifest parse failed", "name", instance.Name)
+		meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+			Type:    typeAvailableAppInstance,
+			Status:  metav1.ConditionFalse,
+			Reason:  "ManifestInvalid",
+			Message: err.Error(),
+		})
+		instance.Status.Phase = "Failed"
+		return r.Status().Update(ctx, instance)
+	}
+
+	clientObjs := make([]client.Object, len(objs))
+	for i := range objs {
+		clientObjs[i] = &objs[i]
+	}
+
+	return r.applyObjects(ctx, instance, clientObjs, func() (bool, error) {
+		return true, nil
+	})
+}
+
+func (r *AppInstanceReconciler) applyObjects(
+	ctx context.Context,
+	instance *devhubv1alpha1.AppInstance,
+	objs []client.Object,
+	readyFn func() (bool, error),
+) error {
+	log := logf.FromContext(ctx)
 
 	for _, obj := range objs {
 		if err := ctrl.SetControllerReference(instance, obj, r.Scheme); err != nil {
-			return ctrl.Result{}, err
+			log.Info("Skipping owner reference (may be cluster-scoped)", "kind", fmt.Sprintf("%T", obj))
 		}
 		kind := fmt.Sprintf("%T", obj)
 		if err := r.Create(ctx, obj); err != nil {
@@ -190,37 +315,43 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 					Message: err.Error(),
 				})
 				instance.Status.Phase = "Failed"
-				return ctrl.Result{}, r.Status().Update(ctx, instance)
+				return r.Status().Update(ctx, instance)
 			}
 		} else {
 			log.Info("Created resource", "kind", kind, "name", instance.Name)
 		}
 	}
 
-	// Check Deployment readiness
+	ready, err := readyFn()
+	if err != nil {
+		log.Error(err, "Readiness check failed", "name", instance.Name)
+	}
+	if ready && instance.Status.Phase != "Ready" {
+		log.Info("AppInstance is Ready", "name", instance.Name, "namespace", instance.Namespace)
+		instance.Status.Phase = "Ready"
+		instance.Status.Ready = true
+		meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+			Type:    typeAvailableAppInstance,
+			Status:  metav1.ConditionTrue,
+			Reason:  "DeploymentReady",
+			Message: "Deployment is ready",
+		})
+	} else if !ready {
+		instance.Status.Phase = "Provisioning"
+	}
+
+	return r.Status().Update(ctx, instance)
+}
+
+func (r *AppInstanceReconciler) deploymentReady(ctx context.Context, instance *devhubv1alpha1.AppInstance) (bool, error) {
 	deploy := &appsv1.Deployment{}
-	if err := r.Get(ctx, types.NamespacedName{Name: instance.Name, Namespace: instance.Namespace}, deploy); err == nil {
-		ready := deploy.Status.ReadyReplicas > 0
-		instance.Status.Ready = ready
-		if ready && instance.Status.Phase != "Ready" {
-			log.Info("AppInstance is Ready", "name", instance.Name, "namespace", instance.Namespace)
-			instance.Status.Phase = "Ready"
-			meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
-				Type:    typeAvailableAppInstance,
-				Status:  metav1.ConditionTrue,
-				Reason:  "DeploymentReady",
-				Message: "Deployment is ready",
-			})
-		} else if !ready {
-			instance.Status.Phase = "Provisioning"
+	if err := r.Get(ctx, types.NamespacedName{Name: instance.Name, Namespace: instance.Namespace}, deploy); err != nil {
+		if apierrors.IsNotFound(err) {
+			return false, nil
 		}
+		return false, err
 	}
-
-	if err := r.Status().Update(ctx, instance); err != nil {
-		return ctrl.Result{}, err
-	}
-
-	return ctrl.Result{RequeueAfter: 10_000_000_000}, nil // requeue after 10s to pick up Deployment readiness
+	return deploy.Status.ReadyReplicas > 0, nil
 }
 
 func (r *AppInstanceReconciler) SetupWithManager(mgr ctrl.Manager) error {
@@ -238,3 +369,7 @@ func generatePassword(n int) string {
 	_, _ = rand.Read(b)
 	return base64.URLEncoding.EncodeToString(b)[:n]
 }
+
+// compile-time assertion: unstructured.Unstructured implements client.Object
+var _ client.Object = (*unstructured.Unstructured)(nil)
+
