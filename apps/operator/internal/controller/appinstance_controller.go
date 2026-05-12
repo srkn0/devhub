@@ -56,7 +56,10 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, err
 	}
 
+	log.Info("Reconciling AppInstance", "name", instance.Name, "namespace", instance.Namespace, "phase", instance.Status.Phase)
+
 	if len(instance.Status.Conditions) == 0 {
+		log.Info("Initialising AppInstance status", "name", instance.Name)
 		meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
 			Type:    typeAvailableAppInstance,
 			Status:  metav1.ConditionUnknown,
@@ -74,6 +77,7 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 	if instance.GetDeletionTimestamp() != nil {
 		if controllerutil.ContainsFinalizer(instance, appInstanceFinalizer) {
+			log.Info("Deleting AppInstance, removing finalizer", "name", instance.Name)
 			instance.Status.Phase = "Terminating"
 			_ = r.Status().Update(ctx, instance)
 			controllerutil.RemoveFinalizer(instance, appInstanceFinalizer)
@@ -83,6 +87,7 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	}
 
 	if !controllerutil.ContainsFinalizer(instance, appInstanceFinalizer) {
+		log.Info("Adding finalizer", "name", instance.Name)
 		controllerutil.AddFinalizer(instance, appInstanceFinalizer)
 		if err := r.Update(ctx, instance); err != nil {
 			return ctrl.Result{}, err
@@ -93,6 +98,7 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	tmpl := &devhubv1alpha1.AppTemplate{}
 	if err := r.Get(ctx, types.NamespacedName{Name: instance.Spec.TemplateRef}, tmpl); err != nil {
 		if apierrors.IsNotFound(err) {
+			log.Info("AppTemplate not found", "template", instance.Spec.TemplateRef)
 			meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
 				Type:    typeAvailableAppInstance,
 				Status:  metav1.ConditionFalse,
@@ -106,6 +112,7 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	}
 
 	if tmpl.Spec.Source.Builtin == nil {
+		log.Info("AppTemplate has no builtin source", "template", instance.Spec.TemplateRef)
 		meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
 			Type:    typeAvailableAppInstance,
 			Status:  metav1.ConditionFalse,
@@ -117,6 +124,7 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	}
 
 	preset := tmpl.Spec.Source.Builtin.Preset
+	log.Info("Provisioning from preset", "name", instance.Name, "preset", preset)
 
 	// Get or create credentials secret
 	var password string
@@ -125,6 +133,7 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		existing := &corev1.Secret{}
 		err := r.Get(ctx, types.NamespacedName{Name: secretName, Namespace: instance.Namespace}, existing)
 		if apierrors.IsNotFound(err) {
+			log.Info("Creating credentials secret", "secret", secretName)
 			password = generatePassword(24)
 			secret := templates.BuildCredentials(preset, instance.Namespace, instance.Name, password)
 			if secret != nil {
@@ -160,6 +169,7 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		Storage:  instance.Spec.Storage,
 	})
 	if err != nil {
+		log.Error(err, "Failed to build resources", "name", instance.Name, "preset", preset)
 		meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
 			Type:    typeAvailableAppInstance,
 			Status:  metav1.ConditionFalse,
@@ -174,16 +184,20 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		if err := ctrl.SetControllerReference(instance, obj, r.Scheme); err != nil {
 			return ctrl.Result{}, err
 		}
-		if err := r.Create(ctx, obj); err != nil && !apierrors.IsAlreadyExists(err) {
-			log.Error(err, "Failed to create resource", "kind", obj.GetObjectKind().GroupVersionKind().Kind)
-			meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
-				Type:    typeAvailableAppInstance,
-				Status:  metav1.ConditionFalse,
-				Reason:  "CreateFailed",
-				Message: err.Error(),
-			})
-			instance.Status.Phase = "Failed"
-			return ctrl.Result{}, r.Status().Update(ctx, instance)
+		if err := r.Create(ctx, obj); err != nil {
+			if !apierrors.IsAlreadyExists(err) {
+				log.Error(err, "Failed to create resource", "kind", obj.GetObjectKind().GroupVersionKind().Kind, "name", instance.Name)
+				meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+					Type:    typeAvailableAppInstance,
+					Status:  metav1.ConditionFalse,
+					Reason:  "CreateFailed",
+					Message: err.Error(),
+				})
+				instance.Status.Phase = "Failed"
+				return ctrl.Result{}, r.Status().Update(ctx, instance)
+			}
+		} else {
+			log.Info("Created resource", "kind", obj.GetObjectKind().GroupVersionKind().Kind, "name", instance.Name)
 		}
 	}
 
@@ -192,7 +206,8 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if err := r.Get(ctx, types.NamespacedName{Name: instance.Name, Namespace: instance.Namespace}, deploy); err == nil {
 		ready := deploy.Status.ReadyReplicas > 0
 		instance.Status.Ready = ready
-		if ready {
+		if ready && instance.Status.Phase != "Ready" {
+			log.Info("AppInstance is Ready", "name", instance.Name, "namespace", instance.Namespace)
 			instance.Status.Phase = "Ready"
 			meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
 				Type:    typeAvailableAppInstance,
@@ -200,7 +215,7 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 				Reason:  "DeploymentReady",
 				Message: "Deployment is ready",
 			})
-		} else {
+		} else if !ready {
 			instance.Status.Phase = "Provisioning"
 		}
 	}

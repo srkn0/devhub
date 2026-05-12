@@ -10,6 +10,7 @@ import (
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 	"github.com/srkn0/devhub-operator/internal/templates"
@@ -26,6 +27,8 @@ type AppTemplateReconciler struct {
 // +kubebuilder:rbac:groups=core,resources=events,verbs=create;patch
 
 func (r *AppTemplateReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	log := logf.FromContext(ctx)
+
 	tmpl := &devhubv1alpha1.AppTemplate{}
 	if err := r.Get(ctx, req.NamespacedName, tmpl); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -34,9 +37,12 @@ func (r *AppTemplateReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, err
 	}
 
+	log.Info("Reconciling AppTemplate", "name", tmpl.Name)
+
 	var condition metav1.Condition
 	if tmpl.Spec.Source.Builtin != nil {
 		if _, ok := templates.Presets[tmpl.Spec.Source.Builtin.Preset]; ok {
+			log.Info("AppTemplate preset valid", "name", tmpl.Name, "preset", tmpl.Spec.Source.Builtin.Preset)
 			condition = metav1.Condition{
 				Type:    "Available",
 				Status:  metav1.ConditionTrue,
@@ -44,6 +50,7 @@ func (r *AppTemplateReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 				Message: "Builtin preset is valid",
 			}
 		} else {
+			log.Info("AppTemplate unknown preset", "name", tmpl.Name, "preset", tmpl.Spec.Source.Builtin.Preset)
 			condition = metav1.Condition{
 				Type:    "Available",
 				Status:  metav1.ConditionFalse,
@@ -52,6 +59,7 @@ func (r *AppTemplateReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			}
 		}
 	} else {
+		log.Info("AppTemplate has no source", "name", tmpl.Name)
 		condition = metav1.Condition{
 			Type:    "Available",
 			Status:  metav1.ConditionFalse,
