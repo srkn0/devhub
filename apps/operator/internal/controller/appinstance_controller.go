@@ -67,12 +67,9 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			Message: "Starting reconciliation",
 		})
 		instance.Status.Phase = "Provisioning"
-		if err := r.Status().Update(ctx, instance); err != nil {
-			return ctrl.Result{}, err
-		}
-		if err := r.Get(ctx, req.NamespacedName, instance); err != nil {
-			return ctrl.Result{}, err
-		}
+		// Return after status init — watch will re-trigger with a fresh resourceVersion,
+		// avoiding a conflict when we subsequently call r.Update() to add the finalizer.
+		return ctrl.Result{}, r.Status().Update(ctx, instance)
 	}
 
 	if instance.GetDeletionTimestamp() != nil {
