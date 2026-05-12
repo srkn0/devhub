@@ -1,10 +1,13 @@
 // apps/server/src/routes/portforward.ts
 import { auth } from "@devhub/auth";
+import prisma from "@devhub/db";
 import type { ServerType } from "@hono/node-server";
 import * as k8s from "@kubernetes/client-node";
 import type { IncomingMessage } from "http";
 import type { Duplex } from "stream";
 import { createWebSocketStream, WebSocket, WebSocketServer } from "ws";
+
+import { k8sCoreV1 } from "../k8s";
 
 const kc = new k8s.KubeConfig();
 if (process.env.KUBERNETES_SERVICE_HOST) {
@@ -14,14 +17,19 @@ if (process.env.KUBERNETES_SERVICE_HOST) {
 }
 
 const portForwardApi = new k8s.PortForward(kc);
-const coreV1 = kc.makeApiClient(k8s.CoreV1Api);
+
+async function getActiveNamespace(activeOrgId: string): Promise<string> {
+  const env = await prisma.environment.findUnique({ where: { orgId: activeOrgId } });
+  if (!env) throw new Error("No environment for active org");
+  return `devhub-${env.envName}`;
+}
 
 // Returns the first running pod name for the given service selector in a namespace
 async function resolvePod(
   namespace: string,
   instanceName: string,
 ): Promise<string> {
-  const svc = await coreV1.readNamespacedService(instanceName, namespace);
+  const svc = await k8sCoreV1.readNamespacedService(instanceName, namespace);
   const selector = svc.body.spec?.selector;
   if (!selector) throw new Error(`Service ${instanceName} has no selector`);
 
@@ -29,7 +37,7 @@ async function resolvePod(
     .map(([k, v]) => `${k}=${v}`)
     .join(",");
 
-  const pods = await coreV1.listNamespacedPod(
+  const pods = await k8sCoreV1.listNamespacedPod(
     namespace,
     undefined,
     undefined,
@@ -59,8 +67,17 @@ export function attachPortForwardWS(server: ServerType) {
       }
 
       const [, namespace, instanceName] = match;
+
+      // Validate namespace and instanceName as K8s DNS labels
+      const k8sNameRe = /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]?$/;
+      if (!k8sNameRe.test(namespace!) || !k8sNameRe.test(instanceName!)) {
+        socket.write("HTTP/1.1 400 Bad Request\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+
       const port = parseInt(url.searchParams.get("port") ?? "0", 10);
-      if (!port) {
+      if (!port || port < 1 || port > 65535) {
         socket.destroy();
         return;
       }
@@ -73,8 +90,9 @@ export function attachPortForwardWS(server: ServerType) {
         return;
       }
 
+      let session: Awaited<ReturnType<typeof auth.api.getSession>>;
       try {
-        const session = await auth.api.getSession({
+        session = await auth.api.getSession({
           headers: new Headers({ "x-api-key": apiKey }),
         });
         if (!session?.user) {
@@ -84,6 +102,27 @@ export function attachPortForwardWS(server: ServerType) {
         }
       } catch {
         socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+
+      // Authorize: namespace must match the user's active org environment
+      try {
+        const activeOrgId = (session!.session as { activeOrganizationId?: string })
+          .activeOrganizationId;
+        if (!activeOrgId) {
+          socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+          socket.destroy();
+          return;
+        }
+        const activeNamespace = await getActiveNamespace(activeOrgId);
+        if (namespace !== activeNamespace) {
+          socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+          socket.destroy();
+          return;
+        }
+      } catch {
+        socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
         socket.destroy();
         return;
       }
@@ -100,6 +139,8 @@ export function attachPortForwardWS(server: ServerType) {
               objectMode: false,
             }) as Duplex;
 
+            wsStream.on("error", () => { /* ignore stream errors; ws close event handles cleanup */ });
+
             // portForward(namespace, pod, ports, stdout, stderr, stdin)
             await portForwardApi.portForward(
               namespace!,
@@ -112,7 +153,7 @@ export function attachPortForwardWS(server: ServerType) {
           } catch (err: unknown) {
             const message =
               err instanceof Error ? err.message : "Port-forward failed";
-            ws.close(1011, message);
+            ws.close(1011, message.slice(0, 100));
           }
         },
       );
