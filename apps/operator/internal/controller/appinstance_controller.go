@@ -78,8 +78,6 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if instance.GetDeletionTimestamp() != nil {
 		if controllerutil.ContainsFinalizer(instance, appInstanceFinalizer) {
 			log.Info("Deleting AppInstance, removing finalizer", "name", instance.Name)
-			instance.Status.Phase = "Terminating"
-			_ = r.Status().Update(ctx, instance)
 			controllerutil.RemoveFinalizer(instance, appInstanceFinalizer)
 			return ctrl.Result{}, r.Update(ctx, instance)
 		}
@@ -184,9 +182,10 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		if err := ctrl.SetControllerReference(instance, obj, r.Scheme); err != nil {
 			return ctrl.Result{}, err
 		}
+		kind := fmt.Sprintf("%T", obj)
 		if err := r.Create(ctx, obj); err != nil {
 			if !apierrors.IsAlreadyExists(err) {
-				log.Error(err, "Failed to create resource", "kind", obj.GetObjectKind().GroupVersionKind().Kind, "name", instance.Name)
+				log.Error(err, "Failed to create resource", "kind", kind, "name", instance.Name)
 				meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
 					Type:    typeAvailableAppInstance,
 					Status:  metav1.ConditionFalse,
@@ -197,7 +196,7 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 				return ctrl.Result{}, r.Status().Update(ctx, instance)
 			}
 		} else {
-			log.Info("Created resource", "kind", obj.GetObjectKind().GroupVersionKind().Kind, "name", instance.Name)
+			log.Info("Created resource", "kind", kind, "name", instance.Name)
 		}
 	}
 
