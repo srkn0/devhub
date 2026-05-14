@@ -77,6 +77,7 @@ export default function Header() {
     { to: "/", label: "Home" },
     { to: "/dashboard", label: "Dashboard" },
     ...(session?.user ? [{ to: "/environments", label: "Environments" }] : []),
+    ...(session?.user ? [{ to: "/workspaces", label: "Workspaces" }] : []),
     ...(isAdmin ? [{ to: "/templates", label: "Templates" }] : []),
   ];
 
