@@ -15,7 +15,7 @@ export default function WorkspacesClient() {
   const [showModal, setShowModal] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const [repos, setRepos] = useState<string[]>([""]);
+  const [repos, setRepos] = useState<{ id: string; url: string }[]>([{ id: "0", url: "" }]);
   const [sshKey, setSshKey] = useState("");
 
   const workspaces = useQuery(trpc.workspace.list.queryOptions());
@@ -45,13 +45,13 @@ export default function WorkspacesClient() {
 
   function resetForm() {
     setName("");
-    setRepos([""]);
+    setRepos([{ id: "0", url: "" }]);
     setSshKey("");
   }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const filteredRepos = repos.filter((r) => r.trim() !== "");
+    const filteredRepos = repos.filter((r) => r.url.trim() !== "").map((r) => r.url);
     createMutation.mutate({ name, repos: filteredRepos, sshKey: sshKey.trim() || undefined });
   }
 
@@ -86,13 +86,13 @@ export default function WorkspacesClient() {
                 <div>
                   <Label>Repositories <span className="text-xs text-muted-foreground">(optional)</span></Label>
                   <div className="space-y-2">
-                    {repos.map((url, i) => (
-                      <div key={i} className="flex gap-2">
+                    {repos.map((repo, i) => (
+                      <div key={repo.id} className="flex gap-2">
                         <Input
-                          value={url}
+                          value={repo.url}
                           onChange={(e) => {
                             const next = [...repos];
-                            next[i] = e.target.value;
+                            next[i] = { ...next[i], url: e.target.value };
                             setRepos(next);
                           }}
                           placeholder="git@github.com:org/repo.git"
@@ -114,7 +114,7 @@ export default function WorkspacesClient() {
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => setRepos([...repos, ""])}
+                      onClick={() => setRepos([...repos, { id: String(Date.now()), url: "" }])}
                     >
                       Add repo
                     </Button>
