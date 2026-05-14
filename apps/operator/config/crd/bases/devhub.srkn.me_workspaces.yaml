@@ -14,7 +14,14 @@ spec:
     singular: workspace
   scope: Namespaced
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.ready
+      name: Ready
+      type: boolean
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         description: Workspace is the Schema for the workspaces API.
@@ -40,13 +47,10 @@ spec:
             description: WorkspaceSpec defines the desired state of Workspace.
             properties:
               repositories:
-                description: |-
-                  INSERT ADDITIONAL SPEC FIELDS - desired state of cluster
-                  Important: Run "make" to regenerate code after modifying this file
                 items:
+                  description: RepositorySpec is a git repository to clone into the
+                    workspace on startup.
                   properties:
-                    branch:
-                      type: string
                     url:
                       type: string
                   required:
@@ -54,6 +58,8 @@ spec:
                   type: object
                 type: array
               resources:
+                description: Resources defines optional CPU/memory constraints for
+                  the workspace pod.
                 properties:
                   cpu:
                     type: string
@@ -81,9 +87,6 @@ spec:
             description: WorkspaceStatus defines the observed state of Workspace.
             properties:
               conditions:
-                description: |-
-                  INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
-                  Important: Run "make" to regenerate code after modifying this file
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -139,6 +142,10 @@ spec:
                   - type
                   type: object
                 type: array
+              phase:
+                type: string
+              ready:
+                type: boolean
             type: object
         type: object
     served: true

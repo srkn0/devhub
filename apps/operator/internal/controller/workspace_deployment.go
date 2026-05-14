@@ -12,11 +12,7 @@ import (
 func repoEnvValue(repos []devhubv1alpha1.RepositorySpec) string {
 	parts := make([]string, 0, len(repos))
 	for _, r := range repos {
-		branch := r.Branch
-		if branch == "" {
-			branch = "main"
-		}
-		parts = append(parts, r.URL+"|"+branch)
+		parts = append(parts, r.URL)
 	}
 	return strings.Join(parts, ",")
 }
@@ -91,14 +87,12 @@ func (r *WorkspaceReconciler) deploymentForWorkspace(
 				chmod 600 /config/.ssh/id_ed25519 /config/.ssh/id_rsa /config/.ssh/id_ecdsa
 				echo "SSH key loaded"
 
-				# Repos iterieren: Format "url1|branch1,url2|branch2"
-				echo "$GIT_REPOS" | tr ',' '\n' | while IFS='|' read -r GIT_REPO GIT_BRANCH; do
+				# Repos iterieren: Format "url1,url2"
+				echo "$GIT_REPOS" | tr ',' '\n' | while read -r GIT_REPO; do
 				GIT_REPO=$(echo "$GIT_REPO" | tr -d '[:space:]')
-				GIT_BRANCH=$(echo "$GIT_BRANCH" | tr -d '[:space:]')
 
 				echo "---"
-				echo "Repo:   $GIT_REPO"
-				echo "Branch: $GIT_BRANCH"
+				echo "Repo: $GIT_REPO"
 
 				# Hostname extrahieren und known_hosts befüllen (nur wenn nötig)
 				GIT_HOST=$(echo "$GIT_REPO" | sed 's/git@//;s/:.*//')
@@ -125,7 +119,7 @@ func (r *WorkspaceReconciler) deploymentForWorkspace(
 					echo "Repo $REPO_NAME already exists, skipping."
 				else
 					echo "Cloning $GIT_REPO into /config/workspace/$REPO_NAME..."
-					GIT_SSH_COMMAND="$SSH_CMD" git clone --branch "$GIT_BRANCH" "$GIT_REPO" /config/workspace/$REPO_NAME
+					GIT_SSH_COMMAND="$SSH_CMD" git clone "$GIT_REPO" /config/workspace/$REPO_NAME
 				fi
 				done
 
