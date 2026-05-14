@@ -8,6 +8,11 @@ export type CreateContextOptions = {
   k8sCoreV1: CoreV1Api;
 };
 
+// Minimal header-reading interface — avoids undici-types reference in emitted declarations
+export type RequestHeaders = {
+  get(name: string): string | null;
+};
+
 export async function createContext({ context, k8sCustomObjects, k8sCoreV1 }: CreateContextOptions) {
   const session = await auth.api.getSession({
     headers: context.req.raw.headers,
@@ -17,6 +22,8 @@ export async function createContext({ context, k8sCustomObjects, k8sCoreV1 }: Cr
     session,
     k8sCustomObjects,
     k8sCoreV1,
+    // Raw request headers — lets routers read x-organization-id for CLI/API-key callers
+    requestHeaders: context.req.raw.headers as RequestHeaders,
   };
 }
 

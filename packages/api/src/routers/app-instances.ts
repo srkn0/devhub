@@ -2,6 +2,8 @@ import prisma from "@devhub/db";
 import { TRPCError } from "@trpc/server";
 import z from "zod";
 
+import type { RequestHeaders } from "../context";
+
 import { protectedProcedure, router } from "../index";
 import {
   APPINSTANCE_GROUP,
@@ -26,15 +28,18 @@ interface AppInstanceList {
 
 async function getActiveNamespace(
   activeOrganizationId: string | null | undefined,
+  requestHeaders?: RequestHeaders,
 ): Promise<string> {
-  if (!activeOrganizationId) {
+  // API-key callers (CLI) pass x-organization-id header since their session has no activeOrganizationId
+  const orgId = activeOrganizationId ?? requestHeaders?.get("x-organization-id") ?? null;
+  if (!orgId) {
     throw new TRPCError({
       code: "BAD_REQUEST",
       message: "No active environment. Switch to an environment first.",
     });
   }
   const env = await prisma.environment.findUnique({
-    where: { orgId: activeOrganizationId },
+    where: { orgId },
   });
   if (!env) {
     throw new TRPCError({
@@ -49,6 +54,7 @@ export const appInstancesRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
     const namespace = await getActiveNamespace(
       (ctx.session.session as any).activeOrganizationId,
+      ctx.requestHeaders,
     );
     try {
       const { body } = await ctx.k8sCustomObjects.listNamespacedCustomObject(
@@ -88,6 +94,7 @@ export const appInstancesRouter = router({
     .mutation(async ({ ctx, input }) => {
       const namespace = await getActiveNamespace(
         (ctx.session.session as any).activeOrganizationId,
+        ctx.requestHeaders,
       );
 
       const body = {
@@ -129,6 +136,7 @@ export const appInstancesRouter = router({
     .mutation(async ({ ctx, input }) => {
       const namespace = await getActiveNamespace(
         (ctx.session.session as any).activeOrganizationId,
+        ctx.requestHeaders,
       );
       try {
         await ctx.k8sCustomObjects.deleteNamespacedCustomObject(
@@ -156,6 +164,7 @@ export const appInstancesRouter = router({
     .query(async ({ ctx, input }) => {
       const namespace = await getActiveNamespace(
         (ctx.session.session as any).activeOrganizationId,
+        ctx.requestHeaders,
       );
       const secretName = `${input.name}-credentials`;
       try {
