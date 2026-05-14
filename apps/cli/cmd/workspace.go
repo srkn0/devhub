@@ -125,25 +125,35 @@ var workspaceForwardCmd = &cobra.Command{
 			return err
 		}
 
+		wsBase := strings.Replace(cfg.ServerURL, "https://", "wss://", 1)
+		wsBase = strings.Replace(wsBase, "http://", "ws://", 1)
+
 		client, err := loadClient()
 		if err != nil {
 			return err
 		}
 
-		var info struct {
+		var workspaces []struct {
+			Name      string `json:"name"`
 			Namespace string `json:"namespace"`
-			PodName   string `json:"podName"`
-			Port      int    `json:"port"`
 		}
-		if err := client.Query("workspace.getForwardInfo", map[string]string{"name": args[0]}, &info); err != nil {
+		if err := client.Query("workspace.list", nil, &workspaces); err != nil {
 			return err
 		}
 
-		wsBase := strings.Replace(cfg.ServerURL, "https://", "wss://", 1)
-		wsBase = strings.Replace(wsBase, "http://", "ws://", 1)
-		wsURL := fmt.Sprintf("%s/portforward/%s/%s?port=%d", wsBase, info.Namespace, info.PodName, info.Port)
+		var namespace string
+		for _, w := range workspaces {
+			if w.Name == args[0] {
+				namespace = w.Namespace
+				break
+			}
+		}
+		if namespace == "" {
+			return fmt.Errorf("workspace %q not found in active environment", args[0])
+		}
 
-		fmt.Printf("Forwarding workspace %q → localhost:%d\n", args[0], localPort)
+		wsURL := fmt.Sprintf("%s/portforward/%s/%s?port=8443", wsBase, namespace, args[0])
+		fmt.Printf("Forwarding workspace %q -> localhost:%d\n", args[0], localPort)
 		return forward.StartTunnel(context.Background(), localPort, wsURL, cfg.APIKey)
 	},
 }

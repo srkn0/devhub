@@ -53,6 +53,7 @@ export const workspacesRouter = router({
       const list = body as unknown as WorkspaceList;
       return list.items.map((w) => ({
         name: w.metadata.name,
+        namespace: w.metadata.namespace,
         repos: w.spec.repositories?.map((r) => r.url) ?? [],
         phase: w.status?.phase ?? "Unknown",
         ready: w.status?.ready ?? false,
@@ -70,7 +71,7 @@ export const workspacesRouter = router({
   create: protectedProcedure
     .input(
       z.object({
-        name: z.string().regex(/^[a-z0-9-]+$/, "lowercase alphanumeric and hyphens only"),
+        name: z.string().regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/, "lowercase alphanumeric and hyphens only, no leading/trailing hyphens"),
         repos: z.array(z.string()).default([]),
         sshKey: z.string().optional(),
       }),
@@ -174,40 +175,5 @@ export const workspacesRouter = router({
         await ctx.k8sCoreV1.deleteNamespacedSecret(`${input.name}-ssh-key`, namespace);
       } catch {}
       return { name: input.name };
-    }),
-
-  getForwardInfo: protectedProcedure
-    .input(z.object({ name: z.string() }))
-    .query(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-        ctx.requestHeaders,
-      );
-      try {
-        const { body } = await ctx.k8sCoreV1.listNamespacedPod(
-          namespace,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          `app.kubernetes.io/instance=${input.name}`,
-        );
-        const pods = (body as any).items as any[];
-        const pod = pods?.find((p: any) => p.status?.phase === "Running");
-        if (!pod) {
-          throw new TRPCError({
-            code: "NOT_FOUND",
-            message: "No running pod found for this workspace",
-          });
-        }
-        return { namespace, podName: pod.metadata.name as string, port: 8443 };
-      } catch (err) {
-        if (err instanceof TRPCError) throw err;
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to get forward info",
-          cause: err,
-        });
-      }
     }),
 });
