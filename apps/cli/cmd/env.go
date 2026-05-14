@@ -104,7 +104,9 @@ func loadClient() (*apiclient.Client, error) {
 	if cfg == nil || cfg.APIKey == "" {
 		return nil, fmt.Errorf("not logged in — run: devhub auth login")
 	}
-	return apiclient.New(cfg.ServerURL, cfg.APIKey), nil
+	c := apiclient.New(cfg.ServerURL, cfg.APIKey)
+	c.OrganizationID = cfg.OrganizationID
+	return c, nil
 }
 
 var envMembersCmd = &cobra.Command{
@@ -204,10 +206,52 @@ var envRemoveMemberCmd = &cobra.Command{
 	},
 }
 
+var envUseCmd = &cobra.Command{
+	Use:   "use <name>",
+	Short: "Set the active environment for app commands",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		cfg, err := config.Load()
+		if err != nil {
+			return fmt.Errorf("load config: %w", err)
+		}
+		if cfg == nil || cfg.APIKey == "" {
+			return fmt.Errorf("not logged in — run: devhub auth login")
+		}
+
+		// Resolve environment name → org ID via the API
+		client := apiclient.New(cfg.ServerURL, cfg.APIKey)
+		var envs []struct {
+			Name  string `json:"name"`
+			OrgID string `json:"orgId"`
+		}
+		if err := client.Query("environment.list", nil, &envs); err != nil {
+			return fmt.Errorf("list environments: %w", err)
+		}
+		var orgID string
+		for _, e := range envs {
+			if e.Name == args[0] {
+				orgID = e.OrgID
+				break
+			}
+		}
+		if orgID == "" {
+			return fmt.Errorf("environment %q not found", args[0])
+		}
+
+		cfg.OrganizationID = orgID
+		if err := config.Save(cfg); err != nil {
+			return fmt.Errorf("save config: %w", err)
+		}
+		fmt.Printf("Active environment set to %q\n", args[0])
+		return nil
+	},
+}
+
 func init() {
 	envCreateCmd.Flags().String("owner-email", "", "Owner email (required)")
 	envAddMemberCmd.Flags().String("email", "", "User email to add (required)")
 	envAddMemberCmd.Flags().String("role", "member", "Role: owner, admin, or member")
 	envRemoveMemberCmd.Flags().String("member-id", "", "Member ID to remove (required)")
-	envCmd.AddCommand(envListCmd, envCreateCmd, envDeleteCmd, envMembersCmd, envAddMemberCmd, envRemoveMemberCmd)
+	envCmd.AddCommand(envListCmd, envCreateCmd, envDeleteCmd, envMembersCmd, envAddMemberCmd, envRemoveMemberCmd, envUseCmd)
 }

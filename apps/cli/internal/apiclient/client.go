@@ -10,9 +10,10 @@ import (
 )
 
 type Client struct {
-	BaseURL string
-	APIKey  string
-	http    *http.Client
+	BaseURL        string
+	APIKey         string
+	OrganizationID string
+	http           *http.Client
 }
 
 func New(baseURL, apiKey string) *Client {
@@ -26,6 +27,9 @@ func (c *Client) Query(procedure string, input any, result any) error {
 		return err
 	}
 	req.Header.Set("x-api-key", c.APIKey)
+	if c.OrganizationID != "" {
+		req.Header.Set("x-organization-id", c.OrganizationID)
+	}
 	if input != nil {
 		inputJSON, err := json.Marshal(input)
 		if err != nil {
@@ -54,6 +58,9 @@ func (c *Client) Mutation(procedure string, input any, result any) error {
 		return err
 	}
 	req.Header.Set("x-api-key", c.APIKey)
+	if c.OrganizationID != "" {
+		req.Header.Set("x-organization-id", c.OrganizationID)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {

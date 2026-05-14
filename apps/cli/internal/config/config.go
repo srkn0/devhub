@@ -7,9 +7,10 @@ import (
 )
 
 type Config struct {
-	ServerURL string `json:"serverUrl"`
-	APIKey    string `json:"apiKey"`
-	UserEmail string `json:"userEmail"`
+	ServerURL      string `json:"serverUrl"`
+	APIKey         string `json:"apiKey"`
+	UserEmail      string `json:"userEmail"`
+	OrganizationID string `json:"organizationId,omitempty"`
 }
 
 func configPath() (string, error) {
