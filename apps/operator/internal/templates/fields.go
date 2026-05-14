@@ -1,6 +1,8 @@
 package templates
 
 import (
+	"fmt"
+
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -12,7 +14,7 @@ import (
 )
 
 // BuildFieldsResources builds a Deployment (+ optional Service and PVC) from a FieldsSource.
-func BuildFieldsResources(ns, name string, src *devhubv1alpha1.FieldsSource) []client.Object {
+func BuildFieldsResources(ns, name string, src *devhubv1alpha1.FieldsSource) ([]client.Object, error) {
 	lbs := labels(name)
 
 	container := corev1.Container{
@@ -37,10 +39,18 @@ func BuildFieldsResources(ns, name string, src *devhubv1alpha1.FieldsSource) []c
 	if src.Resources != nil {
 		reqs := corev1.ResourceList{}
 		if src.Resources.CPU != "" {
-			reqs[corev1.ResourceCPU] = resource.MustParse(src.Resources.CPU)
+			qty, err := resource.ParseQuantity(src.Resources.CPU)
+			if err != nil {
+				return nil, fmt.Errorf("invalid CPU quantity %q: %w", src.Resources.CPU, err)
+			}
+			reqs[corev1.ResourceCPU] = qty
 		}
 		if src.Resources.Memory != "" {
-			reqs[corev1.ResourceMemory] = resource.MustParse(src.Resources.Memory)
+			qty, err := resource.ParseQuantity(src.Resources.Memory)
+			if err != nil {
+				return nil, fmt.Errorf("invalid memory quantity %q: %w", src.Resources.Memory, err)
+			}
+			reqs[corev1.ResourceMemory] = qty
 		}
 		if len(reqs) > 0 {
 			container.Resources = corev1.ResourceRequirements{
@@ -92,5 +102,5 @@ func BuildFieldsResources(ns, name string, src *devhubv1alpha1.FieldsSource) []c
 		objs = append(objs, svc(ns, name, ports))
 	}
 
-	return objs
+	return objs, nil
 }

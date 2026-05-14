@@ -223,7 +223,18 @@ func (r *AppInstanceReconciler) reconcileFields(ctx context.Context, instance *d
 		src.Storage = instance.Spec.Storage
 	}
 
-	objs := templates.BuildFieldsResources(instance.Namespace, instance.Name, src)
+	objs, err := templates.BuildFieldsResources(instance.Namespace, instance.Name, src)
+	if err != nil {
+		log.Error(err, "Failed to build fields resources", "name", instance.Name)
+		meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+			Type:    typeAvailableAppInstance,
+			Status:  metav1.ConditionFalse,
+			Reason:  "BuildFailed",
+			Message: err.Error(),
+		})
+		instance.Status.Phase = "Failed"
+		return r.Status().Update(ctx, instance)
+	}
 	return r.applyObjects(ctx, instance, objs, func() (bool, error) {
 		return r.deploymentReady(ctx, instance)
 	})

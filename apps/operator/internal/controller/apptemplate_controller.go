@@ -6,6 +6,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/record"
@@ -59,14 +60,41 @@ func (r *AppTemplateReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		}
 
 	case tmpl.Spec.Source.Fields != nil:
-		if tmpl.Spec.Source.Fields.Image == "" {
+		src := tmpl.Spec.Source.Fields
+		if src.Image == "" {
 			log.Info("AppTemplate fields source missing image", "name", tmpl.Name)
 			condition = metav1.Condition{
 				Type: "Available", Status: metav1.ConditionFalse,
 				Reason: "MissingImage", Message: "fields source requires a non-empty image",
 			}
+		} else if src.Resources != nil {
+			// Pre-validate resource quantities to prevent MustParse panic at instance reconcile time
+			var quantityErr string
+			if src.Resources.CPU != "" {
+				if _, err := resource.ParseQuantity(src.Resources.CPU); err != nil {
+					quantityErr = fmt.Sprintf("invalid CPU quantity %q: %v", src.Resources.CPU, err)
+				}
+			}
+			if quantityErr == "" && src.Resources.Memory != "" {
+				if _, err := resource.ParseQuantity(src.Resources.Memory); err != nil {
+					quantityErr = fmt.Sprintf("invalid memory quantity %q: %v", src.Resources.Memory, err)
+				}
+			}
+			if quantityErr != "" {
+				log.Info("AppTemplate fields source invalid resource quantity", "name", tmpl.Name, "error", quantityErr)
+				condition = metav1.Condition{
+					Type: "Available", Status: metav1.ConditionFalse,
+					Reason: "InvalidResource", Message: quantityErr,
+				}
+			} else {
+				log.Info("AppTemplate fields source valid", "name", tmpl.Name, "image", src.Image)
+				condition = metav1.Condition{
+					Type: "Available", Status: metav1.ConditionTrue,
+					Reason: "ValidFields", Message: "Fields source is valid",
+				}
+			}
 		} else {
-			log.Info("AppTemplate fields source valid", "name", tmpl.Name, "image", tmpl.Spec.Source.Fields.Image)
+			log.Info("AppTemplate fields source valid", "name", tmpl.Name, "image", src.Image)
 			condition = metav1.Condition{
 				Type: "Available", Status: metav1.ConditionTrue,
 				Reason: "ValidFields", Message: "Fields source is valid",
