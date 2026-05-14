@@ -28,7 +28,6 @@ import (
 const (
 	appInstanceFinalizer     = "appinstance.devhub.srkn.me/finalizer"
 	typeAvailableAppInstance = "Available"
-	typeDegradedAppInstance  = "Degraded"
 )
 
 type AppInstanceReconciler struct {
