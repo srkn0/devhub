@@ -1,10 +1,10 @@
 # devhub Platform Design Spec
 
-*Date: 2026-05-11*
+*Date: 2026-05-11 — updated after Slice 1 delivery*
 
 ## Context
 
-`kdev` is a working Go CLI that provisions isolated Kubernetes developer namespaces (scoped RBAC, NetworkPolicy) and deploys backing services (Postgres, Redis, etc.) via a template system. It requires distributing kubeconfigs to developers, which is operationally messy and excludes non-CLI users.
+`kdev` is a working Go CLI that provisions isolated Kubernetes developer namespaces (scoped NetworkPolicy) and deploys backing services (Postgres, Redis, etc.) via a template system. It requires distributing kubeconfigs to developers, which is operationally messy and excludes non-CLI users.
 
 `devhub` is a production-ready monorepo (Next.js + Hono/tRPC + Better-Auth + Prisma/Postgres + Kubebuilder operator) with a `Workspace` CRD that deploys vscode-server instances.
 
@@ -15,6 +15,29 @@
 
 ---
 
+## Multi-Tenancy Model
+
+Each **DeveloperEnvironment** maps 1:1 to a **Better-Auth Organization**. This provides:
+- Member management (owner / admin / member roles) per environment
+- Active organization switching — the session tracks `activeOrganizationId`, which scopes what AppInstances, Workspaces etc. the user sees
+- Any authenticated user can create an environment; no platform-wide admin role needed
+
+**Key relationships:**
+- `DeveloperEnvironment` (K8s CR) ↔ `Organization` (Better-Auth) ↔ `Environment` (Prisma, links the two)
+- `Member` (Better-Auth) — userId + organizationId + role
+- Creator of an environment is automatically the `owner` of the corresponding org
+
+**Roles within an environment:**
+| Role | Can do |
+|------|--------|
+| `owner` | Full control: manage members, delete environment |
+| `admin` | Manage members (add/remove), deploy apps |
+| `member` | View and use resources in the environment |
+
+**Active organization:** Stored as `activeOrganizationId` on the session (Better-Auth organization plugin). Used to scope AppInstances, Workspaces, and other user-facing resources to the currently selected environment.
+
+---
+
 ## Architecture
 
 ### Repository Layout
@@ -22,17 +45,17 @@
 ```
 devhub/
 ├── apps/
-│   ├── cli/          ← NEW: Go CLI (port of kdev, Cobra-based)
-│   ├── operator/     ← EXTEND: add 3 new CRDs + reconcilers
-│   ├── server/       ← EXTEND: add tRPC routers + K8s client
-│   ├── web/          ← EXTEND: add pages/components for new resources
+│   ├── cli/          ← Go CLI (Cobra-based, ported from kdev)
+│   ├── operator/     ← Kubebuilder operator — CRDs + reconcilers
+│   ├── server/       ← Hono + tRPC API
+│   ├── web/          ← Next.js frontend
 │   └── docs/         (unchanged)
 ├── packages/
-│   ├── api/          ← EXTEND: new tRPC routers
-│   ├── auth/         (unchanged)
-│   ├── db/           ← EXTEND: new Prisma models (AuditLog, UserEnvironment)
-│   ├── ui/           ← EXTEND: new shadcn components
-│   └── ...           (unchanged)
+│   ├── api/          ← tRPC routers (shared between server and web types)
+│   ├── auth/         ← Better-Auth config (admin + apiKey + organization plugins)
+│   ├── db/           ← Prisma schema + client
+│   ├── ui/           ← shadcn/ui components
+│   └── ...
 ```
 
 ### Data Flow
@@ -41,7 +64,7 @@ devhub/
 CLI (Go, Cobra)  ──┐
                    ├──► Hono/tRPC API (Better-Auth session) ──► K8s CRDs (via in-cluster SA)
 Web (Next.js)    ──┘             │
-                                 └── Postgres (user/session/audit data)
+                                 └── Postgres (user/session/org/member/audit data)
                                              ↑
                              Kubebuilder Operator watches CRDs
                              and reconciles K8s resources
@@ -52,36 +75,47 @@ Web (Next.js)    ──┘             │
 - Operator watches CRDs and owns the actual Kubernetes resource lifecycle
 - No kubeconfig distribution at any point
 
+### Better-Auth Plugins
+
+| Plugin | Purpose |
+|--------|---------|
+| `admin()` | Platform admin role on `User.role` (for future ops tooling) |
+| `apiKey()` | Bearer token auth for CLI (`Authorization: Bearer <key>`) |
+| `organization()` | Per-environment membership, roles, active org session tracking |
+
+Schema changes generated via `better-auth generate` CLI — never hand-edited.
+
 ---
 
 ## CRDs (apps/operator/ — group: devhub.srkn.me/v1alpha1)
 
-### 1. DeveloperEnvironment (Namespaced — operator namespace)
+### 1. DeveloperEnvironment (Cluster-scoped)
 
-Provisions a developer's isolated namespace with scoped RBAC.
+> **Design note:** Cluster-scoped (not Namespaced in the operator namespace) because the reconciler creates a `Namespace` resource. K8s forbids namespace-scoped owners from owning cluster-scoped resources. Being cluster-scoped allows `ctrl.SetControllerReference` on the created Namespace, enabling cascading deletion.
+
+Provisions an isolated namespace for an environment.
 
 ```yaml
 kind: DeveloperEnvironment
 metadata:
-  name: alice
-  namespace: devhub-system
+  name: alice-dev          # environment name = K8s name = org slug
 spec:
-  displayName: "Alice"
-  email: alice@example.com
+  ownerEmail: alice@example.com
 status:
-  namespace: devhub-alice
+  namespaceName: devhub-alice-dev
+  phase: Ready             # Provisioning | Ready | Terminating | Failed
   conditions: [...]
 ```
 
 **Reconciler creates:**
-- Namespace `devhub-<name>`
-- ServiceAccount `<name>` in that namespace
-- Secret (ServiceAccountToken) bound to the SA
-- Role with scoped permissions (devhub CRDs only in namespace, not cluster-wide)
-- RoleBinding binding SA → Role
-- NetworkPolicy: allow same-ns + kube-system DNS + external HTTPS; block everything else
+- Namespace `devhub-<name>` with labels `devhub.srkn.me/environment` and `devhub.srkn.me/owner-email`
+- Owned via controller reference (cascade-deletes on CR deletion)
+- NetworkPolicy `devhub-env-policy` inside the namespace:
+  - Ingress: allow same-namespace pods
+  - Egress: allow kube-system DNS (port 53), external HTTPS (port 443), same-namespace pods
 
-**GitOps:** Ops admin drops `DeveloperEnvironment` CRs into git; operator handles the rest.
+**Not created by reconciler (dropped from original spec):**
+- No ServiceAccount, Role, or RoleBinding — devs interact exclusively via the API
 
 ---
 
@@ -134,13 +168,13 @@ Built-in presets ported from `/home/serkan/kdev/templates/`:
 
 ### 3. AppInstance (Namespaced — dev namespace)
 
-A deployed copy of an AppTemplate in a developer's namespace.
+A deployed copy of an AppTemplate scoped to a developer's environment namespace.
 
 ```yaml
 kind: AppInstance
 metadata:
   name: my-db
-  namespace: devhub-alice
+  namespace: devhub-alice-dev
 spec:
   templateRef: postgres-16
   storage: "2Gi"       # optional override where template allows
@@ -159,31 +193,54 @@ status:
 
 ### 4. Workspace (Namespaced — existing, unchanged)
 
-Existing CRD from devhub boilerplate. Deploys vscode-server with git repos + SSH key support. No changes to CRD or reconciler in this project. Wired into API + web in Slice 4.
+Existing CRD from devhub boilerplate. Deploys vscode-server with git repos + SSH key support. No changes to CRD or reconciler. Wired into API + web in Slice 4.
 
 ---
 
 ## API Layer (packages/api/ + apps/server/)
 
-All procedures protected by Better-Auth session middleware. Roles: `admin` (ops) or `user` (dev).
+All procedures require an authenticated session (`protectedProcedure`). Authorization is enforced by membership role within each environment, not by a platform-wide admin flag.
 
-| Router | Procedure | Role | Description |
-|--------|-----------|------|-------------|
-| `environments` | `list` | admin | List all DeveloperEnvironments |
-| | `create(name, email)` | admin | Create DeveloperEnvironment CR |
-| | `delete(name)` | admin | Delete DeveloperEnvironment CR |
-| | `getStatus(name)` | admin | Get CR status + conditions |
-| `appTemplates` | `list` | all | List available AppTemplates |
-| | `create(spec)` | admin | Create AppTemplate CR |
-| | `update(name, spec)` | admin | Patch AppTemplate CR |
-| | `delete(name)` | admin | Delete AppTemplate CR |
-| `appInstances` | `list` | user | List AppInstances in own namespace |
-| | `create(templateRef, name)` | user | Create AppInstance CR |
-| | `delete(name)` | user | Delete AppInstance CR |
-| | `getCredentials(name)` | user | Read credentials Secret |
-| `workspaces` | `list` | user | List Workspaces |
-| | `create(spec)` | user | Create Workspace CR |
-| | `delete(name)` | user | Delete Workspace CR |
+### environments router
+
+| Procedure | Auth | Description |
+|-----------|------|-------------|
+| `list` | any user | Returns environments where the caller is a member. Includes `myRole`, `orgId`, `memberCount`, `phase`, `namespaceName`. |
+| `create(name)` | any user | Creates DeveloperEnvironment CR + Better-Auth Organization. Caller becomes owner. |
+| `delete(name)` | owner | Deletes CR + org + all members. |
+| `getStatus(name)` | member | Live CR phase + conditions from K8s. |
+| `listMembers(name)` | member | List all members with userId, email, name, role. |
+| `addMember(name, email, role?)` | owner/admin | Add a registered user by email. Default role: `member`. |
+| `removeMember(name, memberId)` | owner/admin | Remove a member (cannot remove owner). |
+| `leaveEnvironment(name)` | member | Caller leaves the environment (owners must delete instead). |
+
+### appTemplates router *(Slice 2)*
+
+| Procedure | Auth | Description |
+|-----------|------|-------------|
+| `list` | any user | List available AppTemplates |
+| `create(spec)` | platform admin | Create AppTemplate CR |
+| `update(name, spec)` | platform admin | Patch AppTemplate CR |
+| `delete(name)` | platform admin | Delete AppTemplate CR |
+
+### appInstances router *(Slice 2)*
+
+Scoped to the caller's **active organization** (environment). The namespace used is `activeOrg.environment.namespaceName`.
+
+| Procedure | Auth | Description |
+|-----------|------|-------------|
+| `list` | member | List AppInstances in active environment's namespace |
+| `create(templateRef, name)` | owner/admin | Create AppInstance CR |
+| `delete(name)` | owner/admin | Delete AppInstance CR |
+| `getCredentials(name)` | member | Read credentials Secret from namespace |
+
+### workspaces router *(Slice 4)*
+
+| Procedure | Auth | Description |
+|-----------|------|-------------|
+| `list` | member | List Workspaces in active environment's namespace |
+| `create(spec)` | owner/admin | Create Workspace CR |
+| `delete(name)` | owner/admin | Delete Workspace CR |
 
 **API pod RBAC:** ClusterRole with create/get/list/watch/update/delete on all devhub CRDs, plus get/list on Secrets in dev namespaces (for credential forwarding).
 
@@ -191,133 +248,142 @@ All procedures protected by Better-Auth session middleware. Roles: `admin` (ops)
 
 ## Web UI (apps/web/)
 
-New pages added to existing Next.js app:
+### Header
 
-| Route | Role | Purpose |
+- **OrgSwitcher** (shown when logged in): dropdown listing all environments the user is a member of. Clicking an entry calls `organization.setActive()` and refreshes the session. Active env is shown with name + "active" label. Used to scope AppInstances, Workspaces, etc.
+- **Environments** nav link shown for all authenticated users.
+
+### Pages
+
+| Route | Auth | Purpose |
 |-------|------|---------|
-| `/dashboard` | user | AppInstances + Workspaces overview |
-| `/environments` | admin | List + create + delete DeveloperEnvironments |
-| `/templates` | admin | List + create + edit + delete AppTemplates |
-| `/instances/new` | user | Pick template → deploy AppInstance |
-| `/workspaces` | user | List + create Workspaces |
+| `/environments` | logged in | List all environments user belongs to. Create new environment. Expand row to manage members. Active env highlighted. Delete (owner only). |
+| `/dashboard` | logged in | AppInstances + Workspaces for active environment *(Slice 2)* |
+| `/templates` | platform admin | List + create + edit + delete AppTemplates *(Slice 2)* |
+| `/instances/new` | owner/admin | Pick template → deploy AppInstance in active env *(Slice 2)* |
+| `/workspaces` | logged in | List + create Workspaces in active env *(Slice 4)* |
 
-New shadcn/ui components: `TemplateCard`, `InstanceTable`, `EnvironmentTable`, `CredentialsModal`.
+### `/environments` page detail
+
+- **Table columns:** expand toggle, Name (+ "active" badge), Your Role, Namespace, Phase, Members count, Created, Delete button (owner only)
+- **Expanded row (MemberPanel):** shows member list with role badges; Add member form (owner/admin); Remove button for non-owners (owner/admin); Leave button for current user if non-owner
+- **Create modal:** Name field only (caller becomes owner)
+- **Delete modal:** confirmation with warning about namespace + resource deletion
 
 ---
 
 ## CLI (apps/cli/)
 
-New Go module in the monorepo. Cobra-based, statically compiled. Auth state in `~/.devhub/config.json`.
+Go module in the monorepo. Cobra-based, statically compiled. Auth state in `~/.devhub/config.json`.
 
 ```
-devhub auth login                          # email/password → store API token
-devhub auth logout
+devhub auth login [--server <url>]    # email/password → create API key → store
+devhub auth logout                    # remove stored credentials
 
-devhub env list                            # admin
-devhub env create <name> --email <email>   # admin
-devhub env delete <name>                   # admin
+devhub env list                       # list envs user is a member of
+devhub env create <name>              # create env (caller becomes owner)
+devhub env delete <name>              # delete env (owner only)
+devhub env members <name>             # list members
+devhub env add-member <name> --email <e> [--role member|admin|owner]
+devhub env remove-member <name> --member-id <id>
 
-devhub app list                            # user
-devhub app deploy <template> --name <n>    # user
-devhub app destroy <name>                  # user
-devhub app credentials <name>             # user: print connection details
-devhub app forward <name>                  # user: SPDY port-forward
+devhub app list                       # list AppInstances in active env  *(Slice 2)*
+devhub app deploy <template> --name <n>   # *(Slice 2)*
+devhub app destroy <name>             # *(Slice 2)*
+devhub app credentials <name>         # print connection details  *(Slice 2)*
+devhub app forward <name>             # SPDY port-forward  *(Slice 2)*
 
-devhub workspace list                      # user
-devhub workspace create --repo <url>       # user
-devhub workspace delete <name>             # user
+devhub workspace list                 # *(Slice 4)*
+devhub workspace create --repo <url>  # *(Slice 4)*
+devhub workspace delete <name>        # *(Slice 4)*
 ```
 
-Port-forward: API returns pod name + port info; CLI does SPDY port-forward directly (ported from `/home/serkan/kdev/internal/forward.go`). Bubbletea TUI dropped — simple table output only.
+Auth flow: `auth login` signs in with email/password → creates a named API key via Better-Auth → stores key + server URL in `~/.devhub/config.json`. Subsequent commands send `Authorization: Bearer <key>`.
+
+Port-forward (Slice 2): API returns pod name + port info; CLI does SPDY port-forward directly (ported from `/home/serkan/kdev/internal/forward.go`). Simple table output only (no Bubbletea TUI).
 
 ---
 
-## Postgres Schema Additions (packages/db/)
+## Postgres Schema (packages/db/)
 
-K8s is the source of truth for resources. Minimal Postgres additions:
+K8s is the source of truth for resources. Postgres stores membership/audit data.
+
+### auth.prisma (managed by `better-auth generate`)
+
+Key models: `User`, `Session` (with `activeOrganizationId`), `Account`, `Verification`, `Apikey`, `Organization`, `Member`, `Invitation`.
+
+> **Important:** Never hand-edit `auth.prisma`. Always regenerate with:
+> ```bash
+> cd packages/auth
+> env $(cat ../../apps/server/.env | grep -v '^#' | xargs) \
+>   pnpm dlx @better-auth/cli generate \
+>   --config src/index.ts \
+>   --output ../db/prisma/schema/auth.prisma
+> ```
+
+### platform.prisma
 
 ```prisma
 model AuditLog {
-  id        String   @id @default(cuid())
-  userId    String
-  action    String   // e.g. "env.create", "app.deploy"
-  resource  String   // CR name
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id])
+  id         String   @id @default(cuid())
+  userId     String
+  action     String   // "env.create" | "env.delete" | "env.member.add" | "env.member.remove" | "env.member.leave"
+  resourceId String   // environment name
+  metadata   Json?    // additional context (ownerEmail, memberId, role, etc.)
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([resourceId])
+  @@map("audit_log")
 }
 
-model UserEnvironment {
-  userId    String @unique
-  namespace String // e.g. "devhub-alice"
-  user      User   @relation(fields: [userId], references: [id])
+model Environment {
+  envName String @id        // matches DeveloperEnvironment CR name
+  orgId   String @unique    // Better-Auth Organization id
+  
+  @@map("environment")
 }
 ```
+
+> `Environment` is the bridge between the K8s CR name and the Better-Auth Organization. It allows looking up membership for any environment by name.
 
 ---
 
 ## Delivery Slices
 
-### Slice 1 — Developer Environments
-- Operator: `DeveloperEnvironment` CRD + reconciler
-- API: `environments` router (list, create, delete, getStatus)
-- Web: `/environments` page (admin)
-- CLI: `devhub auth login/logout` + `devhub env` commands
+### Slice 1 — Developer Environments ✅ DONE
+
+- Operator: `DeveloperEnvironment` CRD (cluster-scoped) + reconciler (Namespace + NetworkPolicy)
+- DB: `AuditLog`, `Environment` models; Better-Auth organization + apiKey + admin plugins
+- API: `environments` router (list, create, delete, getStatus, listMembers, addMember, removeMember, leaveEnvironment)
+- Web: `/environments` page for all users; member panel; active org header switcher
+- CLI: `devhub auth login/logout` + `devhub env` commands including member management
 
 ### Slice 2 — App Templates + Instances (builtin presets)
+
 - Operator: `AppTemplate` CRD (builtin source type) + `AppInstance` CRD + reconcilers
 - Port kdev's 8 templates: postgres, redis, mongodb, mysql, nats, rabbitmq, elasticsearch, minio
-- API: `appTemplates` + `appInstances` routers
-- Web: `/templates`, `/dashboard`, `/instances/new` pages
+- API: `appTemplates` + `appInstances` routers (scoped to active org's environment namespace)
+- Web: `/templates` (platform admin), `/dashboard`, `/instances/new` pages
 - CLI: `devhub app` commands
 
 ### Slice 3 — Custom AppTemplates (Helm + manifest)
+
 - Operator: `helm` and `manifest` source types in AppTemplate reconciler
 - Web: template creation form with source type selector
 
 ### Slice 4 — Workspace integration
+
 - API: `workspaces` router (Workspace CRD already exists in operator)
-- Web: `/workspaces` page
+- Web: `/workspaces` page (scoped to active org)
 - CLI: `devhub workspace` commands
 
 ---
 
 ## Verification Plan
 
-- **Operator:** `go test ./...` in `apps/operator/`; manually apply CRs with `kubectl apply` and verify K8s resources are created/deleted
-- **API:** tRPC procedure tests; verify auth middleware rejects unauthenticated requests
-- **Web:** `pnpm dev` — log in as admin (create environment, manage templates) and as user (deploy AppInstance, view credentials)
-- **CLI:** `devhub auth login` → `devhub env list` → `devhub app deploy postgres --name test-db` → `devhub app credentials test-db` → `devhub app forward test-db`
-- **DevSpace:** `devspace dev` — verify hot reload for operator + server + web against live cluster
-- **End-to-end Slice 1:** Ops creates `DeveloperEnvironment` → namespace appears in cluster → dev logs in → dashboard shows their namespace
-
----
-
-## Key Files to Create
-
-| Path | Description |
-|------|-------------|
-| `apps/cli/` | New Go module: go.mod, main.go, cmd/, internal/ |
-| `apps/operator/api/v1alpha1/developerenvironment_types.go` | DeveloperEnvironment CRD types |
-| `apps/operator/api/v1alpha1/apptemplate_types.go` | AppTemplate CRD types |
-| `apps/operator/api/v1alpha1/appinstance_types.go` | AppInstance CRD types |
-| `apps/operator/internal/controller/developerenvironment_controller.go` | DeveloperEnvironment reconciler |
-| `apps/operator/internal/controller/apptemplate_controller.go` | AppTemplate reconciler |
-| `apps/operator/internal/controller/appinstance_controller.go` | AppInstance reconciler |
-| `packages/api/src/routers/environments.ts` | environments tRPC router |
-| `packages/api/src/routers/app-templates.ts` | appTemplates tRPC router |
-| `packages/api/src/routers/app-instances.ts` | appInstances tRPC router |
-| `packages/api/src/routers/workspaces.ts` | workspaces tRPC router |
-| `packages/db/prisma/schema/platform.prisma` | AuditLog + UserEnvironment models |
-| `apps/web/app/environments/page.tsx` | Environments admin page |
-| `apps/web/app/templates/page.tsx` | Templates admin page |
-| `apps/web/app/workspaces/page.tsx` | Workspaces user page |
-
-## Key Files to Modify
-
-| Path | Change |
-|------|--------|
-| `apps/operator/api/v1alpha1/groupversion_info.go` | Register new CRD types |
-| `apps/operator/cmd/main.go` | Register new controllers |
-| `packages/api/src/routers/index.ts` | Mount new routers |
-| `apps/server/src/index.ts` | Add K8s client setup for in-cluster SA |
-| `apps/web/app/dashboard/page.tsx` | Add AppInstances + Workspaces overview |
+- **Operator:** `make test` in `apps/operator/`; apply sample CR → verify namespace + NetworkPolicy created; delete CR → verify namespace garbage-collected
+- **API:** tRPC procedures — verify membership enforcement (member cannot add others; non-owner cannot delete)
+- **Web:** Log in → create environment → invite another user → switch active org via header → verify scoping works
+- **CLI:** `devhub auth login` → `devhub env create test` → `devhub env members test` → `devhub env add-member test --email x@y.com` → `devhub env delete test`
+- **End-to-end:** User A creates env → invites User B → B logs in, sees env in switcher, sets it active → B deploys AppInstance (Slice 2) → A sees it in dashboard

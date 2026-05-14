@@ -12,6 +12,7 @@
 
 ## Dev Environment Notes
 
+- **Context7 MCP** for Documentation looksups for betterauth etc.
 - **DevSpace** syncs local changes to the cluster live — no manual redeploys after code edits.
 - **Web UI** is live at `https://aporoute.de` — use Playwright MCP for browser testing.
 - **K8s MCP** available for cluster inspection.
