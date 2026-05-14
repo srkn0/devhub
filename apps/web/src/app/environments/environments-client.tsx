@@ -176,7 +176,7 @@ export default function EnvironmentsClient() {
   const [expandedEnv, setExpandedEnv] = useState<string | null>(null);
 
   const { data: session } = authClient.useSession();
-  const activeOrgId = (session as { activeOrganizationId?: string } | null)?.activeOrganizationId;
+  const activeOrgId = session?.session?.activeOrganizationId;
 
   const environments = useQuery(trpc.environment.list.queryOptions());
 
