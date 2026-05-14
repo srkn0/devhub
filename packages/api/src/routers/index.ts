@@ -3,6 +3,7 @@ import { appInstancesRouter } from "./app-instances";
 import { appTemplatesRouter } from "./app-templates";
 import { environmentsRouter } from "./environments";
 import { todoRouter } from "./todo";
+import { workspacesRouter } from "./workspaces";
 
 export const appRouter = router({
   healthCheck: publicProcedure.query(() => {
@@ -18,5 +19,6 @@ export const appRouter = router({
   environment: environmentsRouter,
   appTemplate: appTemplatesRouter,
   appInstance: appInstancesRouter,
+  workspace: workspacesRouter,
 });
 export type AppRouter = typeof appRouter;
