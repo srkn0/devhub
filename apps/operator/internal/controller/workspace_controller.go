@@ -157,9 +157,18 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		}
 	}
 
+	// Re-fetch to avoid 409 Conflict on Status().Update after r.Update (finalizer add)
+	if err := r.Get(ctx, req.NamespacedName, workspace); err != nil {
+		return ctrl.Result{}, err
+	}
+
 	// Check readiness
 	current := &appsv1.Deployment{}
-	if err := r.Get(ctx, types.NamespacedName{Name: workspace.Name, Namespace: workspace.Namespace}, current); err == nil {
+	if err := r.Get(ctx, types.NamespacedName{Name: workspace.Name, Namespace: workspace.Namespace}, current); err != nil {
+		if !apierrors.IsNotFound(err) {
+			log.Error(err, "Failed to get Deployment for readiness check", "name", workspace.Name)
+		}
+	} else {
 		ready := current.Status.ReadyReplicas > 0
 		if ready && workspace.Status.Phase != "Ready" {
 			log.Info("Workspace is Ready", "name", workspace.Name)
