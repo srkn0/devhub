@@ -20,7 +20,7 @@ interface NavItem {
   match: (path: string) => boolean;
 }
 
-export function Sidebar() {
+export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
   const pathname = usePathname() || "/";
   const { data: session } = authClient.useSession();
   const isAdmin = (session?.user as { role?: string } | undefined)?.role === "admin";
@@ -109,6 +109,7 @@ export function Sidebar() {
             <Link
               key={it.id}
               href={it.href as never}
+              onClick={() => onNavigate?.()}
               style={{
                 display: "flex",
                 alignItems: "center",

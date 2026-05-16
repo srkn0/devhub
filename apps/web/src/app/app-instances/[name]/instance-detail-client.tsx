@@ -199,7 +199,7 @@ function pickConn(_inst: InstanceDetail): string {
 
 function OverviewTab({ inst }: { inst: InstanceDetail }) {
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.4fr) minmax(0, 1fr)", gap: 18 }}>
+    <div className="dh-2col">
       <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
         <DhCard padding={0}>
           <div style={{ padding: 16, borderBottom: "1px solid var(--border)" }}>

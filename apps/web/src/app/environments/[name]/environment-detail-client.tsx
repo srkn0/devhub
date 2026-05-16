@@ -185,7 +185,7 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
         </div>
       </DhCard>
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.3fr) minmax(0, 1fr)", gap: 18 }}>
+      <div className="dh-2col">
         {/* Members */}
         <DhCard padding={16}>
           <SectionHeader title="Members" eyebrow={`${members.data?.length ?? 0} total`} dense />

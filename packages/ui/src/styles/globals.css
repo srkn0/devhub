@@ -163,6 +163,40 @@
 .dh-pulse   { animation: dh-pulse-soft 1.6s ease-in-out infinite; }
 .dh-fade-in { animation: dh-fade-in 0.18s ease-out both; }
 
+/* Responsive grid utilities — design uses inline styles, so these are
+ * applied via className and override the inline grid-template-columns
+ * at narrower viewports. */
+.dh-2col {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+@media (max-width: 899px) {
+  .dh-2col { grid-template-columns: 1fr; }
+}
+
+.dh-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 639px) {
+  .dh-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.dh-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 1023px) {
+  .dh-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 639px) {
+  .dh-card-grid { grid-template-columns: 1fr; }
+}
+
 @theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;

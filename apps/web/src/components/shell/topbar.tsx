@@ -54,7 +54,15 @@ function buildCrumbs(pathname: string, activeEnvName: string | null): Crumb[] {
   }
 }
 
-export function Topbar({ activeEnvName }: { activeEnvName: string | null }) {
+export function Topbar({
+  activeEnvName,
+  isNarrow,
+  onToggleSidebar,
+}: {
+  activeEnvName: string | null;
+  isNarrow?: boolean;
+  onToggleSidebar?: () => void;
+}) {
   const pathname = usePathname() || "/";
   const { resolvedTheme, setTheme } = useTheme();
   const { data: session } = authClient.useSession();
@@ -72,11 +80,19 @@ export function Topbar({ activeEnvName }: { activeEnvName: string | null }) {
         display: "flex",
         alignItems: "center",
         gap: 12,
-        padding: "0 22px",
+        padding: isNarrow ? "0 12px" : "0 22px",
         borderBottom: "1px solid var(--border)",
         background: "var(--bg)",
       }}
     >
+      {isNarrow && (
+        <DhIconButton
+          name="ellipsis"
+          title="Open menu"
+          onClick={onToggleSidebar}
+          style={{ marginRight: 2 }}
+        />
+      )}
       <nav style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, minWidth: 0 }}>
         {crumbs.map((c, i) => {
           const isLast = i === crumbs.length - 1;
@@ -108,6 +124,9 @@ export function Topbar({ activeEnvName }: { activeEnvName: string | null }) {
 
       <div style={{ flex: 1 }} />
 
+      {isNarrow ? (
+        <DhIconButton name="search" title="Search" onClick={onOpenCmdK} />
+      ) : (
       <button
         type="button"
         onClick={onOpenCmdK}
@@ -133,8 +152,9 @@ export function Topbar({ activeEnvName }: { activeEnvName: string | null }) {
         <Kbd>⌘</Kbd>
         <Kbd>K</Kbd>
       </button>
+      )}
 
-      <DhIconButton name="bell" title="Notifications" />
+      {!isNarrow && <DhIconButton name="bell" title="Notifications" />}
       {mounted && (
         <DhIconButton
           name={resolvedTheme === "dark" ? "sun" : "moon"}

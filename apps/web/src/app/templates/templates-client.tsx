@@ -123,7 +123,7 @@ export default function TemplatesClient() {
           />
         </DhCard>
       ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 14 }}>
+        <div className="dh-card-grid">
           {filtered.map((t) => {
             const used = usageCount[t.name] ?? 0;
             return (
