@@ -4,7 +4,7 @@ tmp_dir = "/tmp/air"
 [build]
   cmd = "go build -o /tmp/manager ./cmd/main.go"
   bin = "/tmp/manager"
-  args_bin = ["--leader-elect", "--health-probe-bind-address=:8081"]
+  args_bin = ["--leader-elect", "--health-probe-bind-address=:8081", "--routing-config=/etc/devhub/routing.yaml"]
   include_ext = ["go"]
   exclude_dir = ["bin", "test", "vendor", "config"]
   delay = 1000
