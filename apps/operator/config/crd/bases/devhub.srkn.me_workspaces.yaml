@@ -146,6 +146,10 @@ spec:
                 type: string
               ready:
                 type: boolean
+              url:
+                description: URL is the public URL for the workspace (populated once
+                  the HTTPRoute is created).
+                type: string
             type: object
         type: object
     served: true

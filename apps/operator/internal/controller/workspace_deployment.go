@@ -10,17 +10,22 @@ import (
 	"k8s.io/utils/ptr"
 )
 
-func (r *WorkspaceReconciler) deploymentForWorkspace(workspace *devhubv1alpha1.Workspace) (*appsv1.Deployment, error) {
+func (r *WorkspaceReconciler) deploymentForWorkspace(workspace *devhubv1alpha1.Workspace, proxyDomain string) (*appsv1.Deployment, error) {
 	ls := labelsForWorkspace(workspace.Name)
 
+	env := []corev1.EnvVar{
+		{Name: "PUID", Value: "1000"},
+		{Name: "PGID", Value: "1000"},
+		{Name: "TZ", Value: "Europe/Berlin"},
+	}
+	if proxyDomain != "" {
+		env = append(env, corev1.EnvVar{Name: "PROXY_DOMAIN", Value: proxyDomain})
+	}
+
 	containers := []corev1.Container{{
-		Image: "linuxserver/code-server",
-		Name:  "workspace",
-		Env: []corev1.EnvVar{
-			{Name: "PUID", Value: "1000"},
-			{Name: "PGID", Value: "1000"},
-			{Name: "TZ", Value: "Europe/Berlin"},
-		},
+		Image:           "linuxserver/code-server",
+		Name:            "workspace",
+		Env:             env,
 		ImagePullPolicy: corev1.PullIfNotPresent,
 		Ports: []corev1.ContainerPort{{
 			ContainerPort: 8443,

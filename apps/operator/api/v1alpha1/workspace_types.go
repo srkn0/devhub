@@ -28,6 +28,8 @@ type WorkspaceStatus struct {
 	Phase      string             `json:"phase,omitempty"`
 	Ready      bool               `json:"ready,omitempty"`
 	Conditions []metav1.Condition `json:"conditions,omitempty" patchStrategy:"merge" patchMergeKey:"type" protobuf:"bytes,1,rep,name=conditions"`
+	// URL is the public URL for the workspace (populated once the HTTPRoute is created).
+	URL string `json:"url,omitempty"`
 }
 
 // +kubebuilder:object:root=true

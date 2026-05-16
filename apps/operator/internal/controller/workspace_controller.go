@@ -17,6 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 	"github.com/srkn0/devhub-operator/internal/routing"
@@ -118,6 +119,16 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		}
 	}
 
+	// Resolve workspace hostname for routing-aware PROXY_DOMAIN.
+	var proxyDomain string
+	if r.Routing != nil {
+		host, err := r.Routing.RenderHostname(workspace.Name, workspace.Namespace)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		proxyDomain = host
+	}
+
 	// Ensure Deployment
 	deploy := &appsv1.Deployment{}
 	if err := r.Get(ctx, types.NamespacedName{Name: workspace.Name, Namespace: workspace.Namespace}, deploy); err != nil {
@@ -125,7 +136,7 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			return ctrl.Result{}, err
 		}
 		log.Info("Creating Deployment", "name", workspace.Name)
-		dep, err := r.deploymentForWorkspace(workspace)
+		dep, err := r.deploymentForWorkspace(workspace, proxyDomain)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
@@ -144,13 +155,15 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			return ctrl.Result{}, err
 		}
 		log.Info("Creating Service", "name", workspace.Name)
+		appProto := "https"
 		newSvc := &corev1.Service{
 			ObjectMeta: metav1.ObjectMeta{Name: workspace.Name, Namespace: workspace.Namespace},
 			Spec: corev1.ServiceSpec{
 				Selector: labelsForWorkspace(workspace.Name),
 				Ports: []corev1.ServicePort{{
-					Name: "workspace",
-					Port: 8443,
+					Name:        "workspace",
+					Port:        8443,
+					AppProtocol: &appProto,
 				}},
 			},
 		}
@@ -165,6 +178,13 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	// Re-fetch to avoid 409 Conflict on Status().Update after r.Update (finalizer add)
 	if err := r.Get(ctx, req.NamespacedName, workspace); err != nil {
 		return ctrl.Result{}, err
+	}
+
+	// Ensure HTTPRoute (only when routing is configured). Sets workspace.Status.URL on success.
+	if r.Routing != nil {
+		if err := r.reconcileHTTPRoute(ctx, workspace); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 
 	// Check readiness
@@ -189,9 +209,9 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			workspace.Status.Phase = "Provisioning"
 			workspace.Status.Ready = false
 		}
-		if err := r.Status().Update(ctx, workspace); err != nil {
-			return ctrl.Result{}, err
-		}
+	}
+	if err := r.Status().Update(ctx, workspace); err != nil {
+		return ctrl.Result{}, err
 	}
 
 	return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
@@ -199,10 +219,13 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *WorkspaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
+	b := ctrl.NewControllerManagedBy(mgr).
 		For(&devhubv1alpha1.Workspace{}).
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
-		Owns(&corev1.PersistentVolumeClaim{}).
-		Complete(r)
+		Owns(&corev1.PersistentVolumeClaim{})
+	if r.Routing != nil {
+		b = b.Owns(&gatewayv1.HTTPRoute{})
+	}
+	return b.Complete(r)
 }
