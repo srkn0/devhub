@@ -15,16 +15,31 @@ export interface ObjectEvent {
   involvedName: string;
 }
 
+// @kubernetes/client-node deserializes timestamps as Date instances even
+// though the API returns ISO strings — depending on plugin versions you can
+// also see strings here. Normalize before sorting / returning.
+type K8sTime = string | Date | undefined | null;
+
 interface K8sEventItem {
   type?: string;
   reason?: string;
   message?: string;
   count?: number;
-  firstTimestamp?: string;
-  lastTimestamp?: string;
-  eventTime?: string;
-  metadata?: { creationTimestamp?: string };
+  firstTimestamp?: K8sTime;
+  lastTimestamp?: K8sTime;
+  eventTime?: K8sTime;
+  metadata?: { creationTimestamp?: K8sTime };
   involvedObject?: { kind?: string; name?: string };
+}
+
+function toIso(t: K8sTime): string {
+  if (!t) return "";
+  if (t instanceof Date) return t.toISOString();
+  return String(t);
+}
+
+function bestTime(e: K8sEventItem): string {
+  return toIso(e.lastTimestamp) || toIso(e.eventTime) || toIso(e.metadata?.creationTimestamp);
 }
 
 export async function readObjectEvents(
@@ -46,19 +61,15 @@ export async function readObjectEvents(
     return n === name || n.startsWith(`${name}-`);
   });
 
-  filtered.sort((a, b) => {
-    const ta = a.lastTimestamp || a.eventTime || a.metadata?.creationTimestamp || "";
-    const tb = b.lastTimestamp || b.eventTime || b.metadata?.creationTimestamp || "";
-    return tb.localeCompare(ta);
-  });
+  filtered.sort((a, b) => bestTime(b).localeCompare(bestTime(a)));
 
   return filtered.slice(0, limit).map((e) => ({
     type: e.type ?? "Normal",
     reason: e.reason ?? "",
     message: e.message ?? "",
     count: e.count ?? 1,
-    firstAt: e.firstTimestamp || e.eventTime || e.metadata?.creationTimestamp || "",
-    lastAt: e.lastTimestamp || e.eventTime || e.metadata?.creationTimestamp || "",
+    firstAt: toIso(e.firstTimestamp) || toIso(e.eventTime) || toIso(e.metadata?.creationTimestamp),
+    lastAt: bestTime(e),
     involvedKind: e.involvedObject?.kind ?? "",
     involvedName: e.involvedObject?.name ?? "",
   }));

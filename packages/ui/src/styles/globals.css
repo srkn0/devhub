@@ -197,6 +197,14 @@
   .dh-card-grid { grid-template-columns: 1fr; }
 }
 
+/* Keyboard focus ring for interactive DhCard + custom <button>s built on
+   bare-element styling. Mouse users see only the hover treatment. */
+button:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 @theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -8,6 +9,11 @@ import InstanceDetailClient from "./instance-detail-client";
 
 interface InstanceDetailPageProps {
   params: Promise<{ name: string }>;
+}
+
+export async function generateMetadata({ params }: InstanceDetailPageProps): Promise<Metadata> {
+  const { name } = await params;
+  return { title: `${name} · App instance` };
 }
 
 export default async function InstanceDetailPage({ params }: InstanceDetailPageProps) {

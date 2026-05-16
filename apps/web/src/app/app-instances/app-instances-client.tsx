@@ -1,7 +1,7 @@
 "use client";
 
 import { CopyButton } from "@devhub/ui/components/copy-button";
-import { EmptyState, Tag } from "@devhub/ui/components/dh-atoms";
+import { DhListSkeleton, EmptyState, Tag } from "@devhub/ui/components/dh-atoms";
 import { DhButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
 import { DhInput } from "@devhub/ui/components/dh-input";
@@ -10,7 +10,7 @@ import { FilterChips } from "@devhub/ui/components/filter-chips";
 import { Icon } from "@devhub/ui/components/icon";
 import { PageHeader } from "@devhub/ui/components/page-header";
 import { PhasePill } from "@devhub/ui/components/phase-pill";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -18,6 +18,7 @@ import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
 import { NoActiveEnv } from "@/components/no-active-env";
+import { href } from "@/lib/href";
 import { trpc } from "@/utils/trpc";
 
 type PhaseFilter = "All" | "Ready" | "Provisioning" | "Failed";
@@ -36,6 +37,7 @@ const PRESET_VIS: Record<string, { icon: string; hue: number }> = {
 };
 
 export default function AppInstancesClient() {
+  const queryClient = useQueryClient();
   const { data: session } = authClient.useSession();
   const activeOrgId = session?.session?.activeOrganizationId;
 
@@ -52,7 +54,7 @@ export default function AppInstancesClient() {
   const deleteMutation = useMutation(
     trpc.appInstance.delete.mutationOptions({
       onSuccess: (_, vars) => {
-        instances.refetch();
+        queryClient.invalidateQueries({ queryKey: trpc.appInstance.list.queryKey() });
         toast.success(`Deleted ${vars.name}`);
       },
       onError: (err) => toast.error(err.message),
@@ -130,9 +132,7 @@ export default function AppInstancesClient() {
       </div>
 
       {instances.isLoading ? (
-        <DhCard padding={32}>
-          <EmptyState icon="server" title="Loading…" />
-        </DhCard>
+        <DhListSkeleton count={6} />
       ) : filtered.length === 0 ? (
         <DhCard padding={36}>
           <EmptyState
@@ -216,7 +216,7 @@ function InstanceTile({
     <DhCard
       padding={14}
       interactive
-      onClick={() => router.push(`/app-instances/${encodeURIComponent(inst.name)}` as never)}
+      onClick={() => router.push(href.appInstance(inst.name))}
       style={{ display: "flex", flexDirection: "column", gap: 10 }}
     >
       <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
@@ -276,10 +276,10 @@ function InstanceTile({
             target="_blank"
             rel="noreferrer"
             style={{ display: "inline-flex", textDecoration: "none" }}
-            title="Open external URL"
+            title={`Open the auto-exposed Web UI at ${inst.url}`}
           >
             <DhButton size="sm" icon="external">
-              Open
+              Web UI
             </DhButton>
           </a>
         )}

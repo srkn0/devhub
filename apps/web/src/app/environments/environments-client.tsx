@@ -9,24 +9,29 @@ import { Icon } from "@devhub/ui/components/icon";
 import { PageHeader } from "@devhub/ui/components/page-header";
 import { PhasePill } from "@devhub/ui/components/phase-pill";
 import { relTime } from "@devhub/ui/lib/time";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
+import { href } from "@/lib/href";
+import { slugify } from "@/lib/slug";
 import { trpc } from "@/utils/trpc";
 
 export default function EnvironmentsClient() {
+  const queryClient = useQueryClient();
   const { data: session } = authClient.useSession();
   const activeOrgId = session?.session?.activeOrganizationId;
 
   const environments = useQuery(trpc.environment.list.queryOptions());
+  const invalidateList = () =>
+    queryClient.invalidateQueries({ queryKey: trpc.environment.list.queryKey() });
 
   const createMutation = useMutation(
     trpc.environment.create.mutationOptions({
       onSuccess: () => {
-        environments.refetch();
+        invalidateList();
         setNewOpen(false);
         setNewName("");
         toast.success("Environment creating…");
@@ -38,7 +43,7 @@ export default function EnvironmentsClient() {
   const deleteMutation = useMutation(
     trpc.environment.delete.mutationOptions({
       onSuccess: (_, vars) => {
-        environments.refetch();
+        invalidateList();
         setConfirmDelete(null);
         if (expandedEnv === vars.name) setExpandedEnv(null);
         toast.success(`Deleted ${vars.name}`);
@@ -159,7 +164,7 @@ export default function EnvironmentsClient() {
                       <td style={{ padding: "8px 14px" }} onClick={(e) => e.stopPropagation()}>
                         <div style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
                           <Link
-                            href={`/environments/${encodeURIComponent(env.name)}` as never}
+                            href={href.environment(env.name)}
                             style={{ textDecoration: "none" }}
                           >
                             <DhButton size="sm" iconRight="arrowRight">
@@ -228,7 +233,7 @@ export default function EnvironmentsClient() {
           </span>
           <DhInput
             value={newName}
-            onChange={(v) => setNewName(v.replace(/[^a-z0-9-]/g, "").toLowerCase())}
+            onChange={(v) => setNewName(slugify(v))}
             placeholder="my-env"
             mono
             autoFocus
@@ -267,15 +272,18 @@ export default function EnvironmentsClient() {
 /* ─── Inline member panel ─── */
 
 function MemberPanel({ envName, isManager }: { envName: string; isManager: boolean }) {
+  const queryClient = useQueryClient();
   const { data: session } = authClient.useSession();
   const currentUserId = session?.user?.id;
 
   const members = useQuery(trpc.environment.listMembers.queryOptions({ name: envName }));
+  const invalidateMembers = () =>
+    queryClient.invalidateQueries({ queryKey: trpc.environment.listMembers.queryKey({ name: envName }) });
 
   const addMutation = useMutation(
     trpc.environment.addMember.mutationOptions({
       onSuccess: () => {
-        members.refetch();
+        invalidateMembers();
         setAddEmail("");
         setShowAdd(false);
         toast.success("Member added");
@@ -287,7 +295,7 @@ function MemberPanel({ envName, isManager }: { envName: string; isManager: boole
   const removeMutation = useMutation(
     trpc.environment.removeMember.mutationOptions({
       onSuccess: () => {
-        members.refetch();
+        invalidateMembers();
         toast.success("Member removed");
       },
       onError: (err) => toast.error(err.message),
@@ -297,7 +305,7 @@ function MemberPanel({ envName, isManager }: { envName: string; isManager: boole
   const leaveMutation = useMutation(
     trpc.environment.leaveEnvironment.mutationOptions({
       onSuccess: () => {
-        members.refetch();
+        invalidateMembers();
         toast.success(`Left ${envName}`);
       },
       onError: (err) => toast.error(err.message),

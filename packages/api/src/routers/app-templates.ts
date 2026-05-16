@@ -21,6 +21,7 @@ interface AppTemplateObject {
     displayName: string;
     description?: string;
     needsPassword?: boolean;
+    expose?: { httpPort?: number; path?: string };
     source: {
       builtin?: { preset: string };
       fields?: {
@@ -42,12 +43,28 @@ interface AppTemplateObject {
 const BUILTIN_LABEL = "devhub.srkn.me/builtin";
 const CREATED_BY_ANNOTATION = "devhub.srkn.me/created-by";
 
+// Builtins that auto-expose an HTTP Web UI by default. Mirrors
+// `operator/internal/templates/builtin.go` Presets.ExposeHttpPort — keep in
+// sync when adding new presets.
+const BUILTIN_PRESETS_WITH_WEB_UI = new Set([
+  "nats",
+  "rabbitmq",
+  "elasticsearch",
+  "minio",
+]);
+
 function isBuiltin(t: AppTemplateObject): boolean {
   return t.metadata.labels?.[BUILTIN_LABEL] === "true";
 }
 
 function createdBy(t: AppTemplateObject): string {
   return t.metadata.annotations?.[CREATED_BY_ANNOTATION] ?? "";
+}
+
+function exposesWebUi(t: AppTemplateObject): boolean {
+  if (t.spec.expose?.httpPort) return true;
+  const preset = t.spec.source.builtin?.preset;
+  return !!preset && BUILTIN_PRESETS_WITH_WEB_UI.has(preset);
 }
 
 // authorizeMutation enforces:
@@ -200,6 +217,7 @@ export const appTemplatesRouter = router({
         chart: t.spec.source.helm?.chart ?? "",
         builtin: isBuiltin(t),
         createdBy: createdBy(t),
+        exposesWebUi: exposesWebUi(t),
         createdAt: t.metadata.creationTimestamp,
         available:
           t.status?.conditions?.find((c) => c.type === "Available")?.status === "True",
@@ -317,6 +335,7 @@ export const appTemplatesRouter = router({
           manifest: t.spec.source.manifest ?? null,
           builtin: isBuiltin(t),
           createdBy: createdBy(t),
+          exposesWebUi: exposesWebUi(t),
           createdAt: t.metadata.creationTimestamp,
           conditions: t.status?.conditions ?? [],
           available:

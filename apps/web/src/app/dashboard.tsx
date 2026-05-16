@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 
 import { authClient } from "@/lib/auth-client";
 import { NoActiveEnv } from "@/components/no-active-env";
+import { href } from "@/lib/href";
 import { trpc } from "@/utils/trpc";
 
 type ActivityFilter = "All" | "Errors" | "Mine";
@@ -121,7 +122,7 @@ export function Dashboard() {
           </div>
 
           <ActivityStream
-            entries={audit.data ?? []}
+            entries={audit.data?.entries ?? []}
             isLoading={audit.isLoading}
             currentUserId={session?.user?.id}
           />
@@ -435,9 +436,7 @@ function ActiveWorkloads({
             type="button"
             onClick={() =>
               router.push(
-                (row.kind === "workspace"
-                  ? `/workspaces/${encodeURIComponent(row.name)}`
-                  : `/app-instances/${encodeURIComponent(row.name)}`) as never,
+                row.kind === "workspace" ? href.workspace(row.name) : href.appInstance(row.name),
               )
             }
             style={{
@@ -496,7 +495,7 @@ function MembersCard({ envName, members }: { envName: string; members: MemberRow
         eyebrow={envName ? `${envName} team` : "Team"}
         action={
           envName ? (
-            <Link href={`/environments/${encodeURIComponent(envName)}` as never} style={{ textDecoration: "none" }}>
+            <Link href={href.environment(envName)} style={{ textDecoration: "none" }}>
               <DhButton size="sm" variant="ghost" iconRight="arrowRight">
                 Manage
               </DhButton>

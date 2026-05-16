@@ -7,12 +7,13 @@ import { DhInput } from "@devhub/ui/components/dh-input";
 import { DhModal } from "@devhub/ui/components/dh-modal";
 import { Icon } from "@devhub/ui/components/icon";
 import { PhasePill } from "@devhub/ui/components/phase-pill";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { href } from "@/lib/href";
 import { trpc } from "@/utils/trpc";
 
 const SOURCE_ICON: Record<string, string> = {
@@ -32,6 +33,7 @@ export default function TemplateDetailClient({
   userId: string;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const tpl = useQuery(trpc.appTemplate.get.queryOptions({ name }));
   const instances = useQuery(trpc.appInstance.list.queryOptions());
 
@@ -39,7 +41,8 @@ export default function TemplateDetailClient({
     trpc.appTemplate.update.mutationOptions({
       onSuccess: () => {
         toast.success("Template updated");
-        tpl.refetch();
+        queryClient.invalidateQueries({ queryKey: trpc.appTemplate.get.queryKey({ name }) });
+        queryClient.invalidateQueries({ queryKey: trpc.appTemplate.list.queryKey() });
         setEditOpen(false);
       },
       onError: (err) => toast.error(err.message),
@@ -125,6 +128,7 @@ export default function TemplateDetailClient({
               )}
               <Tag size="sm">{t.sourceType}</Tag>
               {t.builtin && <Tag size="sm" icon="cube">built-in</Tag>}
+              {t.exposesWebUi && <Tag size="sm" icon="globe">web UI</Tag>}
               {t.preset && <Tag size="sm">{t.preset}</Tag>}
               {t.needsPassword && (
                 <Tag size="sm" icon="key">
@@ -138,7 +142,7 @@ export default function TemplateDetailClient({
             )}
           </div>
           <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-            <Link href={`/app-instances/new?template=${encodeURIComponent(t.name)}` as never} style={{ textDecoration: "none" }}>
+            <Link href={href.deployFromTemplate(t.name)} style={{ textDecoration: "none" }}>
               <DhButton variant="primary" icon="plus">
                 Deploy
               </DhButton>
@@ -170,7 +174,7 @@ export default function TemplateDetailClient({
               {deployedInstances.map((i) => (
                 <Link
                   key={i.name}
-                  href={`/app-instances/${encodeURIComponent(i.name)}` as never}
+                  href={href.appInstance(i.name)}
                   style={{
                     display: "flex",
                     alignItems: "center",

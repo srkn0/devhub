@@ -303,6 +303,46 @@ export function DhSkeleton({
   );
 }
 
+/**
+ * Renders N card-shaped skeletons in the same grid the live data lands in.
+ * Use on list pages to avoid the page jumping when data arrives.
+ */
+export function DhListSkeleton({ count = 6 }: { count?: number }) {
+  return (
+    <div className="dh-card-grid">
+      {Array.from({ length: count }).map((_, i) => (
+        <div
+          key={i}
+          style={{
+            background: "var(--bg-elev)",
+            border: "1px solid var(--border)",
+            borderRadius: "var(--r-3)",
+            padding: 16,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+            minHeight: 132,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <DhSkeleton w={32} h={32} style={{ borderRadius: 8 }} />
+            <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
+              <DhSkeleton w="60%" h={12} />
+              <DhSkeleton w="40%" h={10} />
+            </div>
+          </div>
+          <DhSkeleton h={10} w="90%" />
+          <DhSkeleton h={10} w="70%" />
+          <div style={{ display: "flex", gap: 6, marginTop: "auto" }}>
+            <DhSkeleton w={42} h={16} style={{ borderRadius: 999 }} />
+            <DhSkeleton w={54} h={16} style={{ borderRadius: 999 }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /* ─── Divider ─── */
 export function Divider({ vertical, style }: { vertical?: boolean; style?: CSSProperties }) {
   return (

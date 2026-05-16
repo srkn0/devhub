@@ -10,18 +10,20 @@ import { Icon } from "@devhub/ui/components/icon";
 import { PhasePill } from "@devhub/ui/components/phase-pill";
 import { CopyButton } from "@devhub/ui/components/copy-button";
 import { relTime } from "@devhub/ui/lib/time";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { href } from "@/lib/href";
 import { trpc } from "@/utils/trpc";
 
 type Tab = "overview" | "connect" | "events" | "logs" | "spec";
 
 export default function InstanceDetailClient({ name }: { name: string }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const inst = useQuery({
     ...trpc.appInstance.get.queryOptions({ name }),
     refetchInterval: (q) => {
@@ -36,7 +38,7 @@ export default function InstanceDetailClient({ name }: { name: string }) {
     trpc.appInstance.restart.mutationOptions({
       onSuccess: () => {
         toast.success(`Restart requested for ${name}`);
-        inst.refetch();
+        queryClient.invalidateQueries({ queryKey: trpc.appInstance.get.queryKey({ name }) });
       },
       onError: (err) => toast.error(err.message),
     }),
@@ -113,7 +115,7 @@ export default function InstanceDetailClient({ name }: { name: string }) {
               <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
                 <Icon name="template" size={12} />
                 <Link
-                  href={`/templates/${encodeURIComponent(i.templateRef)}` as never}
+                  href={href.template(i.templateRef)}
                   style={{ color: "var(--fg-muted)", fontFamily: "var(--font-mono)" }}
                 >
                   {i.templateRef}
@@ -133,8 +135,14 @@ export default function InstanceDetailClient({ name }: { name: string }) {
           </div>
           <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
             {i.url && (
-              <a href={i.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
-                <DhButton icon="external">Open</DhButton>
+              <a
+                href={i.url}
+                target="_blank"
+                rel="noreferrer"
+                style={{ textDecoration: "none" }}
+                title={`Auto-exposed Web UI: ${i.url}`}
+              >
+                <DhButton variant="primary" icon="external">Web UI</DhButton>
               </a>
             )}
             <DhButton icon="restart" onClick={() => restartMutation.mutate({ name })}>
@@ -353,7 +361,7 @@ function ConnectTab({ name, hasCredentials, connectionURL, externalUrl }: { name
         <DhCard padding={16}>
           <SectionHeader title="URLs" dense />
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {externalUrl && <ConnectionRow label="External URL" value={externalUrl} external />}
+            {externalUrl && <ConnectionRow label="Web UI" value={externalUrl} external />}
             {connectionURL && <ConnectionRow label="Internal URL" value={connectionURL} />}
           </div>
         </DhCard>

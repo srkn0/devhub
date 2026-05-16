@@ -11,7 +11,7 @@ import { Icon } from "@devhub/ui/components/icon";
 import { PhasePill } from "@devhub/ui/components/phase-pill";
 import { CopyButton } from "@devhub/ui/components/copy-button";
 import { relTime } from "@devhub/ui/lib/time";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -23,6 +23,9 @@ type Tab = "overview" | "events" | "logs";
 
 export default function WorkspaceDetailClient({ name }: { name: string }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const invalidateGet = () =>
+    queryClient.invalidateQueries({ queryKey: trpc.workspace.get.queryKey({ name }) });
   const ws = useQuery({
     ...trpc.workspace.get.queryOptions({ name }),
     refetchInterval: (q) => {
@@ -37,7 +40,7 @@ export default function WorkspaceDetailClient({ name }: { name: string }) {
     trpc.workspace.restart.mutationOptions({
       onSuccess: () => {
         toast.success(`Restart requested for ${name}`);
-        ws.refetch();
+        invalidateGet();
       },
       onError: (err) => toast.error(err.message),
     }),
@@ -55,7 +58,7 @@ export default function WorkspaceDetailClient({ name }: { name: string }) {
     trpc.workspace.update.mutationOptions({
       onSuccess: () => {
         toast.success("Workspace updated");
-        ws.refetch();
+        invalidateGet();
         setEditOpen(false);
       },
       onError: (err) => toast.error(err.message),

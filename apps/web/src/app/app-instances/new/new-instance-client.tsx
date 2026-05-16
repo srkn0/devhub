@@ -12,6 +12,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { href } from "@/lib/href";
+import { slugify } from "@/lib/slug";
 import { trpc } from "@/utils/trpc";
 
 type EnvRow = { name: string; value: string };
@@ -57,7 +59,7 @@ export default function NewInstanceClient({ initialTemplate }: { initialTemplate
     trpc.appInstance.create.mutationOptions({
       onSuccess: (r) => {
         toast.success(`Deploying ${r.name}…`);
-        router.push(`/app-instances/${encodeURIComponent(r.name)}` as never);
+        router.push(href.appInstance(r.name));
       },
       onError: (err) => toast.error(err.message),
     }),
@@ -190,7 +192,7 @@ export default function NewInstanceClient({ initialTemplate }: { initialTemplate
             <Field label="Instance name" hint="Lowercase letters, digits, and hyphens.">
               <DhInput
                 value={instanceName}
-                onChange={(v) => setInstanceName(v.replace(/[^a-z0-9-]/g, "").toLowerCase())}
+                onChange={(v) => setInstanceName(slugify(v))}
                 placeholder={tpl.preset || "my-instance"}
                 mono
                 autoFocus

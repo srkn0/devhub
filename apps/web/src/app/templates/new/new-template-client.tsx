@@ -12,6 +12,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { href } from "@/lib/href";
+import { slugify } from "@/lib/slug";
 import { trpc } from "@/utils/trpc";
 
 type SourceType = "builtin" | "fields" | "helm" | "manifest";
@@ -51,7 +53,7 @@ export default function NewTemplateClient() {
     trpc.appTemplate.create.mutationOptions({
       onSuccess: (r) => {
         toast.success(`Template ${r.name} created`);
-        router.push(`/templates/${encodeURIComponent(r.name)}` as never);
+        router.push(href.template(r.name));
       },
       onError: (err) => toast.error(err.message),
     }),
@@ -133,7 +135,7 @@ export default function NewTemplateClient() {
       <DhCard padding={18}>
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <Field label="Name (slug)" hint="URL-safe, no spaces. Used as the CR name.">
-            <DhInput value={name} onChange={(v) => setName(v.replace(/[^a-z0-9-]/g, "").toLowerCase())} placeholder="my-service" mono />
+            <DhInput value={name} onChange={(v) => setName(slugify(v))} placeholder="my-service" mono />
           </Field>
           <Field label="Display name">
             <DhInput value={displayName} onChange={setDisplayName} placeholder="My Service" />

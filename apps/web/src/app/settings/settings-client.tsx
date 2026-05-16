@@ -1,7 +1,7 @@
 "use client";
 
 import { CopyButton } from "@devhub/ui/components/copy-button";
-import { EmptyState, SectionHeader } from "@devhub/ui/components/dh-atoms";
+import { SectionHeader } from "@devhub/ui/components/dh-atoms";
 import { DhButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
 import { Icon } from "@devhub/ui/components/icon";
@@ -76,24 +76,6 @@ export default function SettingsClient({ name, email }: { name: string; email: s
             Currently rendering in <strong>{resolvedTheme}</strong> mode.
           </p>
         )}
-      </DhCard>
-
-      <DhCard padding={18}>
-        <SectionHeader title="API tokens" eyebrow="Coming soon" dense />
-        <EmptyState
-          icon="key"
-          title="Personal access tokens"
-          body="Generate tokens for CI to drive devhub from outside the UI. Ships in the next milestone."
-        />
-      </DhCard>
-
-      <DhCard padding={18}>
-        <SectionHeader title="Notifications" eyebrow="Coming soon" dense />
-        <EmptyState
-          icon="bell"
-          title="Email + in-app notifications"
-          body="Pick which events trigger an email. Ships alongside the notification inbox."
-        />
       </DhCard>
 
       <DhCard padding={18} style={{ borderColor: "color-mix(in oklch, var(--status-failed) 25%, var(--border))" }}>

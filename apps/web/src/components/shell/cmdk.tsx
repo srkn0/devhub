@@ -3,9 +3,11 @@
 import { Icon, type IconName } from "@devhub/ui/components/icon";
 import { Kbd } from "@devhub/ui/components/dh-atoms";
 import { useQuery } from "@tanstack/react-query";
+import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
+import { href as appHref } from "@/lib/href";
 import { trpc } from "@/utils/trpc";
 
 interface CmdItem {
@@ -15,7 +17,7 @@ interface CmdItem {
   icon: IconName;
   detail?: string;
   mono?: boolean;
-  href?: string;
+  href?: Route;
 }
 
 export function CmdK() {
@@ -73,7 +75,7 @@ export function CmdK() {
         icon: "server",
         detail: i.templateRef,
         mono: true,
-        href: `/app-instances/${encodeURIComponent(i.name)}`,
+        href: appHref.appInstance(i.name),
       }),
     );
     workspaces.data?.forEach((w) =>
@@ -83,7 +85,7 @@ export function CmdK() {
         label: w.name,
         icon: "workspace",
         detail: w.repos[0]?.replace("github.com/", "") + (w.repos.length > 1 ? ` +${w.repos.length - 1}` : ""),
-        href: `/workspaces/${encodeURIComponent(w.name)}`,
+        href: appHref.workspace(w.name),
       }),
     );
     templates.data?.slice(0, 12).forEach((t) =>
@@ -94,7 +96,7 @@ export function CmdK() {
         icon: "template",
         detail: t.name,
         mono: true,
-        href: `/templates/${encodeURIComponent(t.name)}`,
+        href: appHref.template(t.name),
       }),
     );
 
@@ -122,7 +124,7 @@ export function CmdK() {
   function activate(item?: CmdItem) {
     if (!item?.href) return;
     setOpen(false);
-    router.push(item.href as never);
+    router.push(item.href);
   }
 
   if (!open) return null;

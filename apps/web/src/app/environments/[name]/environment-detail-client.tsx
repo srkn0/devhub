@@ -8,23 +8,29 @@ import { DhModal } from "@devhub/ui/components/dh-modal";
 import { Icon } from "@devhub/ui/components/icon";
 import { PhasePill } from "@devhub/ui/components/phase-pill";
 import { relTime } from "@devhub/ui/lib/time";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
+import { href } from "@/lib/href";
 import { trpc } from "@/utils/trpc";
 
 export default function EnvironmentDetailClient({ name }: { name: string }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { data: session, refetch: refetchSession } = authClient.useSession();
   const activeOrgId = session?.session?.activeOrganizationId;
   const currentUserId = session?.user?.id;
 
   const envs = useQuery(trpc.environment.list.queryOptions());
   const env = envs.data?.find((e) => e.name === name);
+  const invalidateAfterMembership = () => {
+    queryClient.invalidateQueries({ queryKey: trpc.environment.listMembers.queryKey({ name }) });
+    queryClient.invalidateQueries({ queryKey: trpc.environment.list.queryKey() });
+  };
 
   const status = useQuery({
     ...trpc.environment.getStatus.queryOptions({ name }),
@@ -46,8 +52,7 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
   const addMutation = useMutation(
     trpc.environment.addMember.mutationOptions({
       onSuccess: () => {
-        members.refetch();
-        envs.refetch();
+        invalidateAfterMembership();
         setAddEmail("");
         toast.success("Member added");
       },
@@ -57,8 +62,7 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
   const removeMutation = useMutation(
     trpc.environment.removeMember.mutationOptions({
       onSuccess: () => {
-        members.refetch();
-        envs.refetch();
+        invalidateAfterMembership();
         toast.success("Member removed");
       },
       onError: (err) => toast.error(err.message),
@@ -91,7 +95,7 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
     try {
       await authClient.organization.setActive({ organizationId: env.orgId, organizationSlug: env.name });
       await refetchSession();
-      envs.refetch();
+      queryClient.invalidateQueries({ queryKey: trpc.environment.list.queryKey() });
       toast.success(`Switched to ${env.name}`);
     } catch {
       toast.error("Failed to switch");
@@ -270,7 +274,7 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
               {(instances.data ?? []).map((i) => (
                 <Link
                   key={"i-" + i.name}
-                  href={`/app-instances/${encodeURIComponent(i.name)}` as never}
+                  href={href.appInstance(i.name)}
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -292,7 +296,7 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
               {(workspaces.data ?? []).map((w) => (
                 <Link
                   key={"w-" + w.name}
-                  href={`/workspaces/${encodeURIComponent(w.name)}` as never}
+                  href={href.workspace(w.name)}
                   style={{
                     display: "flex",
                     alignItems: "center",

@@ -12,9 +12,11 @@ import { authClient } from "@/lib/auth-client";
 
 import { UserMenu } from "./user-menu";
 
+import type { Route } from "next";
+
 interface Crumb {
   label: string;
-  href?: string;
+  href?: Route;
 }
 
 function buildCrumbs(pathname: string, activeEnvName: string | null): Crumb[] {
@@ -111,7 +113,7 @@ export function Topbar({
             <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               {i > 0 && <Icon name="chevronRight" size={12} color="var(--fg-subtle)" />}
               {c.href && !isLast ? (
-                <Link href={c.href as never} style={{ textDecoration: "none" }}>
+                <Link href={c.href} style={{ textDecoration: "none" }}>
                   {label}
                 </Link>
               ) : (

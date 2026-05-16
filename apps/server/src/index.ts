@@ -92,13 +92,16 @@ app.get("/api/logs/:pod", async (c) => {
   const tailLines = Math.max(1, Math.min(2000, parseInt(c.req.query("tail") || "200", 10)));
 
   // Confirm the pod actually exists in this tenant's namespace AND was
-  // created by devhub. The managed-by label is set by the operator on every
-  // pod it owns; rejecting non-devhub pods stops a user from inspecting
-  // arbitrary workloads that happen to share the namespace.
+  // created by devhub. The two known operator-set values are "devhub" (used
+  // by the templates package for AppInstances) and "WorkspaceController"
+  // (legacy label set by the workspace deployment helper). Rejecting any
+  // other value blocks a user from inspecting unrelated workloads that
+  // happen to share the namespace.
+  const DEVHUB_MANAGED_BY = new Set(["devhub", "WorkspaceController"]);
   try {
     const { body } = await k8sCoreV1.readNamespacedPod(pod, namespace);
-    const managed = body.metadata?.labels?.["app.kubernetes.io/managed-by"];
-    if (managed !== "devhub") return c.text("Pod not managed by devhub", 403);
+    const managed = body.metadata?.labels?.["app.kubernetes.io/managed-by"] ?? "";
+    if (!DEVHUB_MANAGED_BY.has(managed)) return c.text("Pod not managed by devhub", 403);
   } catch (err: unknown) {
     const reason = (err as { body?: { reason?: string }; statusCode?: number })?.body?.reason;
     const code = (err as { statusCode?: number })?.statusCode;

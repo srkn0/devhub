@@ -10,13 +10,15 @@ import { Icon } from "@devhub/ui/components/icon";
 import { PageHeader } from "@devhub/ui/components/page-header";
 import { PhasePill } from "@devhub/ui/components/phase-pill";
 import { relTime } from "@devhub/ui/lib/time";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
 import { NoActiveEnv } from "@/components/no-active-env";
+import { href } from "@/lib/href";
+import { slugify } from "@/lib/slug";
 import { trpc } from "@/utils/trpc";
 
 type PhaseFilter = "All" | "Ready" | "Provisioning" | "Failed";
@@ -24,8 +26,12 @@ const PHASE_OPTIONS: readonly PhaseFilter[] = ["All", "Ready", "Provisioning", "
 
 export default function WorkspacesClient() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { data: session } = authClient.useSession();
   const activeOrgId = session?.session?.activeOrganizationId;
+
+  const workspaceListKey = trpc.workspace.list.queryKey();
+  const invalidateList = () => queryClient.invalidateQueries({ queryKey: workspaceListKey });
 
   const workspaces = useQuery({
     ...trpc.workspace.list.queryOptions(),
@@ -39,7 +45,7 @@ export default function WorkspacesClient() {
   const createMutation = useMutation(
     trpc.workspace.create.mutationOptions({
       onSuccess: () => {
-        workspaces.refetch();
+        invalidateList();
         setNewOpen(false);
         resetForm();
         toast.success("Workspace creating…");
@@ -51,7 +57,7 @@ export default function WorkspacesClient() {
   const deleteMutation = useMutation(
     trpc.workspace.delete.mutationOptions({
       onSuccess: (_, vars) => {
-        workspaces.refetch();
+        invalidateList();
         setConfirmDelete(null);
         toast.success(`Deleted ${vars.name}`);
       },
@@ -180,7 +186,7 @@ export default function WorkspacesClient() {
                 <tr
                   key={w.name}
                   style={{ borderBottom: "1px solid var(--border)", cursor: "pointer" }}
-                  onClick={() => router.push(`/workspaces/${encodeURIComponent(w.name)}` as never)}
+                  onClick={() => router.push(href.workspace(w.name))}
                   onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
                   onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
                 >
@@ -286,7 +292,7 @@ export default function WorkspacesClient() {
           <FormField label="Name" hint="URL-safe slug. Also used as the IDE URL prefix.">
             <DhInput
               value={name}
-              onChange={(v) => setName(v.replace(/[^a-z0-9-]/g, "").toLowerCase())}
+              onChange={(v) => setName(slugify(v))}
               placeholder="my-dev"
               mono
               autoFocus

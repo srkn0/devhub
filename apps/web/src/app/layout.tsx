@@ -16,8 +16,10 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "devhub",
-  description: "devhub",
+  // Sub-pages set `title: "App instances"` and the template wraps it as
+  // "App instances · devhub". Pages that don't override get the default.
+  title: { default: "devhub", template: "%s · devhub" },
+  description: "Self-service Kubernetes developer platform",
 };
 
 export default function RootLayout({

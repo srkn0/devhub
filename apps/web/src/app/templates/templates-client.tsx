@@ -1,6 +1,6 @@
 "use client";
 
-import { EmptyState, Tag } from "@devhub/ui/components/dh-atoms";
+import { DhListSkeleton, EmptyState, Tag } from "@devhub/ui/components/dh-atoms";
 import { DhButton, DhIconButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
 import { DhInput } from "@devhub/ui/components/dh-input";
@@ -8,12 +8,13 @@ import { DhModal } from "@devhub/ui/components/dh-modal";
 import { FilterChips } from "@devhub/ui/components/filter-chips";
 import { Icon } from "@devhub/ui/components/icon";
 import { PageHeader } from "@devhub/ui/components/page-header";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { href } from "@/lib/href";
 import { trpc } from "@/utils/trpc";
 
 type SourceFilter = "All" | "builtin" | "fields" | "helm" | "manifest";
@@ -34,13 +35,14 @@ export default function TemplatesClient({
   userId: string;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const templates = useQuery(trpc.appTemplate.list.queryOptions());
   const instances = useQuery(trpc.appInstance.list.queryOptions());
 
   const deleteMutation = useMutation(
     trpc.appTemplate.delete.mutationOptions({
       onSuccess: () => {
-        templates.refetch();
+        queryClient.invalidateQueries({ queryKey: trpc.appTemplate.list.queryKey() });
         setConfirmDelete(null);
         toast.success("Template deleted");
       },
@@ -112,9 +114,7 @@ export default function TemplatesClient({
       </div>
 
       {templates.isLoading ? (
-        <DhCard padding={32}>
-          <EmptyState icon="template" title="Loading templates…" />
-        </DhCard>
+        <DhListSkeleton count={6} />
       ) : filtered.length === 0 ? (
         <DhCard padding={36}>
           <EmptyState
@@ -138,7 +138,7 @@ export default function TemplatesClient({
                 key={t.name}
                 padding={16}
                 interactive
-                onClick={() => router.push(`/templates/${encodeURIComponent(t.name)}` as never)}
+                onClick={() => router.push(href.template(t.name))}
                 style={{ display: "flex", flexDirection: "column", gap: 10 }}
               >
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
@@ -197,6 +197,7 @@ export default function TemplatesClient({
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: "auto" }}>
                   <Tag size="sm">{t.sourceType}</Tag>
                   {t.builtin && <Tag size="sm" icon="cube">built-in</Tag>}
+                  {t.exposesWebUi && <Tag size="sm" icon="globe">web UI</Tag>}
                   {t.preset && <Tag size="sm">{t.preset}</Tag>}
                   {t.image && (
                     <Tag size="sm" style={{ fontFamily: "var(--font-mono)" }}>

@@ -1,12 +1,13 @@
 "use client";
 
 import { Avatar, EmptyState, SectionHeader, Tag } from "@devhub/ui/components/dh-atoms";
+import { DhButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
 import { DhInput } from "@devhub/ui/components/dh-input";
 import { Icon, type IconName } from "@devhub/ui/components/icon";
 import { PageHeader } from "@devhub/ui/components/page-header";
 import { relTime } from "@devhub/ui/lib/time";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
 import { trpc } from "@/utils/trpc";
@@ -40,12 +41,21 @@ function metaFor(action: string) {
   return ACTION_META[action] || { icon: "info" as IconName, label: action.replace(/\./g, " ") };
 }
 
+const PAGE_SIZE = 50;
+
 export default function AuditClient() {
-  const audit = useQuery(trpc.audit.list.queryOptions({ limit: 200 }));
+  const audit = useInfiniteQuery({
+    ...trpc.audit.list.infiniteQueryOptions(
+      { limit: PAGE_SIZE },
+      { getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined },
+    ),
+  });
   const [q, setQ] = useState("");
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const rows: AuditRow[] = (audit.data ?? []) as any;
+  // The discriminated-union inference on TanStack's InfiniteData with tRPC's
+  // procedure-return shapes blows TS's type budget; cast the page shape once.
+  const pages = (audit.data?.pages ?? []) as Array<{ entries: AuditRow[] }>;
+  const rows: AuditRow[] = useMemo(() => pages.flatMap((p) => p.entries), [pages]);
   const filtered = useMemo<AuditRow[]>(() => {
     if (!q.trim()) return rows;
     const needle = q.toLowerCase();
@@ -73,7 +83,7 @@ export default function AuditClient() {
         containerStyle={{ maxWidth: 420 }}
       />
 
-      {audit.isLoading ? (
+      {audit.isLoading && !audit.data ? (
         <DhCard padding={32}>
           <EmptyState icon="list" title="Loading…" />
         </DhCard>
@@ -153,6 +163,17 @@ export default function AuditClient() {
             })}
           </div>
         </DhCard>
+      )}
+
+      {audit.hasNextPage && !q && (
+        <div style={{ display: "flex", justifyContent: "center", paddingTop: 4 }}>
+          <DhButton
+            onClick={() => audit.fetchNextPage()}
+            disabled={audit.isFetchingNextPage}
+          >
+            {audit.isFetchingNextPage ? "Loading…" : "Load more"}
+          </DhButton>
+        </div>
       )}
     </div>
   );

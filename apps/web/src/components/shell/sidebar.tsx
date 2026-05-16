@@ -3,6 +3,7 @@
 import { Icon, type IconName } from "@devhub/ui/components/icon";
 import { DevhubMark } from "@devhub/ui/components/dh-atoms";
 import { useQuery } from "@tanstack/react-query";
+import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -14,7 +15,7 @@ import { EnvSwitcher } from "./env-switcher";
 
 interface NavItem {
   id: string;
-  href: string;
+  href: Route;
   label: string;
   icon: IconName;
   count?: number;
@@ -109,7 +110,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
           return (
             <Link
               key={it.id}
-              href={it.href as never}
+              href={it.href}
               onClick={() => onNavigate?.()}
               style={{
                 display: "flex",

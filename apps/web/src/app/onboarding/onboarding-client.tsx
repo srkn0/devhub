@@ -13,6 +13,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
+import { href } from "@/lib/href";
+import { slugify } from "@/lib/slug";
 import { trpc } from "@/utils/trpc";
 
 export default function OnboardingClient({ userName, userEmail }: { userName: string; userEmail: string }) {
@@ -23,21 +25,21 @@ export default function OnboardingClient({ userName, userEmail }: { userName: st
   const createMutation = useMutation(
     trpc.environment.create.mutationOptions({
       onSuccess: async (env) => {
-        envs.refetch();
-        if (env.name) {
+        // Refetch synchronously — we need the orgId off the fresh list to
+        // setActive before navigating, so a fire-and-forget invalidate
+        // wouldn't be enough here.
+        const list = await envs.refetch();
+        const fresh = list.data?.find((e) => e.name === env.name);
+        if (fresh?.orgId) {
           try {
-            const list = await envs.refetch();
-            const fresh = list.data?.find((e) => e.name === env.name);
-            if (fresh?.orgId) {
-              await authClient.organization.setActive({ organizationId: fresh.orgId, organizationSlug: env.name });
-              await refetchSession();
-            }
+            await authClient.organization.setActive({ organizationId: fresh.orgId, organizationSlug: env.name });
+            await refetchSession();
           } catch {
-            // best effort
+            // best effort — user can still navigate and pick it manually
           }
         }
         toast.success(`Created ${env.name}`);
-        router.push(`/environments/${encodeURIComponent(env.name)}` as never);
+        router.push(href.environment(env.name));
       },
       onError: (err) => toast.error(err.message),
     }),
@@ -89,7 +91,7 @@ export default function OnboardingClient({ userName, userEmail }: { userName: st
           >
             <DhInput
               value={createName}
-              onChange={(v) => setCreateName(v.replace(/[^a-z0-9-]/g, "").toLowerCase())}
+              onChange={(v) => setCreateName(slugify(v))}
               placeholder="my-env"
               mono
             />
