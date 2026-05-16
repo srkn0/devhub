@@ -1,6 +1,8 @@
-import { Button } from "@devhub/ui/components/button";
-import { Input } from "@devhub/ui/components/input";
-import { Label } from "@devhub/ui/components/label";
+"use client";
+
+import { DhButton } from "@devhub/ui/components/dh-button";
+import { DhInput } from "@devhub/ui/components/dh-input";
+import { Icon } from "@devhub/ui/components/icon";
 import { useForm } from "@tanstack/react-form";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -8,27 +10,18 @@ import z from "zod";
 
 import { authClient } from "@/lib/auth-client";
 
-import Loader from "./loader";
-
 export default function SignInForm({ onSwitchToSignUp }: { onSwitchToSignUp: () => void }) {
   const router = useRouter();
-  const { isPending } = authClient.useSession();
 
   const form = useForm({
-    defaultValues: {
-      email: "",
-      password: "",
-    },
+    defaultValues: { email: "", password: "" },
     onSubmit: async ({ value }) => {
       await authClient.signIn.email(
-        {
-          email: value.email,
-          password: value.password,
-        },
+        { email: value.email, password: value.password },
         {
           onSuccess: () => {
+            toast.success("Signed in");
             router.push("/");
-            toast.success("Sign in successful");
           },
           onError: (error) => {
             toast.error(error.error.message || error.error.statusText);
@@ -38,94 +31,92 @@ export default function SignInForm({ onSwitchToSignUp }: { onSwitchToSignUp: () 
     },
     validators: {
       onSubmit: z.object({
-        email: z.email("Invalid email address"),
-        password: z.string().min(8, "Password must be at least 8 characters"),
+        email: z.email("Enter a valid email."),
+        password: z.string().min(8, "Password must be at least 8 characters."),
       }),
     },
   });
 
-  if (isPending) {
-    return <Loader />;
-  }
-
   return (
-    <div className="mx-auto w-full mt-10 max-w-md p-6">
-      <h1 className="mb-6 text-center text-3xl font-bold">Welcome Back</h1>
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        form.handleSubmit();
+      }}
+      style={{ display: "flex", flexDirection: "column", gap: 14 }}
+    >
+      <form.Field name="email">
+        {(field) => (
+          <Field label="Email" error={field.state.meta.errors[0]?.message}>
+            <DhInput
+              id={field.name}
+              name={field.name}
+              type="email"
+              value={field.state.value}
+              onChange={field.handleChange}
+              onBlur={field.handleBlur}
+              prefix={<Icon name="user" size={13} />}
+              autoFocus
+              autoComplete="email"
+            />
+          </Field>
+        )}
+      </form.Field>
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          form.handleSubmit();
-        }}
-        className="space-y-4"
-      >
-        <div>
-          <form.Field name="email">
-            {(field) => (
-              <div className="space-y-2">
-                <Label htmlFor={field.name}>Email</Label>
-                <Input
-                  id={field.name}
-                  name={field.name}
-                  type="email"
-                  value={field.state.value}
-                  onBlur={field.handleBlur}
-                  onChange={(e) => field.handleChange(e.target.value)}
-                />
-                {field.state.meta.errors.map((error) => (
-                  <p key={error?.message} className="text-red-500">
-                    {error?.message}
-                  </p>
-                ))}
-              </div>
-            )}
-          </form.Field>
-        </div>
+      <form.Field name="password">
+        {(field) => (
+          <Field label="Password" error={field.state.meta.errors[0]?.message}>
+            <DhInput
+              id={field.name}
+              name={field.name}
+              type="password"
+              value={field.state.value}
+              onChange={field.handleChange}
+              onBlur={field.handleBlur}
+              prefix={<Icon name="key" size={13} />}
+              autoComplete="current-password"
+            />
+          </Field>
+        )}
+      </form.Field>
 
-        <div>
-          <form.Field name="password">
-            {(field) => (
-              <div className="space-y-2">
-                <Label htmlFor={field.name}>Password</Label>
-                <Input
-                  id={field.name}
-                  name={field.name}
-                  type="password"
-                  value={field.state.value}
-                  onBlur={field.handleBlur}
-                  onChange={(e) => field.handleChange(e.target.value)}
-                />
-                {field.state.meta.errors.map((error) => (
-                  <p key={error?.message} className="text-red-500">
-                    {error?.message}
-                  </p>
-                ))}
-              </div>
-            )}
-          </form.Field>
-        </div>
+      <form.Subscribe selector={(s) => ({ canSubmit: s.canSubmit, isSubmitting: s.isSubmitting })}>
+        {({ canSubmit, isSubmitting }) => (
+          <DhButton type="submit" variant="primary" size="lg" fullWidth disabled={!canSubmit || isSubmitting}>
+            {isSubmitting ? "Signing in…" : "Sign in"}
+          </DhButton>
+        )}
+      </form.Subscribe>
 
-        <form.Subscribe
-          selector={(state) => ({ canSubmit: state.canSubmit, isSubmitting: state.isSubmitting })}
-        >
-          {({ canSubmit, isSubmitting }) => (
-            <Button type="submit" className="w-full" disabled={!canSubmit || isSubmitting}>
-              {isSubmitting ? "Submitting..." : "Sign In"}
-            </Button>
-          )}
-        </form.Subscribe>
-      </form>
-
-      <div className="mt-4 text-center">
-        <Button
-          variant="link"
+      <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--fg-muted)", textAlign: "center" }}>
+        New here?{" "}
+        <button
+          type="button"
           onClick={onSwitchToSignUp}
-          className="text-indigo-600 hover:text-indigo-800"
+          style={{
+            background: "transparent",
+            border: 0,
+            padding: 0,
+            color: "var(--accent)",
+            fontSize: "inherit",
+            fontWeight: 500,
+            cursor: "pointer",
+          }}
         >
-          Need an account? Sign Up
-        </Button>
-      </div>
+          Create an account
+        </button>
+      </p>
+    </form>
+  );
+}
+
+function Field({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <label style={{ fontSize: 12.5, fontWeight: 600, color: "var(--fg)" }}>{label}</label>
+      {children}
+      {error && <span style={{ fontSize: 11.5, color: "var(--status-failed)" }}>{error}</span>}
     </div>
   );
 }
