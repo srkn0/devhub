@@ -182,8 +182,9 @@ func (r *DeveloperEnvironmentReconciler) namespaceForDevEnv(devEnv *devhubv1alph
 		ObjectMeta: metav1.ObjectMeta{
 			Name: nsName,
 			Labels: map[string]string{
-				"app.kubernetes.io/managed-by": "devhub-operator",
-				"devhub.srkn.me/environment":   devEnv.Name,
+				"app.kubernetes.io/managed-by":   "devhub-operator",
+				"devhub.srkn.me/environment":     devEnv.Name,
+				"devhub.srkn.me/dev-namespace":   "true",
 			},
 			// Email addresses are not valid K8s label values (contain '@'),
 			// so we store them as annotations instead.
@@ -215,6 +216,11 @@ func (r *DeveloperEnvironmentReconciler) networkPolicyForDevEnv(nsName, npName s
 			},
 			Ingress: []networkingv1.NetworkPolicyIngressRule{
 				{From: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}},
+				{From: []networkingv1.NetworkPolicyPeer{{
+					NamespaceSelector: &metav1.LabelSelector{
+						MatchLabels: map[string]string{"devhub.srkn.me/gateway": "true"},
+					},
+				}}},
 			},
 			Egress: []networkingv1.NetworkPolicyEgressRule{
 				{
