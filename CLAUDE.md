@@ -10,17 +10,18 @@ This project merges two prior codebases:
 
 ## Architecture
 
-Two layers, one direction:
+Two layers, one direction. External dependencies in `[brackets]`:
 
 ```
 Web (apps/web/) ──► Hono/tRPC API (apps/server/) ──► Kubebuilder Operator (apps/operator/)
                           │                                    │
-                          └── Postgres (packages/db/)          └── Kubernetes resources
+                          └── Postgres (packages/db/)          ├── Kubernetes resources
+                                                               └── HTTPRoute / TCPRoute ─► [admin's Gateway]
 ```
 
 - **Web** authenticates via Better-Auth session cookies. No kubeconfig distribution.
 - **API** (in-cluster ServiceAccount) creates/reads Kubernetes CRs.
-- **Operator** watches CRDs and reconciles actual K8s resources.
+- **Operator** watches CRDs and reconciles actual K8s resources, including Gateway API routes that attach to an admin-provided Gateway.
 
 ## Monorepo Layout
 
@@ -53,6 +54,26 @@ AppTemplate source types (exactly one required):
 - `helm` — Helm chart reference (repo, chart, version, values)
 - `manifest` — raw inline K8s YAML
 
+Auto-exposure is opt-in per AppTemplate via `spec.expose: { httpPort? | tcpPort?, path? }` (mutually exclusive). For `builtin` templates without an explicit `expose`, the catalog provides a default: postgres/mysql/redis/mongodb expose TCP on their main port; nats/rabbitmq/elasticsearch/minio expose HTTP on their management/console ports. `Workspace` always auto-exposes via HTTPRoute. `helm` and `manifest` sources include their own routes; the operator does not auto-expose them.
+
+## Routing architecture
+
+The operator creates `HTTPRoute` and `TCPRoute` resources in each dev namespace. They attach cross-namespace to admin-provided Gateway(s) via `parentRefs`. The Helm chart is strictly **BYO**: it never creates `Gateway`, `Certificate`, or TLS `Secret` resources. The admin's Gateway listener config determines TLS — whatever wildcard or per-host cert it terminates is what users get.
+
+Config flow: `Helm values → ConfigMap → operator (--routing-config) → controllers`. Key values: `routing.baseDomain` (required), `routing.hostnameTemplate` (Go template with `{ .Name, .Namespace, .BaseDomain }` — default produces hostnames like `redis-alice.apps.example.com` so a single-level wildcard cert covers all dev namespaces), `routing.http.parentRefs[]`, optional `routing.tcp.{parentRef, portPool}`.
+
+Cross-namespace attachment requires the admin's Gateway listener to set:
+```yaml
+allowedRoutes:
+  namespaces:
+    from: Selector
+    selector:
+      matchLabels: { devhub.srkn.me/dev-namespace: "true" }
+```
+The operator labels each dev namespace it creates with that label. The admin labels their Gateway's namespace with `devhub.srkn.me/gateway: "true"` so the dev-namespace NetworkPolicy allows the Gateway's pod traffic. No `ReferenceGrant` needed — routes reference Services in the same namespace.
+
+TCP routing uses an admin-provisioned listener pool (one Gateway listener per port in `routing.tcp.portPool`). The operator allocates a `sectionName` per AppInstance from the pool and persists it in `AppInstance.status.tcpSectionName` (idempotent across reconciles). `status.tcpEndpoint` is `<baseDomain>:<port>`.
+
 ## Web UI Routes
 
 | Route | Role | Purpose |
@@ -71,6 +92,8 @@ DevSpace is configured for live development against the cluster:
 devspace dev
 ```
 
+To enable auto-exposure in dev, create a routing ConfigMap and pass `--routing-config=/etc/devhub/routing.yaml` to the operator (the Helm chart sets this automatically in production).
+
 ## Build
 
 ```bash
@@ -79,7 +102,15 @@ cd apps/operator && go build ./...
 
 # Full monorepo
 pnpm build
+
+# Render / lint the Helm chart
+helm lint packages/charts/devhub
+helm template devhub packages/charts/devhub --set routing.baseDomain=apps.example.com ...
 ```
+
+## Distribution
+
+The operator ships as a Helm chart at `packages/charts/devhub/`. It is strictly BYO for networking — see the chart README for prerequisites (Gateway, TLS, listener `allowedRoutes`, namespace labels).
 
 ## Delivery Slices
 
@@ -89,6 +120,7 @@ Work through these in order — each is independently shippable:
 2. **Slice 2** — `AppTemplate` (builtin) + `AppInstance` CRDs → API routers → web `/templates`, `/dashboard`, `/instances/new`
 3. **Slice 3** — `AppTemplate` Helm + manifest source types → template creation UI
 4. **Slice 4** — `Workspace` CRD wired into API + web `/workspaces`
+5. **Slice 5** — Gateway API auto-exposure (HTTPRoute/TCPRoute) + Helm chart distribution at `packages/charts/devhub/`
 
 ## Key Reference
 
