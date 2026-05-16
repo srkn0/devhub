@@ -20,17 +20,21 @@ type PresetMeta struct {
 	NeedsPassword  bool
 	DefaultStorage string // empty = no PVC
 	MainPort       int32
+	// ExposeHttpPort, if non-zero, declares the default HTTP port to auto-expose.
+	ExposeHttpPort int32
+	// ExposeTcpPort, if non-zero, declares the default TCP port to auto-expose.
+	ExposeTcpPort int32
 }
 
 var Presets = map[string]PresetMeta{
-	"postgres":      {NeedsPassword: true, DefaultStorage: "1Gi", MainPort: 5432},
-	"mysql":         {NeedsPassword: true, DefaultStorage: "1Gi", MainPort: 3306},
-	"mongodb":       {NeedsPassword: true, DefaultStorage: "1Gi", MainPort: 27017},
-	"redis":         {NeedsPassword: false, DefaultStorage: "", MainPort: 6379},
-	"nats":          {NeedsPassword: false, DefaultStorage: "", MainPort: 4222},
-	"rabbitmq":      {NeedsPassword: true, DefaultStorage: "", MainPort: 5672},
-	"elasticsearch": {NeedsPassword: false, DefaultStorage: "1Gi", MainPort: 9200},
-	"minio":         {NeedsPassword: true, DefaultStorage: "1Gi", MainPort: 9000},
+	"postgres":      {NeedsPassword: true, DefaultStorage: "1Gi", MainPort: 5432, ExposeTcpPort: 5432},
+	"mysql":         {NeedsPassword: true, DefaultStorage: "1Gi", MainPort: 3306, ExposeTcpPort: 3306},
+	"mongodb":       {NeedsPassword: true, DefaultStorage: "1Gi", MainPort: 27017, ExposeTcpPort: 27017},
+	"redis":         {NeedsPassword: false, DefaultStorage: "", MainPort: 6379, ExposeTcpPort: 6379},
+	"nats":          {NeedsPassword: false, DefaultStorage: "", MainPort: 4222, ExposeHttpPort: 8222},
+	"rabbitmq":      {NeedsPassword: true, DefaultStorage: "", MainPort: 5672, ExposeHttpPort: 15672},
+	"elasticsearch": {NeedsPassword: false, DefaultStorage: "1Gi", MainPort: 9200, ExposeHttpPort: 9200},
+	"minio":         {NeedsPassword: true, DefaultStorage: "1Gi", MainPort: 9000, ExposeHttpPort: 9001},
 }
 
 // BuildResources returns the K8s objects for the given preset.

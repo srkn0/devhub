@@ -7,7 +7,23 @@ type AppTemplateSpec struct {
 	DisplayName   string            `json:"displayName"`
 	Description   string            `json:"description,omitempty"`
 	NeedsPassword bool              `json:"needsPassword,omitempty"`
-	Source        AppTemplateSource `json:"source"`
+	// Expose declares how this template should be auto-exposed via Gateway API.
+	// When set, the AppInstance controller creates an HTTPRoute or TCPRoute.
+	// When nil and source is builtin, the preset's default Expose applies.
+	Expose *ExposeSpec       `json:"expose,omitempty"`
+	Source AppTemplateSource `json:"source"`
+}
+
+// ExposeSpec declares auto-exposure for an AppTemplate via Gateway API.
+// Exactly one of HttpPort or TcpPort must be set.
+// +kubebuilder:validation:XValidation:rule="(has(self.httpPort) && !has(self.tcpPort)) || (!has(self.httpPort) && has(self.tcpPort))",message="exactly one of httpPort or tcpPort must be set"
+type ExposeSpec struct {
+	// HttpPort is the Service port to route HTTP traffic to.
+	HttpPort *int32 `json:"httpPort,omitempty"`
+	// TcpPort is the Service port to route TCP traffic to.
+	TcpPort *int32 `json:"tcpPort,omitempty"`
+	// Path is the optional HTTP path prefix (default "/"). Ignored for TCP.
+	Path string `json:"path,omitempty"`
 }
 
 type AppTemplateSource struct {
