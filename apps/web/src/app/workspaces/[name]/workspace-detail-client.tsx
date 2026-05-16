@@ -1,6 +1,7 @@
 "use client";
 
 import { Code, EmptyState, SectionHeader, Tag } from "@devhub/ui/components/dh-atoms";
+import { LogsViewer } from "@/components/logs-viewer";
 import { DhButton, DhIconButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
 import { DhModal } from "@devhub/ui/components/dh-modal";
@@ -308,35 +309,138 @@ function OverviewTab({ ws }: { ws: Workspace }) {
           )}
         </DhCard>
 
-        <DhCard padding={16}>
-          <SectionHeader title="Pod metrics" eyebrow="metrics-server" dense />
-          <span style={{ fontSize: 12.5, color: "var(--fg-subtle)" }}>
-            CPU and memory usage land in the next milestone.
-          </span>
-        </DhCard>
+        <MetricsCard name={ws.name} />
       </div>
     </div>
   );
 }
 
-function EventsTab({ name }: { name: string }) {
-  const events = useQuery(trpc.workspace.events.queryOptions({ name }));
+function MetricsCard({ name }: { name: string }) {
+  const metrics = useQuery({
+    ...trpc.workspace.metrics.queryOptions({ name }),
+    refetchInterval: 15000,
+  });
+
+  if (metrics.isLoading) {
+    return (
+      <DhCard padding={16}>
+        <SectionHeader title="Pod metrics" eyebrow="metrics-server" dense />
+        <span style={{ fontSize: 12.5, color: "var(--fg-subtle)" }}>Loading…</span>
+      </DhCard>
+    );
+  }
+  if (!metrics.data) {
+    return (
+      <DhCard padding={16}>
+        <SectionHeader title="Pod metrics" eyebrow="metrics-server" dense />
+        <span style={{ fontSize: 12.5, color: "var(--fg-subtle)" }}>
+          Metrics unavailable. Install metrics-server, or wait for the pod to start.
+        </span>
+      </DhCard>
+    );
+  }
+  const m = metrics.data;
   return (
-    <DhCard padding={32}>
-      <EmptyState
-        icon="activity"
-        title={events.data?.length ? "Events" : "No events yet"}
-        body="Operator-emitted K8s events scoped to this workspace will appear here in the next milestone."
-      />
+    <DhCard padding={16}>
+      <SectionHeader title="Pod metrics" eyebrow={`${m.podCount} pod${m.podCount === 1 ? "" : "s"}`} dense />
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <Row label="CPU">{m.cpu}</Row>
+        <Row label="Memory">{m.memory}</Row>
+      </div>
+    </DhCard>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
+      <span style={{ color: "var(--fg-subtle)" }}>{label}</span>
+      <span style={{ color: "var(--fg)", fontFamily: "var(--font-mono)" }}>{children}</span>
+    </div>
+  );
+}
+
+function EventsTab({ name }: { name: string }) {
+  const events = useQuery({
+    ...trpc.workspace.events.queryOptions({ name }),
+    refetchInterval: 8000,
+  });
+  return <EventsList isLoading={events.isLoading} events={events.data ?? []} />;
+}
+
+interface EventRow {
+  type: string;
+  reason: string;
+  message: string;
+  count: number;
+  firstAt: string;
+  lastAt: string;
+  involvedKind: string;
+  involvedName: string;
+}
+
+function EventsList({ isLoading, events }: { isLoading: boolean; events: EventRow[] }) {
+  if (isLoading) {
+    return (
+      <DhCard padding={32}>
+        <EmptyState icon="activity" title="Loading events…" />
+      </DhCard>
+    );
+  }
+  if (events.length === 0) {
+    return (
+      <DhCard padding={32}>
+        <EmptyState icon="activity" title="No recent events" body="No Kubernetes events in the last cluster window." />
+      </DhCard>
+    );
+  }
+  return (
+    <DhCard padding={0}>
+      <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <span style={{ fontSize: 12.5, fontWeight: 600 }}>{events.length} recent events</span>
+        <span style={{ fontSize: 11, color: "var(--fg-subtle)" }}>refreshing every 8s</span>
+      </div>
+      <div>
+        {events.map((e, i) => {
+          const isWarn = e.type === "Warning";
+          const color = isWarn ? "var(--status-failed)" : "var(--fg-muted)";
+          const bg = isWarn ? "var(--status-failed-bg)" : "var(--bg-sunken)";
+          return (
+            <div
+              key={i}
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 12,
+                padding: "12px 16px",
+                borderTop: i === 0 ? "none" : "1px solid var(--border)",
+                background: isWarn ? "color-mix(in oklch, var(--status-failed) 5%, transparent)" : "transparent",
+              }}
+            >
+              <Tag size="sm" style={{ background: bg, color, border: "none", flexShrink: 0 }}>
+                {e.type}
+              </Tag>
+              <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>{e.reason}</span>
+                  <span style={{ fontSize: 11, color: "var(--fg-subtle)", fontFamily: "var(--font-mono)" }}>
+                    {e.involvedKind}/{e.involvedName}
+                  </span>
+                  {e.count > 1 && (
+                    <span style={{ fontSize: 11, color: "var(--fg-subtle)" }}>×{e.count}</span>
+                  )}
+                </div>
+                <div style={{ fontSize: 12.5, color: "var(--fg-muted)", fontFamily: "var(--font-mono)" }}>{e.message}</div>
+              </div>
+              <span style={{ fontSize: 11, color: "var(--fg-subtle)", flexShrink: 0 }}>{relTime(e.lastAt)}</span>
+            </div>
+          );
+        })}
+      </div>
     </DhCard>
   );
 }
 
 function LogsTab({ name }: { name: string }) {
-  const logs = useQuery(trpc.workspace.logs.queryOptions({ name, tail: 200 }));
-  return (
-    <DhCard padding={32}>
-      <EmptyState icon="terminal" title="Logs viewer coming soon" body={logs.data?.message ?? "Pod log streaming lands next."} />
-    </DhCard>
-  );
+  return <LogsViewer kind="workspace" name={name} />;
 }

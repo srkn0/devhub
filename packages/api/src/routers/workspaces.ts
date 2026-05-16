@@ -4,6 +4,9 @@ import z from "zod";
 
 import { protectedProcedure, router } from "../index";
 import { WORKSPACE_GROUP, WORKSPACE_PLURAL, WORKSPACE_VERSION } from "../k8s-constants";
+import { readObjectEvents } from "../lib/k8s-events";
+import { formatBytes, formatCpuMilli, readPodMetrics } from "../lib/k8s-metrics";
+import { listPodsForObject } from "../lib/k8s-pods";
 
 interface WorkspaceObject {
   metadata: { name: string; namespace: string; creationTimestamp: string };
@@ -236,38 +239,39 @@ export const workspacesRouter = router({
       }
     }),
 
-  // TODO(M2): real K8s events feed.
   events: protectedProcedure
     .input(z.object({ name: z.string() }))
-    .query(async ({ input }) => {
-      void input;
-      return [] as Array<{
-        type: "Normal" | "Warning";
-        reason: string;
-        message: string;
-        ageSeconds: number;
-        count: number;
-      }>;
+    .query(async ({ ctx, input }) => {
+      const namespace = await getActiveNamespace(
+        (ctx.session.session as any).activeOrganizationId,
+      );
+      return readObjectEvents(ctx, namespace, input.name);
     }),
 
-  // TODO(M2): stream pod logs.
-  logs: protectedProcedure
-    .input(z.object({ name: z.string(), tail: z.number().int().min(1).max(2000).default(200) }))
-    .query(async ({ input }) => {
-      void input;
-      return {
-        available: false as const,
-        lines: [] as string[],
-        message: "Pod log streaming lands in the next milestone.",
-      };
+  pods: protectedProcedure
+    .input(z.object({ name: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const namespace = await getActiveNamespace(
+        (ctx.session.session as any).activeOrganizationId,
+      );
+      return listPodsForObject(ctx, namespace, input.name);
     }),
 
-  // TODO(M2): read from metrics.k8s.io.
   metrics: protectedProcedure
     .input(z.object({ name: z.string() }))
-    .query(async ({ input }) => {
-      void input;
-      return null as null | { cpu: string; memory: string };
+    .query(async ({ ctx, input }) => {
+      const namespace = await getActiveNamespace(
+        (ctx.session.session as any).activeOrganizationId,
+      );
+      const summary = await readPodMetrics(ctx, namespace, input.name);
+      if (!summary) return null;
+      return {
+        cpu: formatCpuMilli(summary.cpuMilli),
+        memory: formatBytes(summary.memoryBytes),
+        cpuMilli: summary.cpuMilli,
+        memoryBytes: summary.memoryBytes,
+        podCount: summary.podCount,
+      };
     }),
 
   restart: protectedProcedure
