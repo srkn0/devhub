@@ -1,0 +1,86 @@
+# Default values for devhub.
+
+image:
+  repository: ghcr.io/srkn0/devhub-operator
+  # tag defaults to .Chart.AppVersion if empty.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# replicaCount for the operator deployment. Single replica is recommended;
+# the operator uses leader election when scaled up.
+replicaCount: 1
+
+# Resources for the operator pod.
+resources:
+  limits:
+    cpu: 500m
+    memory: 256Mi
+  requests:
+    cpu: 50m
+    memory: 64Mi
+
+# Gateway API routing — admin-provided. The chart does NOT create Gateway,
+# Certificate, or TLS Secret resources. See README.md for prerequisites.
+routing:
+  # baseDomain is the host suffix used to construct route hostnames.
+  # REQUIRED. Example: "apps.example.com"
+  baseDomain: ""
+
+  # hostnameTemplate is a Go template evaluated with { .Name, .Namespace, .BaseDomain }
+  # that produces the hostname for each HTTPRoute. The default uses a hyphen
+  # so a single-level wildcard cert (e.g. *.apps.example.com) covers every dev
+  # namespace.
+  hostnameTemplate: "{{ .Name }}-{{ .Namespace }}.{{ .BaseDomain }}"
+
+  # HTTP routes attach to one or more pre-existing Gateways via these parentRefs.
+  # Each parentRef must reference a Gateway resource the admin has provisioned
+  # with allowedRoutes.namespaces.from=Selector matching the
+  # devhub.srkn.me/dev-namespace=true label.
+  http:
+    parentRefs: []
+      # - name: traefik-gateway
+      #   namespace: traefik
+      #   sectionName: https
+
+  # TCP routing for backing services (postgres, mysql, redis, mongodb).
+  # When enabled, the admin must pre-provision a Gateway with one TCP listener
+  # per port in portPool. The operator allocates a sectionName per
+  # AppInstance from this pool.
+  tcp:
+    enabled: false
+    parentRef:
+      name: ""
+      namespace: ""
+    portPool: []
+      # - { sectionName: "tcp-30000", port: 30000 }
+      # - { sectionName: "tcp-30001", port: 30001 }
+
+# nameOverride / fullnameOverride for chart naming.
+nameOverride: ""
+fullnameOverride: ""
+
+# serviceAccount config for the operator.
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# Pod-level security and scheduling.
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Leader election (recommended for production)
+leaderElection:
+  enabled: true

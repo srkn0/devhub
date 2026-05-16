@@ -1,0 +1,34 @@
+{{- if .Values.routing.baseDomain }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "devhub.fullname" . }}-routing
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "devhub.labels" . | nindent 4 }}
+data:
+  routing.yaml: |
+    baseDomain: {{ .Values.routing.baseDomain | quote }}
+    hostnameTemplate: {{ .Values.routing.hostnameTemplate | quote }}
+    http:
+      parentRefs:
+{{- range .Values.routing.http.parentRefs }}
+        - name: {{ .name | quote }}
+          namespace: {{ .namespace | quote }}
+          {{- if .sectionName }}
+          sectionName: {{ .sectionName | quote }}
+          {{- end }}
+{{- end }}
+    {{- if .Values.routing.tcp.enabled }}
+    tcp:
+      enabled: true
+      parentRef:
+        name: {{ .Values.routing.tcp.parentRef.name | quote }}
+        namespace: {{ .Values.routing.tcp.parentRef.namespace | quote }}
+      portPool:
+{{- range .Values.routing.tcp.portPool }}
+        - sectionName: {{ .sectionName | quote }}
+          port: {{ .port }}
+{{- end }}
+    {{- end }}
+{{- end }}

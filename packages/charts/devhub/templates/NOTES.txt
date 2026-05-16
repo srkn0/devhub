@@ -1,0 +1,56 @@
+devhub operator installed.
+
+Next steps:
+
+1. Verify the operator is running:
+   kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+
+{{- if not .Values.routing.baseDomain }}
+
+2. Auto-exposure via Gateway API is DISABLED (routing.baseDomain is empty).
+   To enable, upgrade the release with:
+
+     routing.baseDomain=<your-domain>
+     routing.http.parentRefs[0].name=<gateway-name>
+     routing.http.parentRefs[0].namespace=<gateway-namespace>
+     routing.http.parentRefs[0].sectionName=<listener-name>
+
+   See the chart README for full prerequisites (Gateway, TLS, listener
+   allowedRoutes config, namespace labels).
+{{- else }}
+
+2. Routing is configured:
+     baseDomain:      {{ .Values.routing.baseDomain }}
+     httpParentRefs:  {{ len .Values.routing.http.parentRefs }}
+     tcpEnabled:      {{ .Values.routing.tcp.enabled }}
+
+   Make sure the admin prerequisites are in place:
+
+   a) Label your Gateway namespace:
+      kubectl label ns {{ (index .Values.routing.http.parentRefs 0).namespace }} \
+          devhub.srkn.me/gateway=true
+
+   b) Configure each Gateway listener with allowedRoutes for dev namespaces:
+
+         allowedRoutes:
+           namespaces:
+             from: Selector
+             selector:
+               matchLabels:
+                 devhub.srkn.me/dev-namespace: "true"
+
+   c) Provide a TLS cert for the listener. The chart does NOT create
+      Certificates or Secrets — that's your responsibility. Any source
+      works (pre-provisioned wildcard, cert-manager DNS-01, external CA).
+
+3. Create a DeveloperEnvironment to provision a developer namespace:
+
+     apiVersion: devhub.srkn.me/v1alpha1
+     kind: DeveloperEnvironment
+     metadata:
+       name: alice
+     spec:
+       ownerEmail: alice@example.com
+
+   The dev namespace will be labeled devhub.srkn.me/dev-namespace=true.
+{{- end }}

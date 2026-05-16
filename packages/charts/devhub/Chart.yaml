@@ -1,0 +1,20 @@
+apiVersion: v2
+name: devhub
+description: |
+  devhub — a Kubernetes developer self-service platform. Installs the devhub
+  operator (CRDs + controller) which auto-provisions developer namespaces,
+  backing services from a template catalog, and code-server workspaces,
+  exposing them via admin-provided Gateway API routes.
+type: application
+kubeVersion: ">=1.29.0"
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - devhub
+  - developer-platform
+  - operator
+  - gateway-api
+sources:
+  - https://github.com/srkn0/devhub
+maintainers:
+  - name: devhub maintainers
