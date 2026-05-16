@@ -89,7 +89,6 @@ export const appInstancesRouter = router({
     .mutation(async ({ ctx, input }) => {
       const namespace = await getActiveNamespace(
         (ctx.session.session as any).activeOrganizationId,
-        ctx.requestHeaders,
       );
 
       const body = {
@@ -131,7 +130,6 @@ export const appInstancesRouter = router({
     .mutation(async ({ ctx, input }) => {
       const namespace = await getActiveNamespace(
         (ctx.session.session as any).activeOrganizationId,
-        ctx.requestHeaders,
       );
       try {
         await ctx.k8sCustomObjects.deleteNamespacedCustomObject(
@@ -159,7 +157,6 @@ export const appInstancesRouter = router({
     .query(async ({ ctx, input }) => {
       const namespace = await getActiveNamespace(
         (ctx.session.session as any).activeOrganizationId,
-        ctx.requestHeaders,
       );
       const secretName = `${input.name}-credentials`;
       try {
