@@ -19,6 +19,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
+	"github.com/srkn0/devhub-operator/internal/routing"
 )
 
 const (
@@ -31,6 +32,7 @@ type WorkspaceReconciler struct {
 	client.Client
 	Scheme   *runtime.Scheme
 	Recorder record.EventRecorder
+	Routing  *routing.Config
 }
 
 // +kubebuilder:rbac:groups=devhub.srkn.me,resources=workspaces,verbs=get;list;watch;create;update;patch;delete

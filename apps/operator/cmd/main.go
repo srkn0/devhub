@@ -42,6 +42,7 @@ import (
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 	"github.com/srkn0/devhub-operator/internal/controller"
+	"github.com/srkn0/devhub-operator/internal/routing"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -68,10 +69,13 @@ func main() {
 	var probeAddr string
 	var secureMetrics bool
 	var enableHTTP2 bool
+	var routingConfigPath string
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
+	flag.StringVar(&routingConfigPath, "routing-config", "",
+		"Path to the routing config YAML file. When empty, auto-exposure via Gateway API is disabled.")
 	flag.BoolVar(&enableLeaderElection, "leader-elect", false,
 		"Enable leader election for controller manager. "+
 			"Enabling this will ensure there is only one active controller manager.")
@@ -93,6 +97,22 @@ func main() {
 	flag.Parse()
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+
+	var routingCfg *routing.Config
+	if routingConfigPath != "" {
+		cfg, err := routing.Load(routingConfigPath)
+		if err != nil {
+			setupLog.Error(err, "failed to load routing config", "path", routingConfigPath)
+			os.Exit(1)
+		}
+		routingCfg = cfg
+		setupLog.Info("routing config loaded",
+			"baseDomain", routingCfg.BaseDomain,
+			"hostnameTemplate", routingCfg.HostnameTemplate,
+			"tcpEnabled", routingCfg.TCP != nil && routingCfg.TCP.Enabled)
+	} else {
+		setupLog.Info("routing config disabled; auto-exposure via Gateway API will not run")
+	}
 
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
 	// due to its vulnerabilities. More specifically, disabling http/2 will
@@ -211,6 +231,7 @@ func main() {
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
 		Recorder: mgr.GetEventRecorderFor("workspace-controller"),
+		Routing:  routingCfg,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "Workspace")
 		os.Exit(1)
@@ -236,6 +257,7 @@ func main() {
 		Scheme:     mgr.GetScheme(),
 		Recorder:   mgr.GetEventRecorderFor("appinstance-controller"),
 		RestConfig: mgr.GetConfig(),
+		Routing:    routingCfg,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "AppInstance")
 		os.Exit(1)

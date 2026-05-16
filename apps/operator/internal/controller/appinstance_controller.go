@@ -22,6 +22,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
+	"github.com/srkn0/devhub-operator/internal/routing"
 	"github.com/srkn0/devhub-operator/internal/templates"
 )
 
@@ -35,6 +36,7 @@ type AppInstanceReconciler struct {
 	Scheme     *runtime.Scheme
 	Recorder   record.EventRecorder
 	RestConfig *rest.Config
+	Routing    *routing.Config
 }
 
 // +kubebuilder:rbac:groups=devhub.srkn.me,resources=appinstances,verbs=get;list;watch;create;update;patch;delete

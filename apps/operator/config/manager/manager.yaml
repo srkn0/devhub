@@ -63,6 +63,8 @@ spec:
         args:
           - --leader-elect
           - --health-probe-bind-address=:8081
+          # Uncomment when routing is configured (Helm chart sets this automatically):
+          # - --routing-config=/etc/devhub/routing.yaml
         image: controller:latest
         name: manager
         ports: []
@@ -92,7 +94,14 @@ spec:
           requests:
             cpu: 10m
             memory: 64Mi
-        volumeMounts: []
-      volumes: []
+        volumeMounts:
+          - name: routing-config
+            mountPath: /etc/devhub
+            readOnly: true
+      volumes:
+        - name: routing-config
+          configMap:
+            name: devhub-routing
+            optional: true
       serviceAccountName: controller-manager
       terminationGracePeriodSeconds: 10
