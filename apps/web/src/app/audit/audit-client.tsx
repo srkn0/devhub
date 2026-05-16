@@ -26,6 +26,14 @@ const ACTION_META: Record<string, { icon: IconName; label: string }> = {
   "env.member.add": { icon: "users", label: "added member to" },
   "env.member.remove": { icon: "users", label: "removed member from" },
   "env.member.leave": { icon: "arrowRight", label: "left" },
+  "instance.create": { icon: "server", label: "deployed" },
+  "instance.delete": { icon: "trash", label: "deleted instance" },
+  "instance.restart": { icon: "restart", label: "restarted" },
+  "workspace.create": { icon: "workspace", label: "created workspace" },
+  "workspace.delete": { icon: "trash", label: "deleted workspace" },
+  "workspace.restart": { icon: "restart", label: "restarted workspace" },
+  "template.create": { icon: "template", label: "created template" },
+  "template.delete": { icon: "trash", label: "deleted template" },
 };
 
 function metaFor(action: string) {

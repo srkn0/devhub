@@ -199,7 +199,6 @@ export const appInstancesRouter = router({
           APPINSTANCE_PLURAL,
           body,
         );
-        return { name: input.name, namespace };
       } catch (err: any) {
         if (err?.body?.reason === "AlreadyExists") {
           throw new TRPCError({
@@ -213,6 +212,15 @@ export const appInstancesRouter = router({
           cause: err,
         });
       }
+      await prisma.auditLog.create({
+        data: {
+          userId: ctx.session.user.id,
+          action: "instance.create",
+          resourceId: input.name,
+          metadata: { envName: namespace.replace(/^devhub-/, ""), templateRef: input.templateRef },
+        },
+      });
+      return { name: input.name, namespace };
     }),
 
   delete: protectedProcedure
@@ -229,7 +237,6 @@ export const appInstancesRouter = router({
           APPINSTANCE_PLURAL,
           input.name,
         );
-        return { name: input.name };
       } catch (err: any) {
         if (err?.body?.reason === "NotFound") {
           throw new TRPCError({ code: "NOT_FOUND", message: "AppInstance not found" });
@@ -240,6 +247,15 @@ export const appInstancesRouter = router({
           cause: err,
         });
       }
+      await prisma.auditLog.create({
+        data: {
+          userId: ctx.session.user.id,
+          action: "instance.delete",
+          resourceId: input.name,
+          metadata: { envName: namespace.replace(/^devhub-/, "") },
+        },
+      });
+      return { name: input.name };
     }),
 
   getCredentials: protectedProcedure
@@ -362,10 +378,56 @@ export const appInstancesRouter = router({
       return null as null | { cpu: string; memory: string };
     }),
 
-  // TODO(M2): patch Deployment template annotation kubectl.kubernetes.io/restartedAt.
   restart: protectedProcedure
     .input(z.object({ name: z.string() }))
-    .mutation(async ({ input }) => {
-      return { name: input.name, restarted: false as const };
+    .mutation(async ({ ctx, input }) => {
+      const namespace = await getActiveNamespace(
+        (ctx.session.session as any).activeOrganizationId,
+      );
+      const patch = {
+        spec: {
+          template: {
+            metadata: {
+              annotations: {
+                "kubectl.kubernetes.io/restartedAt": new Date().toISOString(),
+              },
+            },
+          },
+        },
+      };
+      try {
+        await ctx.k8sAppsV1.patchNamespacedDeployment(
+          input.name,
+          namespace,
+          patch,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { headers: { "Content-Type": "application/strategic-merge-patch+json" } },
+        );
+      } catch (err: any) {
+        if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: `Deployment "${input.name}" not found in this environment`,
+          });
+        }
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to restart instance",
+          cause: err,
+        });
+      }
+      await prisma.auditLog.create({
+        data: {
+          userId: ctx.session.user.id,
+          action: "instance.restart",
+          resourceId: input.name,
+          metadata: { envName: namespace.replace(/^devhub-/, "") },
+        },
+      });
+      return { name: input.name, restarted: true as const };
     }),
 });

@@ -127,7 +127,6 @@ export const workspacesRouter = router({
           WORKSPACE_PLURAL,
           body,
         );
-        return { name: input.name, namespace };
       } catch (err: any) {
         if (input.sshKey) {
           try {
@@ -146,6 +145,19 @@ export const workspacesRouter = router({
           cause: err,
         });
       }
+      await prisma.auditLog.create({
+        data: {
+          userId: ctx.session.user.id,
+          action: "workspace.create",
+          resourceId: input.name,
+          metadata: {
+            envName: namespace.replace(/^devhub-/, ""),
+            repos: input.repos.length,
+            sshKey: !!input.sshKey,
+          },
+        },
+      });
+      return { name: input.name, namespace };
     }),
 
   delete: protectedProcedure
@@ -175,6 +187,14 @@ export const workspacesRouter = router({
       try {
         await ctx.k8sCoreV1.deleteNamespacedSecret(`${input.name}-ssh-key`, namespace);
       } catch {}
+      await prisma.auditLog.create({
+        data: {
+          userId: ctx.session.user.id,
+          action: "workspace.delete",
+          resourceId: input.name,
+          metadata: { envName: namespace.replace(/^devhub-/, "") },
+        },
+      });
       return { name: input.name };
     }),
 
@@ -250,10 +270,56 @@ export const workspacesRouter = router({
       return null as null | { cpu: string; memory: string };
     }),
 
-  // TODO(M2): patch Deployment template annotation kubectl.kubernetes.io/restartedAt.
   restart: protectedProcedure
     .input(z.object({ name: z.string() }))
-    .mutation(async ({ input }) => {
-      return { name: input.name, restarted: false as const };
+    .mutation(async ({ ctx, input }) => {
+      const namespace = await getActiveNamespace(
+        (ctx.session.session as any).activeOrganizationId,
+      );
+      const patch = {
+        spec: {
+          template: {
+            metadata: {
+              annotations: {
+                "kubectl.kubernetes.io/restartedAt": new Date().toISOString(),
+              },
+            },
+          },
+        },
+      };
+      try {
+        await ctx.k8sAppsV1.patchNamespacedDeployment(
+          input.name,
+          namespace,
+          patch,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { headers: { "Content-Type": "application/strategic-merge-patch+json" } },
+        );
+      } catch (err: any) {
+        if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: `Workspace "${input.name}" not found or pod not yet provisioned`,
+          });
+        }
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to restart workspace",
+          cause: err,
+        });
+      }
+      await prisma.auditLog.create({
+        data: {
+          userId: ctx.session.user.id,
+          action: "workspace.restart",
+          resourceId: input.name,
+          metadata: { envName: namespace.replace(/^devhub-/, "") },
+        },
+      });
+      return { name: input.name, restarted: true as const };
     }),
 });

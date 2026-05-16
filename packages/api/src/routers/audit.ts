@@ -4,16 +4,15 @@ import z from "zod";
 
 import { protectedProcedure, router } from "../index";
 
-const ENV_RESOURCE_PREFIXES = ["env."];
-
 /**
- * Audit log reader. The auditLog table is already written to by mutations in
- * the environments router (env.create / env.delete / env.member.*). Per-env
- * filtering is best-effort: env-scoped actions store the env name in
- * `resourceId`, so passing `envName` filters by that.
- *
- * TODO(M2): when other routers start writing audit entries (instance.create,
- * workspace.create, etc.), broaden the filter scheme.
+ * Audit log reader. The auditLog table is written to by the environments,
+ * app-instances, workspaces, and app-templates routers. Per-env filtering
+ * surfaces three classes of entry:
+ *   - env.*       → resourceId is the env name
+ *   - instance.*  → metadata.envName matches the requested env
+ *   - workspace.* → metadata.envName matches the requested env
+ * template.* entries are cluster-scoped (never tied to a specific env) and
+ * are excluded from per-env listings.
  */
 export const auditRouter = router({
   list: protectedProcedure
@@ -31,6 +30,14 @@ export const auditRouter = router({
           ? {
               OR: [
                 { resourceId: input.envName, action: { startsWith: "env." } },
+                {
+                  action: { startsWith: "instance." },
+                  metadata: { path: ["envName"], equals: input.envName },
+                },
+                {
+                  action: { startsWith: "workspace." },
+                  metadata: { path: ["envName"], equals: input.envName },
+                },
               ],
             }
           : undefined;
@@ -76,6 +83,3 @@ export const auditRouter = router({
       }
     }),
 });
-
-// Suppress unused-warning for the constant — kept for future filter expansion.
-void ENV_RESOURCE_PREFIXES;

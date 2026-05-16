@@ -33,7 +33,11 @@ export default function WorkspaceDetailClient({ name }: { name: string }) {
 
   const restartMutation = useMutation(
     trpc.workspace.restart.mutationOptions({
-      onSuccess: () => toast.success("Restart requested (lands next milestone)"),
+      onSuccess: () => {
+        toast.success(`Restart requested for ${name}`);
+        ws.refetch();
+      },
+      onError: (err) => toast.error(err.message),
     }),
   );
   const deleteMutation = useMutation(

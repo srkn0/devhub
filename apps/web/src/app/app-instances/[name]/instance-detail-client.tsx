@@ -34,8 +34,10 @@ export default function InstanceDetailClient({ name }: { name: string }) {
   const restartMutation = useMutation(
     trpc.appInstance.restart.mutationOptions({
       onSuccess: () => {
-        toast.success("Restart requested (no-op in this build — coming next milestone)");
+        toast.success(`Restart requested for ${name}`);
+        inst.refetch();
       },
+      onError: (err) => toast.error(err.message),
     }),
   );
   const deleteMutation = useMutation(

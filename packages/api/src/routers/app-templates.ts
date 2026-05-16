@@ -1,3 +1,4 @@
+import prisma from "@devhub/db";
 import { TRPCError } from "@trpc/server";
 import z from "zod";
 
@@ -167,7 +168,6 @@ export const appTemplatesRouter = router({
       await ctx.k8sCustomObjects.createClusterCustomObject(
         APPTEMPLATE_GROUP, APPTEMPLATE_VERSION, APPTEMPLATE_PLURAL, body,
       );
-      return { name: input.name };
     } catch (err: any) {
       if (err?.body?.reason === "AlreadyExists") {
         throw new TRPCError({ code: "CONFLICT", message: `AppTemplate "${input.name}" already exists` });
@@ -178,6 +178,15 @@ export const appTemplatesRouter = router({
         cause: err,
       });
     }
+    await prisma.auditLog.create({
+      data: {
+        userId: ctx.session.user.id,
+        action: "template.create",
+        resourceId: input.name,
+        metadata: { sourceType: input.sourceType },
+      },
+    });
+    return { name: input.name };
   }),
 
   delete: adminProcedure.input(z.object({ name: z.string() })).mutation(async ({ ctx, input }) => {
@@ -185,7 +194,6 @@ export const appTemplatesRouter = router({
       await ctx.k8sCustomObjects.deleteClusterCustomObject(
         APPTEMPLATE_GROUP, APPTEMPLATE_VERSION, APPTEMPLATE_PLURAL, input.name,
       );
-      return { name: input.name };
     } catch (err: any) {
       if (err?.body?.reason === "NotFound") {
         throw new TRPCError({ code: "NOT_FOUND", message: "AppTemplate not found" });
@@ -196,6 +204,14 @@ export const appTemplatesRouter = router({
         cause: err,
       });
     }
+    await prisma.auditLog.create({
+      data: {
+        userId: ctx.session.user.id,
+        action: "template.delete",
+        resourceId: input.name,
+      },
+    });
+    return { name: input.name };
   }),
 
   get: protectedProcedure
