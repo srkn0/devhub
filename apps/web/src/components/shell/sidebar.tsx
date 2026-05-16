@@ -7,6 +7,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { authClient } from "@/lib/auth-client";
+import { getActiveOrgId, isAdmin } from "@/lib/session";
 import { trpc } from "@/utils/trpc";
 
 import { EnvSwitcher } from "./env-switcher";
@@ -23,8 +24,8 @@ interface NavItem {
 export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
   const pathname = usePathname() || "/";
   const { data: session } = authClient.useSession();
-  const isAdmin = (session?.user as { role?: string } | undefined)?.role === "admin";
-  const activeOrgId = session?.session?.activeOrganizationId;
+  const admin = isAdmin(session);
+  const activeOrgId = getActiveOrgId(session);
 
   const envs = useQuery(trpc.environment.list.queryOptions());
   const instances = useQuery({
@@ -70,7 +71,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
       match: (p) => p.startsWith("/environments"),
     },
   ];
-  if (isAdmin) {
+  if (admin) {
     items.push({
       id: "audit",
       href: "/audit",

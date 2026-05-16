@@ -2,7 +2,7 @@ import prisma from "@devhub/db";
 import { TRPCError } from "@trpc/server";
 import z from "zod";
 
-import { protectedProcedure, router } from "../index";
+import { router } from "../index";
 import {
   APPINSTANCE_GROUP,
   APPINSTANCE_PLURAL,
@@ -14,6 +14,7 @@ import {
 import { readObjectEvents } from "../lib/k8s-events";
 import { formatBytes, formatCpuMilli, readPodMetrics } from "../lib/k8s-metrics";
 import { listPodsForObject } from "../lib/k8s-pods";
+import { tenantProcedure } from "../lib/tenancy";
 
 // Cluster-internal URLs for password-less builtin presets. Password-bearing
 // presets ship a ready-made *_URL/*_ENDPOINT key in their credentials secret,
@@ -68,33 +69,9 @@ interface AppInstanceList {
   items: AppInstanceObject[];
 }
 
-async function getActiveNamespace(
-  activeOrganizationId: string | null | undefined,
-): Promise<string> {
-  const orgId = activeOrganizationId ?? null;
-  if (!orgId) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "No active environment. Switch to an environment first.",
-    });
-  }
-  const env = await prisma.environment.findUnique({
-    where: { orgId },
-  });
-  if (!env) {
-    throw new TRPCError({
-      code: "NOT_FOUND",
-      message: "Active environment not found in database",
-    });
-  }
-  return `devhub-${env.envName}`;
-}
-
 export const appInstancesRouter = router({
-  list: protectedProcedure.query(async ({ ctx }) => {
-    const namespace = await getActiveNamespace(
-      (ctx.session.session as any).activeOrganizationId,
-    );
+  list: tenantProcedure.query(async ({ ctx }) => {
+    const namespace = ctx.namespace;
     let items: AppInstanceObject[];
     try {
       const { body } = await ctx.k8sCustomObjects.listNamespacedCustomObject(
@@ -175,7 +152,7 @@ export const appInstancesRouter = router({
     });
   }),
 
-  create: protectedProcedure
+  create: tenantProcedure
     .input(
       z.object({
         name: z.string().regex(/^[a-z0-9-]+$/, "lowercase alphanumeric and hyphens only"),
@@ -192,9 +169,7 @@ export const appInstancesRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
+      const namespace = ctx.namespace;
 
       const body = {
         apiVersion: `${APPINSTANCE_GROUP}/${APPINSTANCE_VERSION}`,
@@ -236,7 +211,7 @@ export const appInstancesRouter = router({
           action: "instance.create",
           resourceId: input.name,
           metadata: {
-            envName: namespace.replace(/^devhub-/, ""),
+            envName: ctx.env.envName,
             templateRef: input.templateRef,
             ...(input.envOverrides && input.envOverrides.length > 0
               ? { envOverrideCount: input.envOverrides.length }
@@ -247,12 +222,10 @@ export const appInstancesRouter = router({
       return { name: input.name, namespace };
     }),
 
-  delete: protectedProcedure
+  delete: tenantProcedure
     .input(z.object({ name: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
+      const namespace = ctx.namespace;
       try {
         await ctx.k8sCustomObjects.deleteNamespacedCustomObject(
           APPINSTANCE_GROUP,
@@ -276,18 +249,16 @@ export const appInstancesRouter = router({
           userId: ctx.session.user.id,
           action: "instance.delete",
           resourceId: input.name,
-          metadata: { envName: namespace.replace(/^devhub-/, "") },
+          metadata: { envName: ctx.env.envName },
         },
       });
       return { name: input.name };
     }),
 
-  getCredentials: protectedProcedure
+  getCredentials: tenantProcedure
     .input(z.object({ name: z.string() }))
     .query(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
+      const namespace = ctx.namespace;
       const secretName = `${input.name}-credentials`;
       try {
         const { body } = await ctx.k8sCoreV1.readNamespacedSecret(
@@ -328,12 +299,10 @@ export const appInstancesRouter = router({
       }
     }),
 
-  get: protectedProcedure
+  get: tenantProcedure
     .input(z.object({ name: z.string() }))
     .query(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
+      const namespace = ctx.namespace;
       try {
         const { body } = await ctx.k8sCustomObjects.getNamespacedCustomObject(
           APPINSTANCE_GROUP,
@@ -368,30 +337,24 @@ export const appInstancesRouter = router({
       }
     }),
 
-  events: protectedProcedure
+  events: tenantProcedure
     .input(z.object({ name: z.string() }))
     .query(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
+      const namespace = ctx.namespace;
       return readObjectEvents(ctx, namespace, input.name);
     }),
 
-  pods: protectedProcedure
+  pods: tenantProcedure
     .input(z.object({ name: z.string() }))
     .query(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
+      const namespace = ctx.namespace;
       return listPodsForObject(ctx, namespace, input.name);
     }),
 
-  metrics: protectedProcedure
+  metrics: tenantProcedure
     .input(z.object({ name: z.string() }))
     .query(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
+      const namespace = ctx.namespace;
       const summary = await readPodMetrics(ctx, namespace, input.name);
       if (!summary) return null;
       return {
@@ -403,12 +366,10 @@ export const appInstancesRouter = router({
       };
     }),
 
-  restart: protectedProcedure
+  restart: tenantProcedure
     .input(z.object({ name: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
+      const namespace = ctx.namespace;
       const patch = {
         spec: {
           template: {
@@ -450,7 +411,7 @@ export const appInstancesRouter = router({
           userId: ctx.session.user.id,
           action: "instance.restart",
           resourceId: input.name,
-          metadata: { envName: namespace.replace(/^devhub-/, "") },
+          metadata: { envName: ctx.env.envName },
         },
       });
       return { name: input.name, restarted: true as const };

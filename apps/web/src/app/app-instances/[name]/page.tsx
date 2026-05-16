@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { authClient } from "@/lib/auth-client";
+import { getActiveOrgId } from "@/lib/session";
 
 import InstanceDetailClient from "./instance-detail-client";
 
@@ -14,7 +15,7 @@ export default async function InstanceDetailPage({ params }: InstanceDetailPageP
     fetchOptions: { headers: await headers(), throw: true },
   });
   if (!session?.user) redirect("/login");
-  const activeOrgId = (session.session as { activeOrganizationId?: string }).activeOrganizationId;
+  const activeOrgId = getActiveOrgId(session);
   if (!activeOrgId) redirect("/onboarding");
   const { name } = await params;
   return <InstanceDetailClient name={name} />;

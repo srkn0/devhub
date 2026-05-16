@@ -1,8 +1,10 @@
 import prisma from "@devhub/db";
 import { createContext } from "@devhub/api/context";
 import { appRouter } from "@devhub/api/routers/index";
+import { resolveTenant, TenantError } from "@devhub/api/lib/tenancy";
 import { k8sAppsV1, k8sCustomObjects, k8sCoreV1, k8sLog } from "./k8s";
 import { auth } from "@devhub/auth";
+import { getActiveOrgId } from "@devhub/auth/types";
 import { env } from "@devhub/env/server";
 import { trpcServer } from "@hono/trpc-server";
 import { initLogger } from "evlog";
@@ -57,25 +59,28 @@ app.use(
 // leading/trailing hyphen. Pod and container names both follow this format.
 const K8S_NAME_RE = /^[a-z0-9](?:[-a-z0-9]{0,251}[a-z0-9])?$/;
 
+const TENANT_ERROR_STATUS: Record<TenantError["code"], 400 | 403 | 404> = {
+  BAD_REQUEST: 400,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+};
+
 app.get("/api/logs/:pod", async (c) => {
   const session = await auth.api.getSession({ headers: c.req.raw.headers });
   if (!session?.user) return c.text("Unauthorized", 401);
 
-  const orgId = (session.session as { activeOrganizationId?: string }).activeOrganizationId;
-  if (!orgId) return c.text("No active environment", 400);
-
-  // Defense in depth: re-verify membership on every log access. Better-Auth
-  // gates setActive, but a removed member with a live session would still
-  // pass without this.
-  const member = await prisma.member.findFirst({
-    where: { userId: session.user.id, organizationId: orgId },
-    select: { id: true },
-  });
-  if (!member) return c.text("Not a member of this environment", 403);
-
-  const envRow = await prisma.environment.findUnique({ where: { orgId } });
-  if (!envRow) return c.text("Active environment not found", 404);
-  const namespace = `devhub-${envRow.envName}`;
+  // Single tenant-resolution call shared with the tRPC tenantProcedure.
+  // Re-verifies membership on every log request — Better-Auth gates
+  // setActive, but a removed member with a live session would still pass
+  // without this defense.
+  let tenant;
+  try {
+    tenant = await resolveTenant(session.user.id, getActiveOrgId(session));
+  } catch (err) {
+    if (err instanceof TenantError) return c.text(err.message, TENANT_ERROR_STATUS[err.code]);
+    throw err;
+  }
+  const namespace = tenant.namespace;
 
   const pod = c.req.param("pod");
   if (!K8S_NAME_RE.test(pod)) return c.text("Invalid pod name", 400);
@@ -109,7 +114,7 @@ app.get("/api/logs/:pod", async (c) => {
         userId: session.user.id,
         action: "instance.logs.read",
         resourceId: pod,
-        metadata: { envName: envRow.envName, container },
+        metadata: { envName: tenant.env.envName, container },
       },
     })
     .catch((err) => console.error("audit log write failed", err));

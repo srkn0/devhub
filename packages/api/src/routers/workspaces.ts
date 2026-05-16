@@ -2,11 +2,12 @@ import prisma from "@devhub/db";
 import { TRPCError } from "@trpc/server";
 import z from "zod";
 
-import { protectedProcedure, router } from "../index";
+import { router } from "../index";
 import { WORKSPACE_GROUP, WORKSPACE_PLURAL, WORKSPACE_VERSION } from "../k8s-constants";
 import { readObjectEvents } from "../lib/k8s-events";
 import { formatBytes, formatCpuMilli, readPodMetrics } from "../lib/k8s-metrics";
 import { listPodsForObject } from "../lib/k8s-pods";
+import { tenantProcedure } from "../lib/tenancy";
 
 interface WorkspaceObject {
   metadata: { name: string; namespace: string; creationTimestamp: string };
@@ -26,33 +27,13 @@ interface WorkspaceList {
   items: WorkspaceObject[];
 }
 
-async function getActiveNamespace(
-  activeOrganizationId: string | null | undefined,
-): Promise<string> {
-  const orgId = activeOrganizationId ?? null;
-  if (!orgId) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "No active environment. Switch to an environment first.",
-    });
-  }
-  const env = await prisma.environment.findUnique({ where: { orgId } });
-  if (!env) {
-    throw new TRPCError({ code: "NOT_FOUND", message: "Active environment not found in database" });
-  }
-  return `devhub-${env.envName}`;
-}
-
 export const workspacesRouter = router({
-  list: protectedProcedure.query(async ({ ctx }) => {
-    const namespace = await getActiveNamespace(
-      (ctx.session.session as any).activeOrganizationId,
-    );
+  list: tenantProcedure.query(async ({ ctx }) => {
     try {
       const { body } = await ctx.k8sCustomObjects.listNamespacedCustomObject(
         WORKSPACE_GROUP,
         WORKSPACE_VERSION,
-        namespace,
+        ctx.namespace,
         WORKSPACE_PLURAL,
       );
       const list = body as unknown as WorkspaceList;
@@ -74,18 +55,16 @@ export const workspacesRouter = router({
     }
   }),
 
-  create: protectedProcedure
+  create: tenantProcedure
     .input(
       z.object({
-        name: z.string().regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/, "lowercase alphanumeric and hyphens only, no leading/trailing hyphens"),
-        repos: z.array(z.string()).default([]),
-        sshKey: z.string().optional(),
+        name: z.string().regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/, "lowercase alphanumeric and hyphens only, no leading/trailing hyphens").max(63),
+        repos: z.array(z.string().max(2048)).max(32).default([]),
+        sshKey: z.string().max(16 * 1024).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
+      const namespace = ctx.namespace;
 
       if (input.sshKey) {
         const secretBody = {
@@ -154,7 +133,7 @@ export const workspacesRouter = router({
           action: "workspace.create",
           resourceId: input.name,
           metadata: {
-            envName: namespace.replace(/^devhub-/, ""),
+            envName: ctx.env.envName,
             repos: input.repos.length,
             sshKey: !!input.sshKey,
           },
@@ -163,12 +142,10 @@ export const workspacesRouter = router({
       return { name: input.name, namespace };
     }),
 
-  delete: protectedProcedure
+  delete: tenantProcedure
     .input(z.object({ name: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
+      const namespace = ctx.namespace;
       try {
         await ctx.k8sCustomObjects.deleteNamespacedCustomObject(
           WORKSPACE_GROUP,
@@ -195,26 +172,24 @@ export const workspacesRouter = router({
           userId: ctx.session.user.id,
           action: "workspace.delete",
           resourceId: input.name,
-          metadata: { envName: namespace.replace(/^devhub-/, "") },
+          metadata: { envName: ctx.env.envName },
         },
       });
       return { name: input.name };
     }),
 
-  update: protectedProcedure
+  update: tenantProcedure
     .input(
       z.object({
         name: z.string(),
-        repos: z.array(z.string()).optional(),
-        sshKey: z.string().optional(), // empty string clears the secret
-        cpu: z.string().optional(),
-        memory: z.string().optional(),
+        repos: z.array(z.string().max(2048)).max(32).optional(),
+        sshKey: z.string().max(16 * 1024).optional(), // empty string clears the secret
+        cpu: z.string().max(32).optional(),
+        memory: z.string().max(32).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
+      const namespace = ctx.namespace;
 
       // SSH key handling — create / update / delete the workspace's named secret.
       const secretName = `${input.name}-ssh-key`;
@@ -303,7 +278,7 @@ export const workspacesRouter = router({
           action: "workspace.update",
           resourceId: input.name,
           metadata: {
-            envName: namespace.replace(/^devhub-/, ""),
+            envName: ctx.env.envName,
             fields: Object.keys(patch.spec),
           },
         },
@@ -312,17 +287,14 @@ export const workspacesRouter = router({
       return { name: input.name, updated: true as const };
     }),
 
-  get: protectedProcedure
+  get: tenantProcedure
     .input(z.object({ name: z.string() }))
     .query(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
       try {
         const { body } = await ctx.k8sCustomObjects.getNamespacedCustomObject(
           WORKSPACE_GROUP,
           WORKSPACE_VERSION,
-          namespace,
+          ctx.namespace,
           WORKSPACE_PLURAL,
           input.name,
         );
@@ -350,31 +322,18 @@ export const workspacesRouter = router({
       }
     }),
 
-  events: protectedProcedure
+  events: tenantProcedure
     .input(z.object({ name: z.string() }))
-    .query(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
-      return readObjectEvents(ctx, namespace, input.name);
-    }),
+    .query(async ({ ctx, input }) => readObjectEvents(ctx, ctx.namespace, input.name)),
 
-  pods: protectedProcedure
+  pods: tenantProcedure
     .input(z.object({ name: z.string() }))
-    .query(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
-      return listPodsForObject(ctx, namespace, input.name);
-    }),
+    .query(async ({ ctx, input }) => listPodsForObject(ctx, ctx.namespace, input.name)),
 
-  metrics: protectedProcedure
+  metrics: tenantProcedure
     .input(z.object({ name: z.string() }))
     .query(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
-      const summary = await readPodMetrics(ctx, namespace, input.name);
+      const summary = await readPodMetrics(ctx, ctx.namespace, input.name);
       if (!summary) return null;
       return {
         cpu: formatCpuMilli(summary.cpuMilli),
@@ -385,12 +344,10 @@ export const workspacesRouter = router({
       };
     }),
 
-  restart: protectedProcedure
+  restart: tenantProcedure
     .input(z.object({ name: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const namespace = await getActiveNamespace(
-        (ctx.session.session as any).activeOrganizationId,
-      );
+      const namespace = ctx.namespace;
       const patch = {
         spec: {
           template: {
@@ -432,9 +389,10 @@ export const workspacesRouter = router({
           userId: ctx.session.user.id,
           action: "workspace.restart",
           resourceId: input.name,
-          metadata: { envName: namespace.replace(/^devhub-/, "") },
+          metadata: { envName: ctx.env.envName },
         },
       });
       return { name: input.name, restarted: true as const };
     }),
 });
+

@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { authClient } from "@/lib/auth-client";
+import { isAdmin } from "@/lib/session";
 
 import AuditClient from "./audit-client";
 
@@ -10,6 +11,6 @@ export default async function AuditPage() {
     fetchOptions: { headers: await headers(), throw: true },
   });
   if (!session?.user) redirect("/login");
-  if ((session.user as { role?: string }).role !== "admin") redirect("/");
+  if (!isAdmin(session)) redirect("/");
   return <AuditClient />;
 }
