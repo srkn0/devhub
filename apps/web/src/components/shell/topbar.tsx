@@ -154,7 +154,6 @@ export function Topbar({
       </button>
       )}
 
-      {!isNarrow && <DhIconButton name="bell" title="Notifications" />}
       {mounted && (
         <DhIconButton
           name={resolvedTheme === "dark" ? "sun" : "moon"}

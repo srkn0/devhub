@@ -11,6 +11,7 @@ export default async function TemplateDetailPage({ params }: { params: Promise<{
   });
   if (!session?.user) redirect("/login");
   const isAdmin = (session.user as { role?: string }).role === "admin";
+  const userId = session.user.id;
   const { name } = await params;
-  return <TemplateDetailClient name={name} isAdmin={isAdmin} />;
+  return <TemplateDetailClient name={name} isAdmin={isAdmin} userId={userId} />;
 }

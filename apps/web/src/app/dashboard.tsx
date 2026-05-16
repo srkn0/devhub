@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { authClient } from "@/lib/auth-client";
+import { NoActiveEnv } from "@/components/no-active-env";
 import { trpc } from "@/utils/trpc";
 
 type ActivityFilter = "All" | "Errors" | "Mine";
@@ -84,21 +85,13 @@ export function Dashboard() {
 
   if (!activeOrgId) {
     return (
-      <DhCard padding={36}>
-        <div style={{ textAlign: "center", color: "var(--fg-muted)", lineHeight: 1.5 }}>
-          <p style={{ margin: 0, marginBottom: 12, fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>
-            No active environment selected.
-          </p>
-          <p style={{ margin: 0, marginBottom: 18, fontSize: 13 }}>
-            Switch to one using the selector in the sidebar, or create your own.
-          </p>
-          <Link href="/onboarding" style={{ textDecoration: "none" }}>
-            <DhButton variant="primary" icon="plus">
-              Get started
-            </DhButton>
-          </Link>
-        </div>
-      </DhCard>
+      <NoActiveEnv
+        body={
+          envs.data && envs.data.length > 0
+            ? "You're a member of one or more environments. Pick one in the sidebar to get started."
+            : "Create your first environment, or accept an invite to join an existing one."
+        }
+      />
     );
   }
 

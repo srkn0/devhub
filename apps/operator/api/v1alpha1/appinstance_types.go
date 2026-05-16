@@ -8,6 +8,9 @@ type AppInstanceSpec struct {
 	TemplateRef string `json:"templateRef"`
 	// Optional storage override (e.g. "2Gi"). Only applies to presets that use storage.
 	Storage string `json:"storage,omitempty"`
+	// EnvOverrides are merged on top of the template's container env vars. Names
+	// matching an existing preset/template var replace its value; new names are appended.
+	EnvOverrides []EnvVarSpec `json:"envOverrides,omitempty"`
 }
 
 type AppInstanceStatus struct {

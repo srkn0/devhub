@@ -36,17 +36,25 @@ export function createAuth() {
     },
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
-    advanced: {
-      crossSubDomainCookies: {
-        enabled: true,
-        domain: "aporoute.de",  // shared parent domain
-      },
-      defaultCookieAttributes: {
-        sameSite: "none",
-        secure: true,
-        httpOnly: true,
-      },
-    },
+    advanced: env.COOKIE_DOMAIN
+      ? {
+          crossSubDomainCookies: {
+            enabled: true,
+            domain: env.COOKIE_DOMAIN,
+          },
+          defaultCookieAttributes: {
+            sameSite: "none",
+            secure: true,
+            httpOnly: true,
+          },
+        }
+      : {
+          defaultCookieAttributes: {
+            sameSite: "lax",
+            secure: env.NODE_ENV === "production",
+            httpOnly: true,
+          },
+        },
     plugins: [
       admin(),
       organization(),

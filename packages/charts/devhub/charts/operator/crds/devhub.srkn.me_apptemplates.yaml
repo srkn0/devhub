@@ -55,8 +55,10 @@ spec:
                 type: string
               expose:
                 description: |-
-                  Expose declares how this template should be auto-exposed via Gateway API.
-                  When set, the AppInstance controller creates an HTTPRoute or TCPRoute.
+                  Expose declares how this template should be auto-exposed externally via
+                  Gateway API. Only HTTP services are exposed externally; TCP backing
+                  services (postgres, mysql, redis, mongodb) stay ClusterIP-only and are
+                  reached from workspaces via in-cluster Service DNS.
                   When nil and source is builtin, the preset's default Expose applies.
                 properties:
                   httpPort:
@@ -66,18 +68,10 @@ spec:
                     type: integer
                   path:
                     description: Path is the optional HTTP path prefix (default "/").
-                      Ignored for TCP.
                     type: string
-                  tcpPort:
-                    description: TcpPort is the Service port to route TCP traffic
-                      to.
-                    format: int32
-                    type: integer
+                required:
+                - httpPort
                 type: object
-                x-kubernetes-validations:
-                - message: exactly one of httpPort or tcpPort must be set
-                  rule: (has(self.httpPort) && !has(self.tcpPort)) || (!has(self.httpPort)
-                    && has(self.tcpPort))
               needsPassword:
                 type: boolean
               source:

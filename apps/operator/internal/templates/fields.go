@@ -14,7 +14,8 @@ import (
 )
 
 // BuildFieldsResources builds a Deployment (+ optional Service and PVC) from a FieldsSource.
-func BuildFieldsResources(ns, name string, src *devhubv1alpha1.FieldsSource) ([]client.Object, error) {
+// envOverrides, if provided, are merged on top of src.Env on the first container.
+func BuildFieldsResources(ns, name string, src *devhubv1alpha1.FieldsSource, envOverrides []corev1.EnvVar) ([]client.Object, error) {
 	lbs := labels(name)
 
 	container := corev1.Container{
@@ -35,6 +36,7 @@ func BuildFieldsResources(ns, name string, src *devhubv1alpha1.FieldsSource) ([]
 			Value: e.Value,
 		})
 	}
+	container.Env = MergeEnv(container.Env, envOverrides)
 
 	if src.Resources != nil {
 		reqs := corev1.ResourceList{}
@@ -102,5 +104,6 @@ func BuildFieldsResources(ns, name string, src *devhubv1alpha1.FieldsSource) ([]
 		objs = append(objs, svc(ns, name, ports))
 	}
 
+	ApplyBaselineHardening(objs)
 	return objs, nil
 }

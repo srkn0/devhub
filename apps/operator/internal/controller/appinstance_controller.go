@@ -3,7 +3,7 @@ package controller
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -208,8 +208,9 @@ func (r *AppInstanceReconciler) reconcileBuiltin(ctx context.Context, instance *
 	}
 
 	objs, err := templates.BuildResources(preset, instance.Namespace, instance.Name, templates.BuildOpts{
-		Password: password,
-		Storage:  instance.Spec.Storage,
+		Password:     password,
+		Storage:      instance.Spec.Storage,
+		EnvOverrides: envOverridesToCore(instance.Spec.EnvOverrides),
 	})
 	if err != nil {
 		log.Error(err, "Failed to build resources", "name", instance.Name, "preset", preset)
@@ -238,7 +239,7 @@ func (r *AppInstanceReconciler) reconcileFields(ctx context.Context, instance *d
 		src.Storage = instance.Spec.Storage
 	}
 
-	objs, err := templates.BuildFieldsResources(instance.Namespace, instance.Name, src)
+	objs, err := templates.BuildFieldsResources(instance.Namespace, instance.Name, src, envOverridesToCore(instance.Spec.EnvOverrides))
 	if err != nil {
 		log.Error(err, "Failed to build fields resources", "name", instance.Name)
 		meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
@@ -393,10 +394,40 @@ func (r *AppInstanceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return b.Complete(r)
 }
 
+func envOverridesToCore(in []devhubv1alpha1.EnvVarSpec) []corev1.EnvVar {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]corev1.EnvVar, 0, len(in))
+	for _, e := range in {
+		out = append(out, corev1.EnvVar{Name: e.Name, Value: e.Value})
+	}
+	return out
+}
+
+// pwAlphabet excludes look-alikes (0/O/o, 1/l/I) and characters that need
+// URL-escaping in connection strings (/, +, :, @, %, &, ?, #, etc.).
+const pwAlphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
 func generatePassword(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return base64.URLEncoding.EncodeToString(b)[:n]
+	if n <= 0 {
+		return ""
+	}
+	out := make([]byte, n)
+	// Read 4 random bytes per output char and reduce modulo |alphabet|. The
+	// bias for an alphabet of 55 vs. 2^32 is ≈ 1.3e-8 per character — far
+	// below anything that affects entropy in practice.
+	buf := make([]byte, n*4)
+	if _, err := rand.Read(buf); err != nil {
+		// crypto/rand failing is fatal for the program; the password would
+		// otherwise be predictable. Panic so the reconciler surfaces it.
+		panic(fmt.Errorf("crypto/rand: %w", err))
+	}
+	for i := range n {
+		idx := binary.BigEndian.Uint32(buf[i*4:(i+1)*4]) % uint32(len(pwAlphabet))
+		out[i] = pwAlphabet[idx]
+	}
+	return string(out)
 }
 
 // compile-time assertion: unstructured.Unstructured implements client.Object

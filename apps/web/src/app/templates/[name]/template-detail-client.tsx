@@ -22,7 +22,15 @@ const SOURCE_ICON: Record<string, string> = {
   manifest: "code",
 };
 
-export default function TemplateDetailClient({ name, isAdmin }: { name: string; isAdmin: boolean }) {
+export default function TemplateDetailClient({
+  name,
+  isAdmin,
+  userId,
+}: {
+  name: string;
+  isAdmin: boolean;
+  userId: string;
+}) {
   const router = useRouter();
   const tpl = useQuery(trpc.appTemplate.get.queryOptions({ name }));
   const instances = useQuery(trpc.appInstance.list.queryOptions());
@@ -30,9 +38,11 @@ export default function TemplateDetailClient({ name, isAdmin }: { name: string; 
   const updateMutation = useMutation(
     trpc.appTemplate.update.mutationOptions({
       onSuccess: () => {
-        toast.success("Saved (no-op stub — real persistence next milestone)");
+        toast.success("Template updated");
+        tpl.refetch();
         setEditOpen(false);
       },
+      onError: (err) => toast.error(err.message),
     }),
   );
   const deleteMutation = useMutation(
@@ -82,6 +92,7 @@ export default function TemplateDetailClient({ name, isAdmin }: { name: string; 
 
   const t = tpl.data;
   const deployedInstances = (instances.data ?? []).filter((i) => i.templateRef === t.name);
+  const canMutate = t.builtin ? isAdmin : isAdmin || t.createdBy === userId;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -113,6 +124,7 @@ export default function TemplateDetailClient({ name, isAdmin }: { name: string; 
                 <PhasePill phase="Failed" size="sm" showDot />
               )}
               <Tag size="sm">{t.sourceType}</Tag>
+              {t.builtin && <Tag size="sm" icon="cube">built-in</Tag>}
               {t.preset && <Tag size="sm">{t.preset}</Tag>}
               {t.needsPassword && (
                 <Tag size="sm" icon="key">
@@ -131,7 +143,7 @@ export default function TemplateDetailClient({ name, isAdmin }: { name: string; 
                 Deploy
               </DhButton>
             </Link>
-            {isAdmin && (
+            {canMutate && (
               <>
                 <DhButton icon="edit" onClick={openEdit}>
                   Edit
@@ -216,8 +228,8 @@ export default function TemplateDetailClient({ name, isAdmin }: { name: string; 
             <DhInput value={editDesc} onChange={setEditDesc} />
           </div>
           <p style={{ margin: 0, fontSize: 11.5, color: "var(--fg-subtle)" }}>
-            Source-type changes aren&rsquo;t supported yet. This save is a no-op in this build —
-            real persistence lands next milestone.
+            Source type, preset, and per-source-type fields stay locked — changing them would
+            re-shape running instances. Delete + recreate the template for those edits.
           </p>
         </div>
       </DhModal>
@@ -259,7 +271,7 @@ function SpecView({ t }: { t: Template }) {
     return (
       <div style={{ fontSize: 13, color: "var(--fg-muted)", display: "flex", flexDirection: "column", gap: 8 }}>
         <div>
-          Preset: <strong style={{ color: "var(--fg)" }}>{t.preset}</strong> — the operator deploys the canonical Deployment + Service + (optionally) PVC + credentials secret for this preset. Source: <Code>internal/templates/builtin.go</Code>.
+          Preset: <strong style={{ color: "var(--fg)" }}>{t.preset}</strong> — the operator deploys the canonical Deployment + Service + (optionally) PVC + credentials secret for this preset.
         </div>
       </div>
     );

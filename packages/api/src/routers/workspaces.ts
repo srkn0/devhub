@@ -201,6 +201,117 @@ export const workspacesRouter = router({
       return { name: input.name };
     }),
 
+  update: protectedProcedure
+    .input(
+      z.object({
+        name: z.string(),
+        repos: z.array(z.string()).optional(),
+        sshKey: z.string().optional(), // empty string clears the secret
+        cpu: z.string().optional(),
+        memory: z.string().optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const namespace = await getActiveNamespace(
+        (ctx.session.session as any).activeOrganizationId,
+      );
+
+      // SSH key handling — create / update / delete the workspace's named secret.
+      const secretName = `${input.name}-ssh-key`;
+      if (input.sshKey !== undefined) {
+        if (input.sshKey === "") {
+          try {
+            await ctx.k8sCoreV1.deleteNamespacedSecret(secretName, namespace);
+          } catch {
+            /* secret may not exist; ignore */
+          }
+        } else {
+          const secretBody = {
+            apiVersion: "v1",
+            kind: "Secret",
+            metadata: { name: secretName, namespace },
+            type: "Opaque",
+            data: { id_ed25519: Buffer.from(input.sshKey).toString("base64") },
+          };
+          try {
+            // Try replace first; fall back to create.
+            await ctx.k8sCoreV1.replaceNamespacedSecret(
+              secretName,
+              namespace,
+              secretBody as any,
+            );
+          } catch (err: any) {
+            if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
+              await ctx.k8sCoreV1.createNamespacedSecret(namespace, secretBody as any);
+            } else {
+              throw new TRPCError({
+                code: "INTERNAL_SERVER_ERROR",
+                message: "Failed to update SSH key secret",
+                cause: err,
+              });
+            }
+          }
+        }
+      }
+
+      // Build spec patch — merge-patch+json so nulls actually clear fields.
+      const patch: { spec: Record<string, unknown> } = { spec: {} };
+      if (input.repos) {
+        patch.spec.repositories = input.repos.map((url) => ({ url }));
+      }
+      if (input.cpu !== undefined || input.memory !== undefined) {
+        patch.spec.resources = {
+          ...(input.cpu !== undefined ? { cpu: input.cpu } : {}),
+          ...(input.memory !== undefined ? { memory: input.memory } : {}),
+        };
+      }
+      if (input.sshKey !== undefined) {
+        patch.spec.sshKeySecretRef = input.sshKey === "" ? null : { name: secretName };
+      }
+
+      if (Object.keys(patch.spec).length === 0) {
+        return { name: input.name, updated: false as const };
+      }
+
+      try {
+        await ctx.k8sCustomObjects.patchNamespacedCustomObject(
+          WORKSPACE_GROUP,
+          WORKSPACE_VERSION,
+          namespace,
+          WORKSPACE_PLURAL,
+          input.name,
+          patch,
+          undefined,
+          undefined,
+          undefined,
+          { headers: { "Content-Type": "application/merge-patch+json" } },
+        );
+      } catch (err: any) {
+        if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Workspace not found" });
+        }
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to update Workspace",
+          cause: err,
+        });
+      }
+
+      await prisma.auditLog.create({
+        data: {
+          userId: ctx.session.user.id,
+          action: "workspace.update",
+          resourceId: input.name,
+          metadata: {
+            envName: namespace.replace(/^devhub-/, ""),
+            fields: Object.keys(patch.spec),
+          },
+        },
+      });
+
+      return { name: input.name, updated: true as const };
+    }),
+
   get: protectedProcedure
     .input(z.object({ name: z.string() }))
     .query(async ({ ctx, input }) => {

@@ -9,6 +9,11 @@ export const env = createEnv({
     BETTER_AUTH_URL: z.url(),
     CORS_ORIGIN: z.url(),
     NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+    // Optional shared-parent domain for auth cookies. When set, cookies are
+    // scoped to ".<domain>" with SameSite=None so the web and server may run
+    // on different subdomains. When unset, cookies stay first-party with
+    // SameSite=Lax (recommended unless you actually need cross-subdomain).
+    COOKIE_DOMAIN: z.string().min(1).optional(),
   },
   runtimeEnv: process.env,
   emptyStringAsUndefined: true,

@@ -26,7 +26,13 @@ const SOURCE_ICON: Record<string, string> = {
   manifest: "code",
 };
 
-export default function TemplatesClient() {
+export default function TemplatesClient({
+  isAdmin,
+  userId,
+}: {
+  isAdmin: boolean;
+  userId: string;
+}) {
   const router = useRouter();
   const templates = useQuery(trpc.appTemplate.list.queryOptions());
   const instances = useQuery(trpc.appInstance.list.queryOptions());
@@ -126,6 +132,7 @@ export default function TemplatesClient() {
         <div className="dh-card-grid">
           {filtered.map((t) => {
             const used = usageCount[t.name] ?? 0;
+            const canDelete = t.builtin ? isAdmin : isAdmin || t.createdBy === userId;
             return (
               <DhCard
                 key={t.name}
@@ -158,14 +165,16 @@ export default function TemplatesClient() {
                       {t.name}
                     </span>
                   </div>
-                  <div onClick={(e) => e.stopPropagation()}>
-                    <DhIconButton
-                      name="trash"
-                      size="sm"
-                      title="Delete"
-                      onClick={() => setConfirmDelete(t.name)}
-                    />
-                  </div>
+                  {canDelete && (
+                    <div onClick={(e) => e.stopPropagation()}>
+                      <DhIconButton
+                        name="trash"
+                        size="sm"
+                        title="Delete"
+                        onClick={() => setConfirmDelete(t.name)}
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {t.description && (
@@ -187,6 +196,7 @@ export default function TemplatesClient() {
 
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: "auto" }}>
                   <Tag size="sm">{t.sourceType}</Tag>
+                  {t.builtin && <Tag size="sm" icon="cube">built-in</Tag>}
                   {t.preset && <Tag size="sm">{t.preset}</Tag>}
                   {t.image && (
                     <Tag size="sm" style={{ fontFamily: "var(--font-mono)" }}>

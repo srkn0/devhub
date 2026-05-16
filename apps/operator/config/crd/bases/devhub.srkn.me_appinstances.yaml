@@ -52,6 +52,21 @@ spec:
             type: object
           spec:
             properties:
+              envOverrides:
+                description: |-
+                  EnvOverrides are merged on top of the template's container env vars. Names
+                  matching an existing preset/template var replace its value; new names are appended.
+                items:
+                  properties:
+                    name:
+                      type: string
+                    value:
+                      type: string
+                  required:
+                  - name
+                  - value
+                  type: object
+                type: array
               storage:
                 description: Optional storage override (e.g. "2Gi"). Only applies
                   to presets that use storage.

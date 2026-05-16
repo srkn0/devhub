@@ -14,6 +14,57 @@ import (
 type BuildOpts struct {
 	Password string
 	Storage  string // override, e.g. "2Gi"; empty means use preset default
+	// EnvOverrides are merged into the first container's env after the preset
+	// builder runs. Matching names replace values; new names are appended.
+	EnvOverrides []corev1.EnvVar
+}
+
+// MergeEnv returns base with any matching names from overrides replaced, and
+// new override names appended at the end in the order they were provided.
+func MergeEnv(base, overrides []corev1.EnvVar) []corev1.EnvVar {
+	if len(overrides) == 0 {
+		return base
+	}
+	overrideValue := make(map[string]string, len(overrides))
+	overrideOrder := make([]string, 0, len(overrides))
+	for _, o := range overrides {
+		if _, seen := overrideValue[o.Name]; !seen {
+			overrideOrder = append(overrideOrder, o.Name)
+		}
+		overrideValue[o.Name] = o.Value
+	}
+	result := make([]corev1.EnvVar, 0, len(base)+len(overrides))
+	for _, b := range base {
+		if v, ok := overrideValue[b.Name]; ok {
+			result = append(result, corev1.EnvVar{Name: b.Name, Value: v})
+			delete(overrideValue, b.Name)
+		} else {
+			result = append(result, b)
+		}
+	}
+	for _, name := range overrideOrder {
+		if v, still := overrideValue[name]; still {
+			result = append(result, corev1.EnvVar{Name: name, Value: v})
+		}
+	}
+	return result
+}
+
+func applyEnvOverrides(objs []client.Object, overrides []corev1.EnvVar) {
+	if len(overrides) == 0 {
+		return
+	}
+	for _, obj := range objs {
+		deploy, ok := obj.(*appsv1.Deployment)
+		if !ok {
+			continue
+		}
+		if len(deploy.Spec.Template.Spec.Containers) == 0 {
+			continue
+		}
+		c := &deploy.Spec.Template.Spec.Containers[0]
+		c.Env = MergeEnv(c.Env, overrides)
+	}
 }
 
 type PresetMeta struct {
@@ -50,25 +101,30 @@ func BuildResources(preset, namespace, name string, opts BuildOpts) ([]client.Ob
 		storage = meta.DefaultStorage
 	}
 
+	var objs []client.Object
 	switch preset {
 	case "postgres":
-		return buildPostgres(namespace, name, opts.Password, storage), nil
+		objs = buildPostgres(namespace, name, opts.Password, storage)
 	case "mysql":
-		return buildMysql(namespace, name, opts.Password, storage), nil
+		objs = buildMysql(namespace, name, opts.Password, storage)
 	case "mongodb":
-		return buildMongodb(namespace, name, opts.Password, storage), nil
+		objs = buildMongodb(namespace, name, opts.Password, storage)
 	case "redis":
-		return buildRedis(namespace, name), nil
+		objs = buildRedis(namespace, name)
 	case "nats":
-		return buildNats(namespace, name), nil
+		objs = buildNats(namespace, name)
 	case "rabbitmq":
-		return buildRabbitmq(namespace, name, opts.Password), nil
+		objs = buildRabbitmq(namespace, name, opts.Password)
 	case "elasticsearch":
-		return buildElasticsearch(namespace, name, storage), nil
+		objs = buildElasticsearch(namespace, name, storage)
 	case "minio":
-		return buildMinio(namespace, name, opts.Password, storage), nil
+		objs = buildMinio(namespace, name, opts.Password, storage)
+	default:
+		return nil, fmt.Errorf("unknown preset %q", preset)
 	}
-	return nil, fmt.Errorf("unknown preset %q", preset)
+	applyEnvOverrides(objs, opts.EnvOverrides)
+	ApplyPresetHardening(objs, preset)
+	return objs, nil
 }
 
 // BuildCredentials returns the Secret object for presets that need a password.

@@ -17,6 +17,7 @@ limitations under the License.
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"flag"
 	"os"
@@ -27,10 +28,12 @@ import (
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/certwatcher"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
@@ -42,6 +45,7 @@ import (
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 	"github.com/srkn0/devhub-operator/internal/controller"
 	"github.com/srkn0/devhub-operator/internal/routing"
+	"github.com/srkn0/devhub-operator/internal/seed"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -286,9 +290,35 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Seed builtin AppTemplates once the cache is ready, so users never need
+	// to create them manually. Idempotent: existing templates are left alone.
+	if err := mgr.Add(seedBuiltinTemplatesRunnable{client: mgr.GetClient()}); err != nil {
+		setupLog.Error(err, "unable to register builtin-template seeding")
+		os.Exit(1)
+	}
+
 	setupLog.Info("starting manager")
 	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
 		setupLog.Error(err, "problem running manager")
 		os.Exit(1)
 	}
+}
+
+// seedBuiltinTemplatesRunnable runs the seed routine once after the manager's
+// cache is initialised. Implementing the Runnable interface (instead of using
+// mgr.GetClient() before Start) ensures the typed client is ready.
+type seedBuiltinTemplatesRunnable struct {
+	client interface {
+		Get(ctx context.Context, key types.NamespacedName, obj client.Object, opts ...client.GetOption) error
+		Create(ctx context.Context, obj client.Object, opts ...client.CreateOption) error
+	}
+}
+
+func (r seedBuiltinTemplatesRunnable) Start(ctx context.Context) error {
+	log := ctrl.Log.WithName("seed")
+	if err := seed.BuiltinTemplates(ctx, r.client.(client.Client), log); err != nil {
+		log.Error(err, "failed to seed builtin templates")
+		// Non-fatal: log the failure but keep the manager running.
+	}
+	return nil
 }

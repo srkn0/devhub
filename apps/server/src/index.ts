@@ -53,6 +53,10 @@ app.use(
   }),
 );
 
+// RFC 1123 DNS label: lowercase alpha+digits+hyphens, 1-253 chars, no
+// leading/trailing hyphen. Pod and container names both follow this format.
+const K8S_NAME_RE = /^[a-z0-9](?:[-a-z0-9]{0,251}[a-z0-9])?$/;
+
 app.get("/api/logs/:pod", async (c) => {
   const session = await auth.api.getSession({ headers: c.req.raw.headers });
   if (!session?.user) return c.text("Unauthorized", 401);
@@ -60,14 +64,55 @@ app.get("/api/logs/:pod", async (c) => {
   const orgId = (session.session as { activeOrganizationId?: string }).activeOrganizationId;
   if (!orgId) return c.text("No active environment", 400);
 
+  // Defense in depth: re-verify membership on every log access. Better-Auth
+  // gates setActive, but a removed member with a live session would still
+  // pass without this.
+  const member = await prisma.member.findFirst({
+    where: { userId: session.user.id, organizationId: orgId },
+    select: { id: true },
+  });
+  if (!member) return c.text("Not a member of this environment", 403);
+
   const envRow = await prisma.environment.findUnique({ where: { orgId } });
   if (!envRow) return c.text("Active environment not found", 404);
   const namespace = `devhub-${envRow.envName}`;
+
   const pod = c.req.param("pod");
+  if (!K8S_NAME_RE.test(pod)) return c.text("Invalid pod name", 400);
 
   const container = c.req.query("container") || "";
+  if (container && !K8S_NAME_RE.test(container)) return c.text("Invalid container name", 400);
+
   const follow = c.req.query("follow") !== "0";
   const tailLines = Math.max(1, Math.min(2000, parseInt(c.req.query("tail") || "200", 10)));
+
+  // Confirm the pod actually exists in this tenant's namespace AND was
+  // created by devhub. The managed-by label is set by the operator on every
+  // pod it owns; rejecting non-devhub pods stops a user from inspecting
+  // arbitrary workloads that happen to share the namespace.
+  try {
+    const { body } = await k8sCoreV1.readNamespacedPod(pod, namespace);
+    const managed = body.metadata?.labels?.["app.kubernetes.io/managed-by"];
+    if (managed !== "devhub") return c.text("Pod not managed by devhub", 403);
+  } catch (err: unknown) {
+    const reason = (err as { body?: { reason?: string }; statusCode?: number })?.body?.reason;
+    const code = (err as { statusCode?: number })?.statusCode;
+    if (reason === "NotFound" || code === 404) return c.text("Pod not found", 404);
+    return c.text("Failed to read pod", 500);
+  }
+
+  // Best-effort audit row. We don't await failures inside the SSE path so a
+  // DB hiccup doesn't break the stream, but we do log it on the server.
+  void prisma.auditLog
+    .create({
+      data: {
+        userId: session.user.id,
+        action: "instance.logs.read",
+        resourceId: pod,
+        metadata: { envName: envRow.envName, container },
+      },
+    })
+    .catch((err) => console.error("audit log write failed", err));
 
   return streamSSE(c, async (stream) => {
     let buffer = "";
@@ -93,25 +138,23 @@ app.get("/api/logs/:pod", async (c) => {
         tailLines,
         timestamps: false,
       });
-      stream.onAbort(() => {
-        aborted = true;
-        try {
-          logRequest?.abort?.();
-        } catch {
-          /* ignore */
-        }
-      });
-
-      // Keep the SSE open until the client aborts (or until the underlying
-      // log stream ends — Writable doesn't easily signal that, so the
-      // request close from the client is the canonical end).
+      // Hold the SSE open until either the HTTP client disconnects or the
+      // upstream log stream ends. No polling — both events resolve the
+      // promise once.
       await new Promise<void>((resolve) => {
-        const interval = setInterval(() => {
-          if (aborted) {
-            clearInterval(interval);
-            resolve();
+        const finish = () => {
+          if (aborted) return;
+          aborted = true;
+          try {
+            logRequest?.abort?.();
+          } catch {
+            /* ignore */
           }
-        }, 1000);
+          resolve();
+        };
+        stream.onAbort(finish);
+        writable.once("finish", finish);
+        writable.once("close", finish);
       });
     } catch (err) {
       await stream.writeSSE({

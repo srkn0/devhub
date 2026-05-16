@@ -4,6 +4,7 @@ import { Code, EmptyState, SectionHeader, Tag } from "@devhub/ui/components/dh-a
 import { LogsViewer } from "@/components/logs-viewer";
 import { DhButton, DhIconButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
+import { DhInput } from "@devhub/ui/components/dh-input";
 import { DhModal } from "@devhub/ui/components/dh-modal";
 import { DhTabs } from "@devhub/ui/components/dh-tabs";
 import { Icon } from "@devhub/ui/components/icon";
@@ -13,7 +14,7 @@ import { relTime } from "@devhub/ui/lib/time";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { trpc } from "@/utils/trpc";
@@ -50,6 +51,18 @@ export default function WorkspaceDetailClient({ name }: { name: string }) {
       onError: (err) => toast.error(err.message),
     }),
   );
+  const updateMutation = useMutation(
+    trpc.workspace.update.mutationOptions({
+      onSuccess: () => {
+        toast.success("Workspace updated");
+        ws.refetch();
+        setEditOpen(false);
+      },
+      onError: (err) => toast.error(err.message),
+    }),
+  );
+
+  const [editOpen, setEditOpen] = useState(false);
 
   if (ws.isLoading) {
     return (
@@ -124,6 +137,9 @@ export default function WorkspaceDetailClient({ name }: { name: string }) {
                 </DhButton>
               </a>
             )}
+            <DhButton icon="edit" onClick={() => setEditOpen(true)}>
+              Edit
+            </DhButton>
             <DhButton icon="restart" onClick={() => restartMutation.mutate({ name })}>
               Restart
             </DhButton>
@@ -170,7 +186,129 @@ export default function WorkspaceDetailClient({ name }: { name: string }) {
           and all data in its 20 Gi volume. This can&rsquo;t be undone.
         </p>
       </DhModal>
+
+      <EditWorkspaceModal
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        workspace={w}
+        onSave={(input) => updateMutation.mutate({ name, ...input })}
+        isSaving={updateMutation.isPending}
+      />
     </div>
+  );
+}
+
+function EditWorkspaceModal({
+  open,
+  onClose,
+  workspace,
+  onSave,
+  isSaving,
+}: {
+  open: boolean;
+  onClose: () => void;
+  workspace: Workspace;
+  onSave: (input: { repos?: string[]; sshKey?: string; cpu?: string; memory?: string }) => void;
+  isSaving: boolean;
+}) {
+  const [repos, setRepos] = useState<string[]>(workspace.repos);
+  const [sshKey, setSshKey] = useState<string>("");
+  const [sshKeyTouched, setSshKeyTouched] = useState(false);
+
+  // Reset form when the modal reopens with possibly-stale workspace data.
+  useEffect(() => {
+    if (open) {
+      setRepos(workspace.repos);
+      setSshKey("");
+      setSshKeyTouched(false);
+    }
+  }, [open, workspace.repos]);
+
+  function submit() {
+    const payload: { repos?: string[]; sshKey?: string } = {
+      repos: repos.map((r) => r.trim()).filter((r) => r.length > 0),
+    };
+    if (sshKeyTouched) payload.sshKey = sshKey.trim();
+    onSave(payload);
+  }
+
+  return (
+    <DhModal
+      open={open}
+      onClose={onClose}
+      title="Edit workspace"
+      width={540}
+      footer={
+        <>
+          <DhButton onClick={onClose}>Cancel</DhButton>
+          <DhButton variant="primary" icon="check" onClick={submit} disabled={isSaving}>
+            {isSaving ? "Saving…" : "Save changes"}
+          </DhButton>
+        </>
+      }
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <label style={{ fontSize: 12.5, fontWeight: 600 }}>Repositories</label>
+          <span style={{ fontSize: 11.5, color: "var(--fg-subtle)" }}>
+            Adding a repo clones it on next pod start. Removing leaves the clone in the workspace volume.
+          </span>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {repos.map((r, i) => (
+              <div key={i} style={{ display: "flex", gap: 6 }}>
+                <DhInput
+                  value={r}
+                  onChange={(v) => setRepos((rs) => rs.map((x, j) => (j === i ? v : x)))}
+                  placeholder="github.com/your/repo"
+                  mono
+                  containerStyle={{ flex: 1 }}
+                />
+                <DhIconButton name="trash" onClick={() => setRepos((rs) => rs.filter((_, j) => j !== i))} />
+              </div>
+            ))}
+            <DhButton
+              size="sm"
+              variant="ghost"
+              icon="plus"
+              onClick={() => setRepos((rs) => [...rs, ""])}
+              style={{ alignSelf: "flex-start" }}
+            >
+              Add repository
+            </DhButton>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <label style={{ fontSize: 12.5, fontWeight: 600 }}>SSH key</label>
+          <span style={{ fontSize: 11.5, color: "var(--fg-subtle)" }}>
+            {workspace.sshKey
+              ? "An SSH key is configured. Paste a new key to replace it, or clear to remove."
+              : "Paste an SSH private key to enable cloning private repos."}
+          </span>
+          <textarea
+            value={sshKey}
+            onChange={(e) => {
+              setSshKey(e.target.value);
+              setSshKeyTouched(true);
+            }}
+            rows={4}
+            placeholder={workspace.sshKey ? "Leave blank to keep current key…" : "-----BEGIN OPENSSH PRIVATE KEY-----"}
+            style={{
+              width: "100%",
+              padding: 10,
+              border: "1px solid var(--border)",
+              borderRadius: 6,
+              background: "var(--bg-elev)",
+              color: "var(--fg)",
+              fontFamily: "var(--font-mono)",
+              fontSize: 12,
+              resize: "vertical",
+              outline: "none",
+            }}
+          />
+        </div>
+      </div>
+    </DhModal>
   );
 }
 

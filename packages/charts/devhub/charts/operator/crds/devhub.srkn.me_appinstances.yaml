@@ -52,6 +52,21 @@ spec:
             type: object
           spec:
             properties:
+              envOverrides:
+                description: |-
+                  EnvOverrides are merged on top of the template's container env vars. Names
+                  matching an existing preset/template var replace its value; new names are appended.
+                items:
+                  properties:
+                    name:
+                      type: string
+                    value:
+                      type: string
+                  required:
+                  - name
+                  - value
+                  type: object
+                type: array
               storage:
                 description: Optional storage override (e.g. "2Gi"). Only applies
                   to presets that use storage.
@@ -133,21 +148,11 @@ spec:
                 type: string
               ready:
                 type: boolean
-              tcpEndpoint:
-                description: TcpEndpoint is the public host:port for TCP-exposed instances.
-                type: string
-              tcpPort:
-                description: TcpPort is the Gateway listener port allocated for this
-                  instance (TCP routing only).
-                format: int32
-                type: integer
-              tcpSectionName:
-                description: TcpSectionName is the Gateway listener sectionName allocated
-                  for this instance.
-                type: string
               url:
-                description: URL is the public URL for HTTP-exposed instances (populated
-                  once the HTTPRoute is created).
+                description: |-
+                  URL is the public URL for HTTP-exposed instances (populated once the HTTPRoute is created).
+                  TCP backing services (postgres, mysql, redis, mongodb) are intentionally not exposed
+                  externally — workspaces reach them in-cluster via Service DNS.
                 type: string
             type: object
         type: object

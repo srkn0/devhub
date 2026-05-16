@@ -3,6 +3,9 @@ node_modules
 .pnp
 .pnp.js
 
+# Claude Code session state
+.claude/
+
 # Build outputs
 dist
 build

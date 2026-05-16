@@ -9,5 +9,7 @@ export default async function TemplatesPage() {
     fetchOptions: { headers: await headers(), throw: true },
   });
   if (!session?.user) redirect("/login");
-  return <TemplatesClient />;
+  const isAdmin = (session.user as { role?: string }).role === "admin";
+  const userId = session.user.id;
+  return <TemplatesClient isAdmin={isAdmin} userId={userId} />;
 }

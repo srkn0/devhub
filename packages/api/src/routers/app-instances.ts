@@ -50,7 +50,11 @@ interface AppTemplateListItem {
 
 interface AppInstanceObject {
   metadata: { name: string; namespace: string; creationTimestamp: string };
-  spec: { templateRef: string; storage?: string };
+  spec: {
+    templateRef: string;
+    storage?: string;
+    envOverrides?: { name: string; value: string }[];
+  };
   status?: {
     phase?: string;
     ready?: boolean;
@@ -177,6 +181,14 @@ export const appInstancesRouter = router({
         name: z.string().regex(/^[a-z0-9-]+$/, "lowercase alphanumeric and hyphens only"),
         templateRef: z.string(),
         storage: z.string().optional(),
+        envOverrides: z
+          .array(
+            z.object({
+              name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "valid env var name"),
+              value: z.string(),
+            }),
+          )
+          .optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -191,6 +203,9 @@ export const appInstancesRouter = router({
         spec: {
           templateRef: input.templateRef,
           ...(input.storage ? { storage: input.storage } : {}),
+          ...(input.envOverrides && input.envOverrides.length > 0
+            ? { envOverrides: input.envOverrides }
+            : {}),
         },
       };
 
@@ -220,7 +235,13 @@ export const appInstancesRouter = router({
           userId: ctx.session.user.id,
           action: "instance.create",
           resourceId: input.name,
-          metadata: { envName: namespace.replace(/^devhub-/, ""), templateRef: input.templateRef },
+          metadata: {
+            envName: namespace.replace(/^devhub-/, ""),
+            templateRef: input.templateRef,
+            ...(input.envOverrides && input.envOverrides.length > 0
+              ? { envOverrideCount: input.envOverrides.length }
+              : {}),
+          },
         },
       });
       return { name: input.name, namespace };
@@ -327,6 +348,7 @@ export const appInstancesRouter = router({
           namespace: obj.metadata.namespace,
           templateRef: obj.spec.templateRef,
           storage: obj.spec.storage ?? "",
+          envOverrides: obj.spec.envOverrides ?? [],
           phase: obj.status?.phase ?? "Unknown",
           ready: obj.status?.ready ?? false,
           credentialsSecret: obj.status?.credentialsSecret ?? "",

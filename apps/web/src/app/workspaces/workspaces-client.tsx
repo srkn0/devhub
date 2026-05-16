@@ -15,6 +15,8 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { authClient } from "@/lib/auth-client";
+import { NoActiveEnv } from "@/components/no-active-env";
 import { trpc } from "@/utils/trpc";
 
 type PhaseFilter = "All" | "Ready" | "Provisioning" | "Failed";
@@ -22,8 +24,12 @@ const PHASE_OPTIONS: readonly PhaseFilter[] = ["All", "Ready", "Provisioning", "
 
 export default function WorkspacesClient() {
   const router = useRouter();
+  const { data: session } = authClient.useSession();
+  const activeOrgId = session?.session?.activeOrganizationId;
+
   const workspaces = useQuery({
     ...trpc.workspace.list.queryOptions(),
+    enabled: !!activeOrgId,
     refetchInterval: (q) => {
       const data = q.state.data as { phase: string }[] | undefined;
       return data?.some((w) => w.phase === "Provisioning") ? 5000 : 30000;
@@ -96,6 +102,15 @@ export default function WorkspacesClient() {
       Failed: data.filter((w) => w.phase === "Failed").length,
     } as Record<PhaseFilter, number>;
   }, [workspaces.data]);
+
+  if (!activeOrgId) {
+    return (
+      <NoActiveEnv
+        icon="workspace"
+        body="Workspaces live inside an environment. Switch to one in the sidebar, or create your own."
+      />
+    );
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>

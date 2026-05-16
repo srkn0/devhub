@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
+	"github.com/srkn0/devhub-operator/internal/templates"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -152,5 +153,6 @@ chown -R 1000:1000 /config/workspace
 		},
 	}
 
+	templates.HardenPodSpec(&dep.Spec.Template.Spec)
 	return dep, nil
 }

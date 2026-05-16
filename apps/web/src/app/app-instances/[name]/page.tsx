@@ -14,6 +14,8 @@ export default async function InstanceDetailPage({ params }: InstanceDetailPageP
     fetchOptions: { headers: await headers(), throw: true },
   });
   if (!session?.user) redirect("/login");
+  const activeOrgId = (session.session as { activeOrganizationId?: string }).activeOrganizationId;
+  if (!activeOrgId) redirect("/onboarding");
   const { name } = await params;
   return <InstanceDetailClient name={name} />;
 }

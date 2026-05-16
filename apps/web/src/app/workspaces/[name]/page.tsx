@@ -10,6 +10,8 @@ export default async function WorkspaceDetailPage({ params }: { params: Promise<
     fetchOptions: { headers: await headers(), throw: true },
   });
   if (!session?.user) redirect("/login");
+  const activeOrgId = (session.session as { activeOrganizationId?: string }).activeOrganizationId;
+  if (!activeOrgId) redirect("/onboarding");
   const { name } = await params;
   return <WorkspaceDetailClient name={name} />;
 }

@@ -10,6 +10,5 @@ export default async function NewTemplatePage() {
     fetchOptions: { headers: await headers(), throw: true },
   });
   if (!session?.user) redirect("/login");
-  if ((session.user as { role?: string }).role !== "admin") redirect("/templates");
   return <NewTemplateClient />;
 }

@@ -17,6 +17,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
+import { NoActiveEnv } from "@/components/no-active-env";
 import { trpc } from "@/utils/trpc";
 
 type PhaseFilter = "All" | "Ready" | "Provisioning" | "Failed";
@@ -93,20 +94,10 @@ export default function AppInstancesClient() {
 
   if (!activeOrgId) {
     return (
-      <DhCard padding={36}>
-        <EmptyState
-          icon="server"
-          title="No active environment"
-          body="Switch to one using the selector in the sidebar, or create your own."
-          action={
-            <Link href="/onboarding" style={{ textDecoration: "none" }}>
-              <DhButton variant="primary" icon="plus">
-                Get started
-              </DhButton>
-            </Link>
-          }
-        />
-      </DhCard>
+      <NoActiveEnv
+        icon="server"
+        body="App instances live inside an environment. Switch to one in the sidebar, or create your own."
+      />
     );
   }
 

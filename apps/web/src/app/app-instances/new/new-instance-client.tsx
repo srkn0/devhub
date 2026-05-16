@@ -1,7 +1,7 @@
 "use client";
 
-import { EmptyState, SectionHeader, Tag } from "@devhub/ui/components/dh-atoms";
-import { DhButton } from "@devhub/ui/components/dh-button";
+import { Code, EmptyState, SectionHeader, Tag } from "@devhub/ui/components/dh-atoms";
+import { DhButton, DhIconButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
 import { DhInput } from "@devhub/ui/components/dh-input";
 import { Icon } from "@devhub/ui/components/icon";
@@ -13,6 +13,8 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { trpc } from "@/utils/trpc";
+
+type EnvRow = { name: string; value: string };
 
 const SOURCE_ICON: Record<string, string> = {
   builtin: "cube",
@@ -39,6 +41,8 @@ export default function NewInstanceClient({ initialTemplate }: { initialTemplate
   const [selectedTemplate, setSelectedTemplate] = useState<string | null>(initialTemplate);
   const [instanceName, setInstanceName] = useState("");
   const [storageOverride, setStorageOverride] = useState("");
+  const [envRows, setEnvRows] = useState<EnvRow[]>([]);
+  const [envExpanded, setEnvExpanded] = useState(false);
 
   useEffect(() => {
     if (initialTemplate && !instanceName) setInstanceName(initialTemplate);
@@ -59,7 +63,13 @@ export default function NewInstanceClient({ initialTemplate }: { initialTemplate
     }),
   );
 
-  const canDeploy = !!selectedTemplate && !!instanceName.match(/^[a-z0-9][a-z0-9-]*$/);
+  const trimmedEnvRows = useMemo(
+    () => envRows.filter((r) => r.name.trim() !== ""),
+    [envRows],
+  );
+  const envNameValid = trimmedEnvRows.every((r) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(r.name));
+  const canDeploy =
+    !!selectedTemplate && !!instanceName.match(/^[a-z0-9][a-z0-9-]*$/) && envNameValid;
 
   return (
     <div style={{ maxWidth: 900, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
@@ -189,6 +199,93 @@ export default function NewInstanceClient({ initialTemplate }: { initialTemplate
             <Field label="Storage override" hint="Leave blank to use the template default.">
               <DhInput value={storageOverride} onChange={setStorageOverride} placeholder="2Gi" mono />
             </Field>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => setEnvExpanded((v) => !v)}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  background: "transparent",
+                  border: "none",
+                  padding: 0,
+                  cursor: "pointer",
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  color: "var(--fg)",
+                }}
+              >
+                <Icon name={envExpanded ? "chevronDown" : "chevronRight"} size={14} color="var(--fg-subtle)" />
+                Environment overrides
+                {trimmedEnvRows.length > 0 && (
+                  <Tag size="sm">{trimmedEnvRows.length}</Tag>
+                )}
+              </button>
+              {envExpanded && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <span style={{ fontSize: 11.5, color: "var(--fg-subtle)" }}>
+                    Names matching the template's vars replace the value; new names are appended.
+                    Useful for tweaking <Code>POSTGRES_DB</Code>, <Code>MINIO_ROOT_USER</Code>, or adding custom config.
+                  </span>
+                  {envRows.length === 0 ? (
+                    <div style={{ fontSize: 12, color: "var(--fg-subtle)" }}>No overrides yet.</div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {envRows.map((row, idx) => {
+                        const nameInvalid =
+                          row.name.trim() !== "" && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(row.name);
+                        return (
+                          <div
+                            key={idx}
+                            style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 6 }}
+                          >
+                            <DhInput
+                              value={row.name}
+                              onChange={(v) =>
+                                setEnvRows((rows) =>
+                                  rows.map((r, i) => (i === idx ? { ...r, name: v } : r)),
+                                )
+                              }
+                              placeholder="NAME"
+                              mono
+                              error={nameInvalid || undefined}
+                            />
+                            <DhInput
+                              value={row.value}
+                              onChange={(v) =>
+                                setEnvRows((rows) =>
+                                  rows.map((r, i) => (i === idx ? { ...r, value: v } : r)),
+                                )
+                              }
+                              placeholder="value"
+                              mono
+                            />
+                            <DhIconButton
+                              name="trash"
+                              title="Remove"
+                              onClick={() =>
+                                setEnvRows((rows) => rows.filter((_, i) => i !== idx))
+                              }
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div>
+                    <DhButton
+                      size="sm"
+                      icon="plus"
+                      onClick={() => setEnvRows((rows) => [...rows, { name: "", value: "" }])}
+                    >
+                      Add variable
+                    </DhButton>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </DhCard>
       )}
@@ -206,6 +303,7 @@ export default function NewInstanceClient({ initialTemplate }: { initialTemplate
               name: instanceName,
               templateRef: selectedTemplate!,
               storage: storageOverride || undefined,
+              envOverrides: trimmedEnvRows.length > 0 ? trimmedEnvRows : undefined,
             })
           }
         >
