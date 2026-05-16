@@ -1,72 +1,129 @@
-# Default values for devhub.
+# Default values for the devhub umbrella chart.
+#
+# Each subchart has its own values.yaml under charts/<name>/values.yaml.
+# This file overrides them via the subchart name as the top-level key.
+# Toggle a component off with `<name>.enabled=false`.
+#
+# Config secrets (Nextcloud-style): each subchart that consumes env from a
+# Secret has a `config:` block with inline plaintext values AND a nested
+# `existingSecret:` block that, when enabled, switches the Deployment to read
+# per-env-var from an externally-managed Secret using configurable key names.
 
-image:
-  repository: ghcr.io/srkn0/devhub-operator
-  # tag defaults to .Chart.AppVersion if empty.
-  tag: ""
-  pullPolicy: IfNotPresent
+operator:
+  enabled: true
 
-# replicaCount for the operator deployment. Single replica is recommended;
-# the operator uses leader election when scaled up.
-replicaCount: 1
+  image:
+    repository: ghcr.io/srkn0/devhub-operator
+    tag: ""  # defaults to .Chart.AppVersion
+    pullPolicy: IfNotPresent
 
-# Resources for the operator pod.
-resources:
-  limits:
-    cpu: 500m
-    memory: 256Mi
-  requests:
-    cpu: 50m
-    memory: 64Mi
+  replicaCount: 1
 
-# Gateway API routing for HTTP services — admin-provided.
-# The chart does NOT create Gateway, Certificate, or TLS Secret resources.
-# TCP backing services (postgres, mysql, redis, mongodb) are intentionally
-# ClusterIP-only and reached from workspaces via in-cluster Service DNS.
-routing:
-  # baseDomain is the host suffix used to construct route hostnames.
-  # REQUIRED. Example: "apps.example.com"
-  baseDomain: ""
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 50m
+      memory: 64Mi
 
-  # hostnameTemplate is a Go template evaluated with { .Name, .Namespace, .BaseDomain }
-  # that produces the hostname for each HTTPRoute. The default uses a hyphen
-  # so a single-level wildcard cert (e.g. *.apps.example.com) covers every dev
-  # namespace.
-  hostnameTemplate: "{{ .Name }}-{{ .Namespace }}.{{ .BaseDomain }}"
+  # Gateway API routing for HTTP services — admin-provided.
+  # The chart does NOT create Gateway, Certificate, or TLS Secret resources.
+  # TCP backing services (postgres, mysql, redis, mongodb) are intentionally
+  # ClusterIP-only and reached from workspaces via in-cluster Service DNS.
+  routing:
+    # baseDomain is the host suffix used to construct route hostnames.
+    # REQUIRED to enable auto-exposure. Example: "apps.example.com"
+    baseDomain: ""
+    hostnameTemplate: "{{ .Name }}-{{ .Namespace }}.{{ .BaseDomain }}"
+    http:
+      parentRefs: []
+        # - name: traefik-gateway
+        #   namespace: traefik
+        #   sectionName: https
 
-  # HTTP routes attach to one or more pre-existing Gateways via these parentRefs.
-  http:
-    parentRefs: []
-      # - name: traefik-gateway
-      #   namespace: traefik
-      #   sectionName: https
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
 
-# nameOverride / fullnameOverride for chart naming.
+  leaderElection:
+    enabled: true
+
+  podSecurityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+server:
+  enabled: true
+  serviceAccountName: devhub-server
+  replicaCount: 1
+  image:
+    repository: ghcr.io/srkn0/devhub-server
+    tag: ""  # defaults to .Chart.AppVersion
+    pullPolicy: IfNotPresent
+  imagePullSecrets: []
+
+  # Inline plaintext env. Used when existingSecret.enabled is false; the chart
+  # renders a Secret named <release>-server-config from these values.
+  config:
+    databaseUrl: ""
+    betterAuthSecret: ""
+    betterAuthUrl: ""
+    corsOrigin: ""
+
+    ## Use an existing Secret instead of the inline values above.
+    existingSecret:
+      enabled: false
+      # secretName: devhub-config
+      databaseUrlKey: DATABASE_URL
+      betterAuthSecretKey: BETTER_AUTH_SECRET
+      betterAuthUrlKey: BETTER_AUTH_URL
+      corsOriginKey: CORS_ORIGIN
+
+  service:
+    type: ClusterIP
+    port: 3000
+  resources: {}
+
+web:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: ghcr.io/srkn0/devhub-web
+    tag: ""  # defaults to .Chart.AppVersion
+    pullPolicy: IfNotPresent
+  imagePullSecrets: []
+
+  config:
+    nextPublicServerUrl: ""
+
+    ## Use an existing Secret instead of the inline value above.
+    existingSecret:
+      enabled: false
+      # secretName: devhub-config
+      nextPublicServerUrlKey: NEXT_PUBLIC_SERVER_URL
+
+  # Optional extra env vars (e.g. ALLOWED_DEV_ORIGIN).
+  extraEnv: []
+    # - name: ALLOWED_DEV_ORIGIN
+    #   value: devhub.example.com
+  service:
+    type: ClusterIP
+    port: 3000
+  resources: {}
+
+# umbrella-level overrides
 nameOverride: ""
 fullnameOverride: ""
-
-# serviceAccount config for the operator.
-serviceAccount:
-  create: true
-  name: ""
-  annotations: {}
-
-# Pod-level security and scheduling.
-podSecurityContext:
-  runAsNonRoot: true
-  seccompProfile:
-    type: RuntimeDefault
-
-securityContext:
-  allowPrivilegeEscalation: false
-  capabilities:
-    drop:
-      - ALL
-
-nodeSelector: {}
-tolerations: []
-affinity: {}
-
-# Leader election (recommended for production)
-leaderElection:
-  enabled: true

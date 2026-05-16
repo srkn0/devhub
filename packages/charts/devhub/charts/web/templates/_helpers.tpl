@@ -1,14 +1,8 @@
-{{/*
-Expand the name of the chart.
-*/}}
-{{- define "devhub.name" -}}
+{{- define "web.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{/*
-Create a default fully qualified app name.
-*/}}
-{{- define "devhub.fullname" -}}
+{{- define "web.fullname" -}}
 {{- if .Values.fullnameOverride -}}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
@@ -21,42 +15,23 @@ Create a default fully qualified app name.
 {{- end -}}
 {{- end -}}
 
-{{/*
-Chart label
-*/}}
-{{- define "devhub.chart" -}}
+{{- define "web.chart" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{/*
-Common labels
-*/}}
-{{- define "devhub.labels" -}}
-app.kubernetes.io/name: {{ include "devhub.name" . }}
-helm.sh/chart: {{ include "devhub.chart" . }}
+{{- define "web.labels" -}}
+app.kubernetes.io/name: {{ include "web.name" . }}
+helm.sh/chart: {{ include "web.chart" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
-app.kubernetes.io/component: operator
+app.kubernetes.io/component: web
 {{- if .Chart.AppVersion }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
 {{- end -}}
 
-{{/*
-Selector labels
-*/}}
-{{- define "devhub.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "devhub.name" . }}
+{{- define "web.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "web.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
-{{- end -}}
-
-{{/*
-ServiceAccount name
-*/}}
-{{- define "devhub.serviceAccountName" -}}
-{{- if .Values.serviceAccount.create -}}
-{{- default (include "devhub.fullname" .) .Values.serviceAccount.name -}}
-{{- else -}}
-{{- default "default" .Values.serviceAccount.name -}}
-{{- end -}}
+app.kubernetes.io/component: web
 {{- end -}}

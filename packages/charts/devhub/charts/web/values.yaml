@@ -1,0 +1,29 @@
+enabled: true
+
+replicaCount: 1
+
+image:
+  repository: ghcr.io/srkn0/devhub-web
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Web only needs NEXT_PUBLIC_SERVER_URL. Same pattern as the server subchart:
+# inline value vs reference an existing Secret.
+config:
+  nextPublicServerUrl: ""
+
+  existingSecret:
+    enabled: false
+    # secretName: devhub-config
+    nextPublicServerUrlKey: NEXT_PUBLIC_SERVER_URL
+
+# Optional extra env vars (e.g. ALLOWED_DEV_ORIGIN).
+extraEnv: []
+
+service:
+  type: ClusterIP
+  port: 3000
+
+resources: {}

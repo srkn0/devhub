@@ -1,51 +1,69 @@
-devhub operator installed.
+devhub installed.
 
-Next steps:
+Enabled components:
+  operator:  {{ .Values.operator.enabled }}
+  server:    {{ .Values.server.enabled }}
+  web:       {{ .Values.web.enabled }}
 
-1. Verify the operator is running:
-   kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+Verify the pods are running:
+  kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
 
-{{- if not .Values.routing.baseDomain }}
+{{- if .Values.operator.enabled }}
 
-2. Auto-exposure via Gateway API is DISABLED (routing.baseDomain is empty).
-   To enable, upgrade the release with:
+OPERATOR
+{{- if not .Values.operator.routing.baseDomain }}
+  Auto-exposure via Gateway API is DISABLED (operator.routing.baseDomain is empty).
+  To enable, upgrade the release with:
 
-     routing.baseDomain=<your-domain>
-     routing.http.parentRefs[0].name=<gateway-name>
-     routing.http.parentRefs[0].namespace=<gateway-namespace>
-     routing.http.parentRefs[0].sectionName=<listener-name>
+    operator.routing.baseDomain=<your-domain>
+    operator.routing.http.parentRefs[0].name=<gateway-name>
+    operator.routing.http.parentRefs[0].namespace=<gateway-namespace>
+    operator.routing.http.parentRefs[0].sectionName=<listener-name>
 
-   See the chart README for full prerequisites (Gateway, TLS, listener
-   allowedRoutes config, namespace labels).
+  See the chart README for prerequisites (Gateway, TLS, listener allowedRoutes
+  config, namespace labels).
 {{- else }}
-
-2. Routing is configured:
-     baseDomain:      {{ .Values.routing.baseDomain }}
-     httpParentRefs:  {{ len .Values.routing.http.parentRefs }}
-
-   HTTP services (workspaces, minio console, rabbitmq UI, etc.) get
-   HTTPRoutes under *.{{ .Values.routing.baseDomain }}. TCP backing
-   services (postgres, mysql, redis, mongodb) stay ClusterIP-only and
-   are reached from inside the workspace via Service DNS.
-
-   Make sure the admin prerequisites are in place:
-
-   a) Configure each Gateway listener with allowedRoutes covering dev
-      namespaces. Easiest: `from: All`. For tighter control, use a
-      label Selector matching devhub.srkn.me/dev-namespace=true.
-
-   b) Provide a TLS cert for the listener. The chart does NOT create
-      Certificates or Secrets — that's your responsibility. Any source
-      works (pre-provisioned wildcard, cert-manager DNS-01, external CA).
-
-3. Create a DeveloperEnvironment to provision a developer namespace:
-
-     apiVersion: devhub.srkn.me/v1alpha1
-     kind: DeveloperEnvironment
-     metadata:
-       name: alice
-     spec:
-       ownerEmail: alice@example.com
-
-   The dev namespace will be labeled devhub.srkn.me/dev-namespace=true.
+  Routing:
+    baseDomain:      {{ .Values.operator.routing.baseDomain }}
+    httpParentRefs:  {{ len .Values.operator.routing.http.parentRefs }}
 {{- end }}
+{{- end }}
+
+{{- if .Values.server.enabled }}
+
+SERVER
+  ClusterIP Service: {{ .Release.Name }}-server:{{ .Values.server.service.port }}
+{{- if .Values.server.config.existingSecret.enabled }}
+  Env wired per-key from existing Secret: {{ .Values.server.config.existingSecret.secretName }}
+    Ensure this Secret exists with keys:
+      {{ .Values.server.config.existingSecret.databaseUrlKey }}
+      {{ .Values.server.config.existingSecret.betterAuthSecretKey }}
+      {{ .Values.server.config.existingSecret.betterAuthUrlKey }}
+      {{ .Values.server.config.existingSecret.corsOriginKey }}
+{{- else }}
+  Env loaded from chart-managed Secret: {{ .Release.Name }}-server-config
+    (populated from server.config.* inline values)
+{{- end }}
+  Routing (Ingress / HTTPRoute / IngressRoute) is BYO.
+{{- end }}
+
+{{- if .Values.web.enabled }}
+
+WEB
+  ClusterIP Service: {{ .Release.Name }}-web:{{ .Values.web.service.port }}
+{{- if .Values.web.config.existingSecret.enabled }}
+  NEXT_PUBLIC_SERVER_URL from existing Secret: {{ .Values.web.config.existingSecret.secretName }}/{{ .Values.web.config.existingSecret.nextPublicServerUrlKey }}
+{{- else }}
+  NEXT_PUBLIC_SERVER_URL from chart-managed Secret: {{ .Release.Name }}-web-config
+{{- end }}
+  Routing (Ingress / HTTPRoute / IngressRoute) is BYO.
+{{- end }}
+
+Create a DeveloperEnvironment to provision a developer namespace:
+
+  apiVersion: devhub.srkn.me/v1alpha1
+  kind: DeveloperEnvironment
+  metadata:
+    name: alice
+  spec:
+    ownerEmail: alice@example.com

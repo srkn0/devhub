@@ -1,0 +1,7 @@
+apiVersion: v2
+name: server
+description: devhub API server (Hono/tRPC) — protected ServiceAccount + ClusterRole + Deployment + Service. Reads env from a BYO config Secret.
+type: application
+kubeVersion: ">=1.29.0"
+version: 0.1.0
+appVersion: "0.1.0"

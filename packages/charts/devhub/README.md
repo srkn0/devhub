@@ -117,15 +117,15 @@ cookie domain behavior in your apps.
 ```bash
 helm upgrade --install devhub packages/charts/devhub \
   --namespace devhub-system --create-namespace \
-  --set routing.baseDomain=apps.example.com \
-  --set 'routing.http.parentRefs[0].name=traefik-gateway' \
-  --set 'routing.http.parentRefs[0].namespace=traefik' \
-  --set 'routing.http.parentRefs[0].sectionName=https'
+  --set operator.routing.baseDomain=apps.example.com \
+  --set 'operator.routing.http.parentRefs[0].name=traefik-gateway' \
+  --set 'operator.routing.http.parentRefs[0].namespace=traefik' \
+  --set 'operator.routing.http.parentRefs[0].sectionName=https'
 ```
 
 ## Hostname template
 
-`routing.hostnameTemplate` is a Go template with `{ .Name, .Namespace,
+`operator.routing.hostnameTemplate` is a Go template with `{ .Name, .Namespace,
 .BaseDomain }`. Default produces hostnames like `redis-alice.apps.example.com`
 so a single-level wildcard cert covers every dev namespace. You can override
 it (e.g. `{{ .Name }}.{{ .Namespace }}.{{ .BaseDomain }}`) if you have a
@@ -148,6 +148,6 @@ kubectl delete crd appinstances.devhub.srkn.me apptemplates.devhub.srkn.me \
 
 ## Values
 
-See [`values.yaml`](./values.yaml). Required: `routing.baseDomain` and
-`routing.http.parentRefs[]` to enable HTTP auto-exposure. Without these,
-the operator runs but creates no routes.
+See [`values.yaml`](./values.yaml). Required to enable HTTP auto-exposure:
+`operator.routing.baseDomain` and `operator.routing.http.parentRefs[]`.
+Without these, the operator runs but creates no routes.

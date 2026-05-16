@@ -1,0 +1,40 @@
+enabled: true
+
+serviceAccountName: devhub-server
+replicaCount: 1
+
+image:
+  repository: ghcr.io/srkn0/devhub-server
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Server config: inline values + optional reference to an existing Secret.
+#
+# When `config.existingSecret.enabled=false` (the chart-managed path), the
+# chart renders a Secret named <release-fullname>-config from `config.*`
+# values and mounts it via envFrom on the server container.
+#
+# When `config.existingSecret.enabled=true`, the chart skips the Secret and
+# wires each env var via valueFrom.secretKeyRef into the existing Secret,
+# using the per-key names below.
+config:
+  databaseUrl: ""
+  betterAuthSecret: ""
+  betterAuthUrl: ""
+  corsOrigin: ""
+
+  existingSecret:
+    enabled: false
+    # secretName: devhub-config
+    databaseUrlKey: DATABASE_URL
+    betterAuthSecretKey: BETTER_AUTH_SECRET
+    betterAuthUrlKey: BETTER_AUTH_URL
+    corsOriginKey: CORS_ORIGIN
+
+service:
+  type: ClusterIP
+  port: 3000
+
+resources: {}

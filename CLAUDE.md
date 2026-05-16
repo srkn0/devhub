@@ -60,7 +60,7 @@ Auto-exposure is HTTP-only and opt-in per AppTemplate via `spec.expose: { httpPo
 
 The operator creates `HTTPRoute` resources in each dev namespace. They attach cross-namespace to admin-provided Gateway(s) via `parentRefs`. The Helm chart is strictly **BYO**: it never creates `Gateway`, `Certificate`, or TLS `Secret` resources. The admin's Gateway listener config determines TLS — whatever wildcard or per-host cert it terminates is what users get.
 
-Config flow: `Helm values → ConfigMap → operator (--routing-config) → controllers`. Key values: `routing.baseDomain` (required), `routing.hostnameTemplate` (Go template with `{ .Name, .Namespace, .BaseDomain }` — default produces hostnames like `redis-alice.apps.example.com` so a single-level wildcard cert covers all dev namespaces), `routing.http.parentRefs[]`.
+Config flow: `Helm values → ConfigMap → operator (--routing-config) → controllers`. Key values: `operator.routing.baseDomain` (required), `operator.routing.hostnameTemplate` (Go template with `{ .Name, .Namespace, .BaseDomain }` — default produces hostnames like `redis-alice.apps.example.com` so a single-level wildcard cert covers all dev namespaces), `operator.routing.http.parentRefs[]`.
 
 The admin's Gateway listener should permit dev namespaces. `from: All` is easiest; for tighter control use a Selector matching `devhub.srkn.me/dev-namespace: "true"` (the operator labels each dev namespace it creates). The dev-namespace NetworkPolicy is **egress-only** (blocks pods from reaching arbitrary cluster-internal services, allows DNS + HTTPS out + same-namespace pod-to-pod) — ingress is unrestricted, so Traefik reaches workspace/app pods directly. No `ReferenceGrant` needed — routes reference Services in the same namespace.
 
@@ -99,12 +99,12 @@ pnpm build
 
 # Render / lint the Helm chart
 helm lint packages/charts/devhub
-helm template devhub packages/charts/devhub --set routing.baseDomain=apps.example.com ...
+helm template devhub packages/charts/devhub --set operator.routing.baseDomain=apps.example.com ...
 ```
 
 ## Distribution
 
-The operator ships as a Helm chart at `packages/charts/devhub/`. It is strictly BYO for networking — see the chart README for prerequisites (Gateway, TLS, listener `allowedRoutes`, namespace labels).
+The full stack ships as a Helm umbrella chart at `packages/charts/devhub/` with three subcharts: `operator`, `server`, `web`. Each can be toggled via `<name>.enabled`. Shared config lives in a Secret named by `global.configSecretName` (default `devhub-config`) — either pre-create it or set `secret.create=true` and supply `secret.values`. Strictly BYO for cluster networking — see the chart README for prerequisites (Gateway, TLS, listener `allowedRoutes`, namespace labels).
 
 ## Delivery Slices
 

@@ -1,10 +1,10 @@
 apiVersion: v2
 name: devhub
 description: |
-  devhub — a Kubernetes developer self-service platform. Installs the devhub
-  operator (CRDs + controller) which auto-provisions developer namespaces,
-  backing services from a template catalog, and code-server workspaces,
-  exposing them via admin-provided Gateway API routes.
+  devhub — a Kubernetes developer self-service platform. Umbrella chart that
+  bundles three subcharts: the operator (CRDs + controllers), the API server
+  (Hono/tRPC) and the web UI (Next.js). Override per-component values under
+  `operator:`, `server:`, and `web:` keys.
 type: application
 kubeVersion: ">=1.29.0"
 version: 0.1.0
@@ -18,3 +18,14 @@ sources:
   - https://github.com/srkn0/devhub
 maintainers:
   - name: devhub maintainers
+
+dependencies:
+  - name: operator
+    version: 0.1.0
+    condition: operator.enabled
+  - name: server
+    version: 0.1.0
+    condition: server.enabled
+  - name: web
+    version: 0.1.0
+    condition: web.enabled
