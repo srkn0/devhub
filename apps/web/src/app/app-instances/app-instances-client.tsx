@@ -1,31 +1,52 @@
 "use client";
 
-import { Button } from "@devhub/ui/components/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@devhub/ui/components/card";
+import { CopyButton } from "@devhub/ui/components/copy-button";
+import { EmptyState, Tag } from "@devhub/ui/components/dh-atoms";
+import { DhButton } from "@devhub/ui/components/dh-button";
+import { DhCard } from "@devhub/ui/components/dh-card";
+import { DhInput } from "@devhub/ui/components/dh-input";
+import { DhModal } from "@devhub/ui/components/dh-modal";
+import { FilterChips } from "@devhub/ui/components/filter-chips";
+import { Icon } from "@devhub/ui/components/icon";
+import { PageHeader } from "@devhub/ui/components/page-header";
+import { PhasePill } from "@devhub/ui/components/phase-pill";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Check, Copy, ExternalLink, Loader2, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
 import { trpc } from "@/utils/trpc";
 
-const PHASE_COLORS: Record<string, string> = {
-  Ready: "text-green-600",
-  Provisioning: "text-yellow-600",
-  Failed: "text-destructive",
-  Terminating: "text-muted-foreground",
-  Unknown: "text-muted-foreground",
+type PhaseFilter = "All" | "Ready" | "Provisioning" | "Failed";
+const PHASE_OPTIONS: readonly PhaseFilter[] = ["All", "Ready", "Provisioning", "Failed"] as const;
+
+// preset → (icon, hue) for the colored avatar on each card.
+const PRESET_VIS: Record<string, { icon: string; hue: number }> = {
+  postgres: { icon: "database", hue: 250 },
+  mysql: { icon: "database", hue: 70 },
+  mongodb: { icon: "database", hue: 145 },
+  redis: { icon: "zap", hue: 25 },
+  nats: { icon: "activity", hue: 200 },
+  rabbitmq: { icon: "shuffle", hue: 30 },
+  elasticsearch: { icon: "layers", hue: 80 },
+  minio: { icon: "cube", hue: 30 },
 };
 
-export default function AppInstancesClient({
-  session,
-}: {
-  session: typeof authClient.$Infer.Session;
-}) {
-  const activeOrgId = (session.session as any).activeOrganizationId;
-  const instances = useQuery(trpc.appInstance.list.queryOptions());
+export default function AppInstancesClient() {
+  const { data: session } = authClient.useSession();
+  const activeOrgId = session?.session?.activeOrganizationId;
+
+  const instances = useQuery({
+    ...trpc.appInstance.list.queryOptions(),
+    enabled: !!activeOrgId,
+    refetchInterval: (q) => {
+      const data = q.state.data as { phase: string }[] | undefined;
+      return data?.some((i) => i.phase === "Provisioning") ? 5000 : 30000;
+    },
+  });
+  const templates = useQuery(trpc.appTemplate.list.queryOptions());
 
   const deleteMutation = useMutation(
     trpc.appInstance.delete.mutationOptions({
@@ -37,157 +58,244 @@ export default function AppInstancesClient({
     }),
   );
 
+  const [q, setQ] = useState("");
+  const [phaseFilter, setPhaseFilter] = useState<PhaseFilter>("All");
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+
+  const presetByTemplateRef = useMemo(() => {
+    const map: Record<string, string | undefined> = {};
+    templates.data?.forEach((t) => {
+      if (t.sourceType === "builtin" && t.preset) map[t.name] = t.preset;
+    });
+    return map;
+  }, [templates.data]);
+
+  const filtered = useMemo(() => {
+    const data = instances.data ?? [];
+    return data.filter((i) => {
+      if (q && !i.name.toLowerCase().includes(q.toLowerCase()) && !i.templateRef.toLowerCase().includes(q.toLowerCase())) {
+        return false;
+      }
+      if (phaseFilter !== "All" && i.phase !== phaseFilter) return false;
+      return true;
+    });
+  }, [instances.data, q, phaseFilter]);
+
+  const counts = useMemo(() => {
+    const data = instances.data ?? [];
+    return {
+      All: data.length,
+      Ready: data.filter((i) => i.phase === "Ready").length,
+      Provisioning: data.filter((i) => i.phase === "Provisioning").length,
+      Failed: data.filter((i) => i.phase === "Failed").length,
+    } as Record<PhaseFilter, number>;
+  }, [instances.data]);
+
   if (!activeOrgId) {
     return (
-      <div className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">
-        <p className="mb-2">No active environment selected.</p>
-        <p className="text-sm">
-          Switch to an environment using the selector in the header.
-        </p>
-      </div>
-    );
-  }
-
-  if (instances.isLoading) {
-    return (
-      <div className="flex items-center gap-2 text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-      </div>
+      <DhCard padding={36}>
+        <EmptyState
+          icon="server"
+          title="No active environment"
+          body="Switch to one using the selector in the sidebar, or create your own."
+          action={
+            <Link href="/onboarding" style={{ textDecoration: "none" }}>
+              <DhButton variant="primary" icon="plus">
+                Get started
+              </DhButton>
+            </Link>
+          }
+        />
+      </DhCard>
     );
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">App Instances</h2>
-        <Link href="/instances/new">
-          <Button>
-            <Plus className="mr-2 h-4 w-4" /> Deploy App
-          </Button>
-        </Link>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <PageHeader
+        title="App instances"
+        subtitle="Backing services running in your environment."
+        actions={
+          <>
+            <Tag icon="server">{instances.data?.length ?? 0} total</Tag>
+            <Link href="/app-instances/new" style={{ textDecoration: "none" }}>
+              <DhButton variant="primary" icon="plus">
+                Deploy app
+              </DhButton>
+            </Link>
+          </>
+        }
+      />
+
+      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        <DhInput
+          value={q}
+          onChange={setQ}
+          placeholder="Search by name or template…"
+          prefix={<Icon name="search" size={14} />}
+          containerStyle={{ flex: 1, maxWidth: 360 }}
+        />
+        <FilterChips options={PHASE_OPTIONS} value={phaseFilter} onChange={setPhaseFilter} counts={counts} />
       </div>
 
-      {instances.data?.length === 0 && (
-        <div className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">
-          <p className="mb-2">No apps deployed yet.</p>
-          <Link href="/instances/new">
-            <Button variant="outline" size="sm">Deploy your first app</Button>
-          </Link>
+      {instances.isLoading ? (
+        <DhCard padding={32}>
+          <EmptyState icon="server" title="Loading…" />
+        </DhCard>
+      ) : filtered.length === 0 ? (
+        <DhCard padding={36}>
+          <EmptyState
+            icon="server"
+            title="No app instances yet"
+            body="Deploy your first backing service from the catalog."
+            action={
+              <Link href="/app-instances/new" style={{ textDecoration: "none" }}>
+                <DhButton variant="primary" icon="plus">
+                  Deploy app
+                </DhButton>
+              </Link>
+            }
+          />
+        </DhCard>
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 14 }}>
+          {filtered.map((inst) => (
+            <InstanceTile
+              key={inst.name}
+              inst={inst}
+              preset={presetByTemplateRef[inst.templateRef]}
+              onDeleteClick={() => setConfirmDelete(inst.name)}
+            />
+          ))}
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {instances.data?.map((inst) => (
-          <Card key={inst.name}>
-            <CardHeader className="flex flex-row items-start justify-between pb-2">
-              <div>
-                <CardTitle className="text-base">{inst.name}</CardTitle>
-                <p className="text-xs text-muted-foreground">{inst.templateRef}</p>
-              </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => deleteMutation.mutate({ name: inst.name })}
-              >
-                <Trash2 className="h-4 w-4 text-destructive" />
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`text-sm font-medium ${PHASE_COLORS[inst.phase] ?? PHASE_COLORS.Unknown}`}
-                >
-                  {inst.phase}
-                </span>
-                {inst.credentialsSecret && (
-                  <CredentialsButton name={inst.name} />
-                )}
-              </div>
-              {inst.connectionURL && (
-                <ConnectionRow label="Connect" value={inst.connectionURL} />
-              )}
-              {inst.url && (
-                <ConnectionRow label="Open" value={inst.url} href={inst.url} />
-              )}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function ConnectionRow({
-  label,
-  value,
-  href,
-}: {
-  label: string;
-  value: string;
-  href?: string;
-}) {
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      toast.error("Copy failed");
-    }
-  }
-
-  return (
-    <div className="flex items-center gap-1 text-xs">
-      <span className="shrink-0 text-muted-foreground">{label}:</span>
-      {href ? (
-        <a
-          href={href}
-          target="_blank"
-          rel="noreferrer"
-          className="flex-1 truncate font-mono text-primary underline"
-          title={value}
-        >
-          {value}
-        </a>
-      ) : (
-        <code className="flex-1 truncate font-mono" title={value}>
-          {value}
-        </code>
-      )}
-      <button
-        type="button"
-        onClick={copy}
-        aria-label="Copy"
-        className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+      <DhModal
+        open={!!confirmDelete}
+        onClose={() => setConfirmDelete(null)}
+        title="Delete instance?"
+        width={420}
+        footer={
+          <>
+            <DhButton onClick={() => setConfirmDelete(null)}>Cancel</DhButton>
+            <DhButton
+              variant="danger"
+              icon="trash"
+              onClick={() => {
+                if (confirmDelete) deleteMutation.mutate({ name: confirmDelete });
+                setConfirmDelete(null);
+              }}
+            >
+              Delete
+            </DhButton>
+          </>
+        }
       >
-        {copied ? <Check className="h-3 w-3 text-green-600" /> : <Copy className="h-3 w-3" />}
-      </button>
+        <p style={{ margin: 0, fontSize: 13, color: "var(--fg-muted)", lineHeight: 1.5 }}>
+          Permanently delete <strong style={{ color: "var(--fg)", fontFamily: "var(--font-mono)" }}>{confirmDelete}</strong>{" "}
+          and its associated Deployment, Service, PVC, and credentials secret. This can&rsquo;t be undone.
+        </p>
+      </DhModal>
     </div>
   );
 }
 
-function CredentialsButton({ name }: { name: string }) {
-  const [show, setShow] = useState(false);
-  const creds = useQuery({
-    ...trpc.appInstance.getCredentials.queryOptions({ name }),
-    enabled: show,
-  });
+interface Instance {
+  name: string;
+  templateRef: string;
+  phase: string;
+  url: string;
+  connectionURL: string;
+  credentialsSecret: string;
+}
+
+function InstanceTile({
+  inst,
+  preset,
+  onDeleteClick,
+}: {
+  inst: Instance;
+  preset?: string;
+  onDeleteClick: () => void;
+}) {
+  const router = useRouter();
+  const vis = (preset && PRESET_VIS[preset]) || { icon: "server", hue: 270 };
 
   return (
-    <div>
-      <Button variant="outline" size="sm" onClick={() => setShow((s) => !s)}>
-        <ExternalLink className="mr-1 h-3 w-3" />
-        {show ? "Hide" : "Credentials"}
-      </Button>
-      {show && creds.data && (
-        <pre className="mt-2 max-h-40 overflow-auto rounded bg-muted p-2 text-xs">
-          {Object.entries(creds.data)
-            .map(([k, v]) => `${k}=${v}`)
-            .join("\n")}
-        </pre>
+    <DhCard
+      padding={14}
+      interactive
+      onClick={() => router.push(`/app-instances/${encodeURIComponent(inst.name)}` as never)}
+      style={{ display: "flex", flexDirection: "column", gap: 10 }}
+    >
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+        <div
+          style={{
+            width: 32,
+            height: 32,
+            borderRadius: 8,
+            flexShrink: 0,
+            background: `oklch(0.62 0.13 ${vis.hue} / 0.13)`,
+            color: `oklch(0.5 0.18 ${vis.hue})`,
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Icon name={vis.icon} size={16} />
+        </div>
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+          <span style={{ fontSize: 13.5, fontWeight: 600, letterSpacing: "-0.01em" }}>{inst.name}</span>
+          <span style={{ fontSize: 11.5, color: "var(--fg-subtle)", fontFamily: "var(--font-mono)" }}>
+            {inst.templateRef}
+          </span>
+        </div>
+        <PhasePill phase={inst.phase} size="sm" showDot />
+      </div>
+
+      {inst.connectionURL && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }} onClick={(e) => e.stopPropagation()}>
+          <code
+            style={{
+              flex: 1,
+              minWidth: 0,
+              fontSize: 11,
+              fontFamily: "var(--font-mono)",
+              color: "var(--fg-muted)",
+              padding: "5px 8px",
+              background: "var(--bg-sunken)",
+              border: "1px solid var(--border)",
+              borderRadius: 5,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+            title={inst.connectionURL}
+          >
+            {inst.connectionURL}
+          </code>
+          <CopyButton text={inst.connectionURL} size={13} />
+        </div>
       )}
-    </div>
+
+      <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }} onClick={(e) => e.stopPropagation()}>
+        {inst.url && (
+          <a
+            href={inst.url}
+            target="_blank"
+            rel="noreferrer"
+            style={{ display: "inline-flex", textDecoration: "none" }}
+            title="Open external URL"
+          >
+            <DhButton size="sm" icon="external">
+              Open
+            </DhButton>
+          </a>
+        )}
+        <DhButton size="sm" variant="ghost" icon="trash" onClick={onDeleteClick} title="Delete">
+          {" "}
+        </DhButton>
+      </div>
+    </DhCard>
   );
 }

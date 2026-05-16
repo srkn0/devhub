@@ -9,11 +9,5 @@ export default async function WorkspacesPage() {
     fetchOptions: { headers: await headers(), throw: true },
   });
   if (!session?.user) redirect("/login");
-
-  return (
-    <div className="p-6">
-      <h1 className="mb-4 text-2xl font-bold">Workspaces</h1>
-      <WorkspacesClient />
-    </div>
-  );
+  return <WorkspacesClient />;
 }

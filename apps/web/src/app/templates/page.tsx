@@ -9,12 +9,5 @@ export default async function TemplatesPage() {
     fetchOptions: { headers: await headers(), throw: true },
   });
   if (!session?.user) redirect("/login");
-  if ((session.user as { role?: string }).role !== "admin") redirect("/");
-
-  return (
-    <div className="p-6">
-      <h1 className="mb-4 text-2xl font-bold">App Templates</h1>
-      <TemplatesClient />
-    </div>
-  );
+  return <TemplatesClient />;
 }

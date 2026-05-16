@@ -7,20 +7,8 @@ import AppInstancesClient from "./app-instances-client";
 
 export default async function AppInstancesPage() {
   const session = await authClient.getSession({
-    fetchOptions: {
-      headers: await headers(),
-      throw: true,
-    },
+    fetchOptions: { headers: await headers(), throw: true },
   });
-
-  if (!session?.user) {
-    redirect("/login");
-  }
-
-  return (
-    <div>
-      <h1>App Instances</h1>
-      <AppInstancesClient session={session} />
-    </div>
-  );
+  if (!session?.user) redirect("/login");
+  return <AppInstancesClient />;
 }

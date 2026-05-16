@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 
 import { authClient } from "@/lib/auth-client";
 
-import HomeOverview from "./home-overview";
+import { Dashboard } from "./dashboard";
 
 export default async function Home() {
   const session = await authClient.getSession({
@@ -17,11 +17,5 @@ export default async function Home() {
     redirect("/login");
   }
 
-  return (
-    <div>
-      <h1>Home</h1>
-      <p>Welcome {session.user.name}</p>
-      <HomeOverview session={session} />
-    </div>
-  );
+  return <Dashboard />;
 }

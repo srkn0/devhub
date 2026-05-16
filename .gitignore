@@ -52,3 +52,7 @@ temp
 
 # DevSpace
 .devspace
+
+# Design artifacts — bulky and reproducible from the zip
+docs/design/devhub-dashboard/
+docs/design/*.zip

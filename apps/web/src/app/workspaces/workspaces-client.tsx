@@ -1,32 +1,42 @@
 "use client";
 
-import { Button } from "@devhub/ui/components/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@devhub/ui/components/card";
-import { Input } from "@devhub/ui/components/input";
-import { Label } from "@devhub/ui/components/label";
+import { EmptyState, Tag } from "@devhub/ui/components/dh-atoms";
+import { DhButton, DhIconButton } from "@devhub/ui/components/dh-button";
+import { DhCard } from "@devhub/ui/components/dh-card";
+import { DhInput } from "@devhub/ui/components/dh-input";
+import { DhModal } from "@devhub/ui/components/dh-modal";
+import { FilterChips } from "@devhub/ui/components/filter-chips";
+import { Icon } from "@devhub/ui/components/icon";
+import { PageHeader } from "@devhub/ui/components/page-header";
+import { PhasePill } from "@devhub/ui/components/phase-pill";
+import { relTime } from "@devhub/ui/lib/time";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Loader2, Plus, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { trpc } from "@/utils/trpc";
 
-export default function WorkspacesClient() {
-  const [showModal, setShowModal] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [repos, setRepos] = useState<{ id: string; url: string }[]>([{ id: "0", url: "" }]);
-  const [sshKey, setSshKey] = useState("");
+type PhaseFilter = "All" | "Ready" | "Provisioning" | "Failed";
+const PHASE_OPTIONS: readonly PhaseFilter[] = ["All", "Ready", "Provisioning", "Failed"] as const;
 
-  const workspaces = useQuery(trpc.workspace.list.queryOptions());
+export default function WorkspacesClient() {
+  const router = useRouter();
+  const workspaces = useQuery({
+    ...trpc.workspace.list.queryOptions(),
+    refetchInterval: (q) => {
+      const data = q.state.data as { phase: string }[] | undefined;
+      return data?.some((w) => w.phase === "Provisioning") ? 5000 : 30000;
+    },
+  });
 
   const createMutation = useMutation(
     trpc.workspace.create.mutationOptions({
       onSuccess: () => {
         workspaces.refetch();
-        setShowModal(false);
+        setNewOpen(false);
         resetForm();
-        toast.success("Workspace created");
+        toast.success("Workspace creating…");
       },
       onError: (err) => toast.error(err.message),
     }),
@@ -37,238 +47,316 @@ export default function WorkspacesClient() {
       onSuccess: (_, vars) => {
         workspaces.refetch();
         setConfirmDelete(null);
-        toast.success(`Workspace "${vars.name}" deleted`);
+        toast.success(`Deleted ${vars.name}`);
       },
       onError: (err) => toast.error(err.message),
     }),
   );
 
+  const [newOpen, setNewOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [phaseFilter, setPhaseFilter] = useState<PhaseFilter>("All");
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+
+  // Create form state
+  const [name, setName] = useState("");
+  const [repos, setRepos] = useState<string[]>([""]);
+  const [sshKey, setSshKey] = useState("");
   function resetForm() {
     setName("");
-    setRepos([{ id: "0", url: "" }]);
+    setRepos([""]);
     setSshKey("");
   }
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const filteredRepos = repos.filter((r) => r.url.trim() !== "").map((r) => r.url);
-    createMutation.mutate({ name, repos: filteredRepos, sshKey: sshKey.trim() || undefined });
+  function submitCreate() {
+    if (!name) return;
+    createMutation.mutate({
+      name,
+      repos: repos.map((r) => r.trim()).filter((r) => r.length > 0),
+      sshKey: sshKey.trim() || undefined,
+    });
   }
 
+  const filtered = useMemo(() => {
+    const data = workspaces.data ?? [];
+    return data.filter((w) => {
+      if (q && !w.name.toLowerCase().includes(q.toLowerCase()) && !w.repos.some((r) => r.includes(q))) {
+        return false;
+      }
+      if (phaseFilter !== "All" && w.phase !== phaseFilter) return false;
+      return true;
+    });
+  }, [workspaces.data, q, phaseFilter]);
+
+  const counts = useMemo(() => {
+    const data = workspaces.data ?? [];
+    return {
+      All: data.length,
+      Ready: data.filter((w) => w.phase === "Ready").length,
+      Provisioning: data.filter((w) => w.phase === "Provisioning").length,
+      Failed: data.filter((w) => w.phase === "Failed").length,
+    } as Record<PhaseFilter, number>;
+  }, [workspaces.data]);
+
   return (
-    <>
-      <div className="mb-4 flex justify-end">
-        <Button onClick={() => setShowModal(true)}>
-          <Plus className="mr-2 h-4 w-4" /> New Workspace
-        </Button>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <PageHeader
+        title="Workspaces"
+        subtitle="Cloud IDEs with your repos cloned and ready."
+        actions={
+          <DhButton variant="primary" icon="plus" onClick={() => setNewOpen(true)}>
+            New workspace
+          </DhButton>
+        }
+      />
+
+      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        <DhInput
+          value={q}
+          onChange={setQ}
+          placeholder="Search by name or repo…"
+          prefix={<Icon name="search" size={14} />}
+          containerStyle={{ flex: 1, maxWidth: 360 }}
+        />
+        <FilterChips options={PHASE_OPTIONS} value={phaseFilter} onChange={setPhaseFilter} counts={counts} />
       </div>
 
-      {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <Card className="w-full max-w-lg">
-            <CardHeader>
-              <CardTitle>Create Workspace</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <Label htmlFor="ws-name">Name</Label>
-                  <Input
-                    id="ws-name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="my-workspace"
-                    pattern="[a-z0-9][a-z0-9-]*"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <Label>Repositories <span className="text-xs text-muted-foreground">(optional)</span></Label>
-                  <div className="space-y-2">
-                    {repos.map((repo, i) => (
-                      <div key={repo.id} className="flex gap-2">
-                        <Input
-                          value={repo.url}
-                          onChange={(e) => {
-                            const next = [...repos];
-                            next[i] = { ...next[i], url: e.target.value };
-                            setRepos(next);
-                          }}
-                          placeholder="git@github.com:org/repo.git"
-                          className="flex-1"
-                        />
-                        {repos.length > 1 && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => setRepos(repos.filter((_, j) => j !== i))}
-                          >
-                            <X className="h-4 w-4" />
-                          </Button>
-                        )}
-                      </div>
-                    ))}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setRepos([...repos, { id: String(Date.now()), url: "" }])}
-                    >
-                      Add repo
-                    </Button>
-                  </div>
-                </div>
-
-                <div>
-                  <Label htmlFor="ws-ssh-key">
-                    SSH Private Key{" "}
-                    <span className="text-xs text-muted-foreground">
-                      (optional — required for private repos)
-                    </span>
-                  </Label>
-                  <textarea
-                    id="ws-ssh-key"
-                    value={sshKey}
-                    onChange={(e) => setSshKey(e.target.value)}
-                    placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-                    className="mt-1 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                    rows={4}
-                  />
-                </div>
-
-                <div className="flex justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => { setShowModal(false); resetForm(); }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button type="submit" disabled={createMutation.isPending}>
-                    {createMutation.isPending ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      "Create"
-                    )}
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {confirmDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <Card className="w-full max-w-sm">
-            <CardHeader>
-              <CardTitle>Delete Workspace</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="mb-4 text-sm">
-                Delete <strong>{confirmDelete}</strong>? This will permanently destroy the workspace,
-                including all data in the 20Gi volume.
-              </p>
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setConfirmDelete(null)}>
-                  Cancel
-                </Button>
-                <Button
-                  variant="destructive"
-                  disabled={deleteMutation.isPending}
-                  onClick={() => deleteMutation.mutate({ name: confirmDelete })}
-                >
-                  {deleteMutation.isPending ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    "Delete"
-                  )}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
       {workspaces.isLoading ? (
-        <div className="flex justify-center py-8">
-          <Loader2 className="h-8 w-8 animate-spin" />
-        </div>
-      ) : workspaces.data?.length === 0 ? (
-        <p className="py-8 text-center text-muted-foreground">
-          No workspaces yet.{" "}
-          <button className="underline underline-offset-2" onClick={() => setShowModal(true)}>
-            Create your first one.
-          </button>
-        </p>
+        <DhCard padding={32}>
+          <EmptyState icon="workspace" title="Loading…" />
+        </DhCard>
+      ) : filtered.length === 0 ? (
+        <DhCard padding={36}>
+          <EmptyState
+            icon="workspace"
+            title="No workspaces"
+            body="Spin up a code-server IDE with your repos pre-cloned."
+            action={
+              <DhButton variant="primary" icon="plus" onClick={() => setNewOpen(true)}>
+                New workspace
+              </DhButton>
+            }
+          />
+        </DhCard>
       ) : (
-        <div className="rounded border">
-          <table className="w-full text-sm">
+        <DhCard padding={0}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>
-              <tr className="border-b bg-muted/50">
-                <th className="px-4 py-2 text-left font-medium">Name</th>
-                <th className="px-4 py-2 text-left font-medium">Repos</th>
-                <th className="px-4 py-2 text-left font-medium">Phase</th>
-                <th className="px-4 py-2 text-left font-medium">URL</th>
-                <th className="px-4 py-2 text-left font-medium">Created</th>
-                <th className="px-4 py-2" />
+              <tr style={{ background: "var(--bg-sunken)", borderBottom: "1px solid var(--border)" }}>
+                {["Name", "Repos", "Phase", "URL", "Created", ""].map((h, i) => (
+                  <th
+                    key={i}
+                    style={{
+                      textAlign: "left",
+                      padding: "10px 14px",
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: "var(--fg-subtle)",
+                      textTransform: "uppercase",
+                      letterSpacing: "0.06em",
+                    }}
+                  >
+                    {h}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {workspaces.data?.map((ws) => (
-                <tr key={ws.name} className="border-b hover:bg-muted/30">
-                  <td className="px-4 py-2 font-mono">{ws.name}</td>
-                  <td className="px-4 py-2 text-xs text-muted-foreground">
-                    {ws.repos.length > 0 ? ws.repos.join(", ") : "—"}
-                  </td>
-                  <td className="px-4 py-2">
-                    <span
-                      className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
-                        ws.phase === "Ready"
-                          ? "bg-green-100 text-green-800"
-                          : ws.phase === "Provisioning"
-                            ? "bg-yellow-100 text-yellow-800"
-                            : ws.phase === "Failed"
-                              ? "bg-red-100 text-red-800"
-                              : "bg-gray-100 text-gray-800"
-                      }`}
-                    >
-                      {ws.phase}
+              {filtered.map((w) => (
+                <tr
+                  key={w.name}
+                  style={{ borderBottom: "1px solid var(--border)", cursor: "pointer" }}
+                  onClick={() => router.push(`/workspaces/${encodeURIComponent(w.name)}` as never)}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                >
+                  <td style={{ padding: "12px 14px", fontWeight: 600 }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
+                      <Icon name="workspace" size={14} color="var(--accent)" />
+                      <span style={{ fontFamily: "var(--font-mono)" }}>{w.name}</span>
                     </span>
                   </td>
-                  <td className="px-4 py-2">
-                    {ws.url ? (
+                  <td style={{ padding: "12px 14px" }}>
+                    {w.repos.length === 0 ? (
+                      <span style={{ fontSize: 12, color: "var(--fg-subtle)" }}>—</span>
+                    ) : (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                        {w.repos.slice(0, 2).map((r) => (
+                          <span
+                            key={r}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              fontSize: 11.5,
+                              color: "var(--fg-muted)",
+                              padding: "2px 7px",
+                              border: "1px solid var(--border)",
+                              background: "var(--bg-sunken)",
+                              borderRadius: 4,
+                              fontFamily: "var(--font-mono)",
+                            }}
+                          >
+                            <Icon name="github" size={10} />
+                            {r.replace("https://github.com/", "").replace("github.com/", "")}
+                          </span>
+                        ))}
+                        {w.repos.length > 2 && <Tag size="sm">+{w.repos.length - 2}</Tag>}
+                      </div>
+                    )}
+                  </td>
+                  <td style={{ padding: "12px 14px" }}>
+                    <PhasePill phase={w.phase} size="sm" showDot />
+                  </td>
+                  <td style={{ padding: "12px 14px" }}>
+                    {w.url ? (
                       <a
-                        href={ws.url}
+                        href={w.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-xs text-primary underline"
+                        onClick={(e) => e.stopPropagation()}
+                        style={{ fontSize: 12, color: "var(--accent)", textDecoration: "underline" }}
                       >
                         open
                       </a>
                     ) : (
-                      <span className="text-xs text-muted-foreground">—</span>
+                      <span style={{ fontSize: 12, color: "var(--fg-subtle)" }}>—</span>
                     )}
                   </td>
-                  <td className="px-4 py-2">{new Date(ws.createdAt).toLocaleDateString()}</td>
-                  <td className="px-4 py-2 text-right">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7"
-                      onClick={() => setConfirmDelete(ws.name)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                  <td style={{ padding: "12px 14px", fontSize: 12, color: "var(--fg-muted)" }}>
+                    {relTime(w.createdAt)}
+                  </td>
+                  <td style={{ padding: "8px 14px" }} onClick={(e) => e.stopPropagation()}>
+                    <div style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
+                      <DhIconButton
+                        name="trash"
+                        title="Delete"
+                        size="sm"
+                        onClick={() => setConfirmDelete(w.name)}
+                      />
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </DhCard>
       )}
-    </>
+
+      {/* New-workspace modal */}
+      <DhModal
+        open={newOpen}
+        onClose={() => {
+          setNewOpen(false);
+          resetForm();
+        }}
+        title="New workspace"
+        width={520}
+        footer={
+          <>
+            <DhButton
+              onClick={() => {
+                setNewOpen(false);
+                resetForm();
+              }}
+            >
+              Cancel
+            </DhButton>
+            <DhButton variant="primary" icon="plus" disabled={!name || createMutation.isPending} onClick={submitCreate}>
+              {createMutation.isPending ? "Creating…" : "Create workspace"}
+            </DhButton>
+          </>
+        }
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <FormField label="Name" hint="URL-safe slug. Also used as the IDE URL prefix.">
+            <DhInput
+              value={name}
+              onChange={(v) => setName(v.replace(/[^a-z0-9-]/g, "").toLowerCase())}
+              placeholder="my-dev"
+              mono
+              autoFocus
+            />
+          </FormField>
+          <FormField label="Repositories" hint="Cloned on workspace start. SSH or HTTPS URLs.">
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {repos.map((r, i) => (
+                <div key={i} style={{ display: "flex", gap: 6 }}>
+                  <DhInput
+                    value={r}
+                    onChange={(v) => setRepos((rs) => rs.map((x, j) => (j === i ? v : x)))}
+                    placeholder="github.com/your/repo"
+                    mono
+                    prefix={<Icon name="github" size={13} />}
+                    containerStyle={{ flex: 1 }}
+                  />
+                  {repos.length > 1 && (
+                    <DhIconButton name="trash" onClick={() => setRepos((rs) => rs.filter((_, j) => j !== i))} />
+                  )}
+                </div>
+              ))}
+              <DhButton size="sm" icon="plus" variant="ghost" onClick={() => setRepos((rs) => [...rs, ""])} style={{ alignSelf: "flex-start" }}>
+                Add repository
+              </DhButton>
+            </div>
+          </FormField>
+          <FormField label="SSH key (optional)" hint="For private repos. Stored as a Kubernetes secret, never displayed back in plaintext.">
+            <textarea
+              value={sshKey}
+              onChange={(e) => setSshKey(e.target.value)}
+              placeholder="-----BEGIN OPENSSH PRIVATE KEY-----…"
+              rows={4}
+              style={{
+                width: "100%",
+                padding: 10,
+                border: "1px solid var(--border)",
+                borderRadius: 6,
+                background: "var(--bg-elev)",
+                color: "var(--fg)",
+                fontFamily: "var(--font-mono)",
+                fontSize: 12,
+                resize: "vertical",
+                outline: "none",
+              }}
+            />
+          </FormField>
+        </div>
+      </DhModal>
+
+      {/* Delete confirm */}
+      <DhModal
+        open={!!confirmDelete}
+        onClose={() => setConfirmDelete(null)}
+        title="Delete workspace?"
+        width={420}
+        footer={
+          <>
+            <DhButton onClick={() => setConfirmDelete(null)}>Cancel</DhButton>
+            <DhButton
+              variant="danger"
+              icon="trash"
+              onClick={() => confirmDelete && deleteMutation.mutate({ name: confirmDelete })}
+              disabled={deleteMutation.isPending}
+            >
+              {deleteMutation.isPending ? "Deleting…" : "Delete"}
+            </DhButton>
+          </>
+        }
+      >
+        <p style={{ margin: 0, fontSize: 13, color: "var(--fg-muted)", lineHeight: 1.5 }}>
+          Permanently delete <strong style={{ color: "var(--fg)", fontFamily: "var(--font-mono)" }}>{confirmDelete}</strong>{" "}
+          and all data in its 20 Gi volume. This can&rsquo;t be undone.
+        </p>
+      </DhModal>
+    </div>
+  );
+}
+
+function FormField({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <label style={{ fontSize: 12.5, fontWeight: 600, color: "var(--fg)" }}>{label}</label>
+      {hint && <span style={{ fontSize: 11.5, color: "var(--fg-subtle)" }}>{hint}</span>}
+      {children}
+    </div>
   );
 }
