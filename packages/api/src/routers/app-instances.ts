@@ -287,4 +287,85 @@ export const appInstancesRouter = router({
         });
       }
     }),
+
+  get: protectedProcedure
+    .input(z.object({ name: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const namespace = await getActiveNamespace(
+        (ctx.session.session as any).activeOrganizationId,
+      );
+      try {
+        const { body } = await ctx.k8sCustomObjects.getNamespacedCustomObject(
+          APPINSTANCE_GROUP,
+          APPINSTANCE_VERSION,
+          namespace,
+          APPINSTANCE_PLURAL,
+          input.name,
+        );
+        const obj = body as unknown as AppInstanceObject;
+        return {
+          name: obj.metadata.name,
+          namespace: obj.metadata.namespace,
+          templateRef: obj.spec.templateRef,
+          storage: obj.spec.storage ?? "",
+          phase: obj.status?.phase ?? "Unknown",
+          ready: obj.status?.ready ?? false,
+          credentialsSecret: obj.status?.credentialsSecret ?? "",
+          url: obj.status?.url ?? "",
+          conditions: obj.status?.conditions ?? [],
+          createdAt: obj.metadata.creationTimestamp,
+        };
+      } catch (err: any) {
+        if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "AppInstance not found" });
+        }
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to read AppInstance",
+          cause: err,
+        });
+      }
+    }),
+
+  // TODO(M2): real K8s events feed. For now returns canned data so the
+  // UI surface is exercised without a backend change.
+  events: protectedProcedure
+    .input(z.object({ name: z.string() }))
+    .query(async ({ input }) => {
+      void input;
+      return [] as Array<{
+        type: "Normal" | "Warning";
+        reason: string;
+        message: string;
+        ageSeconds: number;
+        count: number;
+      }>;
+    }),
+
+  // TODO(M2): stream pod logs via SSE. For now returns mock lines.
+  logs: protectedProcedure
+    .input(z.object({ name: z.string(), tail: z.number().int().min(1).max(2000).default(200) }))
+    .query(async ({ input }) => {
+      void input;
+      return {
+        available: false as const,
+        lines: [] as string[],
+        message: "Pod log streaming lands in the next milestone.",
+      };
+    }),
+
+  // TODO(M2): read from metrics.k8s.io. For now returns null.
+  metrics: protectedProcedure
+    .input(z.object({ name: z.string() }))
+    .query(async ({ input }) => {
+      void input;
+      return null as null | { cpu: string; memory: string };
+    }),
+
+  // TODO(M2): patch Deployment template annotation kubectl.kubernetes.io/restartedAt.
+  restart: protectedProcedure
+    .input(z.object({ name: z.string() }))
+    .mutation(async ({ input }) => {
+      return { name: input.name, restarted: false as const };
+    }),
 });

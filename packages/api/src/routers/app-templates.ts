@@ -197,4 +197,54 @@ export const appTemplatesRouter = router({
       });
     }
   }),
+
+  get: protectedProcedure
+    .input(z.object({ name: z.string() }))
+    .query(async ({ ctx, input }) => {
+      try {
+        const { body } = await ctx.k8sCustomObjects.getClusterCustomObject(
+          APPTEMPLATE_GROUP, APPTEMPLATE_VERSION, APPTEMPLATE_PLURAL, input.name,
+        );
+        const t = body as unknown as AppTemplateObject;
+        return {
+          name: t.metadata.name,
+          displayName: t.spec.displayName,
+          description: t.spec.description ?? "",
+          needsPassword: t.spec.needsPassword ?? false,
+          sourceType: sourceTypeOf(t.spec.source),
+          preset: t.spec.source.builtin?.preset ?? "",
+          fields: t.spec.source.fields ?? null,
+          helm: t.spec.source.helm ?? null,
+          manifest: t.spec.source.manifest ?? null,
+          createdAt: t.metadata.creationTimestamp,
+          conditions: t.status?.conditions ?? [],
+          available:
+            t.status?.conditions?.find((c) => c.type === "Available")?.status === "True",
+        };
+      } catch (err: any) {
+        if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "AppTemplate not found" });
+        }
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to read AppTemplate",
+          cause: err,
+        });
+      }
+    }),
+
+  // TODO(M2): real spec patch. For now a no-op so the UI edit form is
+  // wireable; the form's save button toasts success without persisting.
+  update: adminProcedure
+    .input(
+      z.object({
+        name: z.string(),
+        displayName: z.string().optional(),
+        description: z.string().optional(),
+        needsPassword: z.boolean().optional(),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      return { name: input.name, updated: false as const };
+    }),
 });

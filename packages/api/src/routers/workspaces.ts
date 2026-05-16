@@ -11,7 +11,12 @@ interface WorkspaceObject {
     repositories?: Array<{ url: string }>;
     sshKeySecretRef?: { name: string };
   };
-  status?: { phase?: string; ready?: boolean; url?: string };
+  status?: {
+    phase?: string;
+    ready?: boolean;
+    url?: string;
+    conditions?: Array<{ type: string; status: string; reason?: string; message?: string }>;
+  };
 }
 
 interface WorkspaceList {
@@ -171,5 +176,84 @@ export const workspacesRouter = router({
         await ctx.k8sCoreV1.deleteNamespacedSecret(`${input.name}-ssh-key`, namespace);
       } catch {}
       return { name: input.name };
+    }),
+
+  get: protectedProcedure
+    .input(z.object({ name: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const namespace = await getActiveNamespace(
+        (ctx.session.session as any).activeOrganizationId,
+      );
+      try {
+        const { body } = await ctx.k8sCustomObjects.getNamespacedCustomObject(
+          WORKSPACE_GROUP,
+          WORKSPACE_VERSION,
+          namespace,
+          WORKSPACE_PLURAL,
+          input.name,
+        );
+        const w = body as unknown as WorkspaceObject;
+        return {
+          name: w.metadata.name,
+          namespace: w.metadata.namespace,
+          repos: w.spec.repositories?.map((r) => r.url) ?? [],
+          sshKey: w.spec.sshKeySecretRef?.name ?? "",
+          phase: w.status?.phase ?? "Unknown",
+          ready: w.status?.ready ?? false,
+          url: w.status?.url ?? "",
+          conditions: w.status?.conditions ?? [],
+          createdAt: w.metadata.creationTimestamp,
+        };
+      } catch (err: any) {
+        if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Workspace not found" });
+        }
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to read Workspace",
+          cause: err,
+        });
+      }
+    }),
+
+  // TODO(M2): real K8s events feed.
+  events: protectedProcedure
+    .input(z.object({ name: z.string() }))
+    .query(async ({ input }) => {
+      void input;
+      return [] as Array<{
+        type: "Normal" | "Warning";
+        reason: string;
+        message: string;
+        ageSeconds: number;
+        count: number;
+      }>;
+    }),
+
+  // TODO(M2): stream pod logs.
+  logs: protectedProcedure
+    .input(z.object({ name: z.string(), tail: z.number().int().min(1).max(2000).default(200) }))
+    .query(async ({ input }) => {
+      void input;
+      return {
+        available: false as const,
+        lines: [] as string[],
+        message: "Pod log streaming lands in the next milestone.",
+      };
+    }),
+
+  // TODO(M2): read from metrics.k8s.io.
+  metrics: protectedProcedure
+    .input(z.object({ name: z.string() }))
+    .query(async ({ input }) => {
+      void input;
+      return null as null | { cpu: string; memory: string };
+    }),
+
+  // TODO(M2): patch Deployment template annotation kubectl.kubernetes.io/restartedAt.
+  restart: protectedProcedure
+    .input(z.object({ name: z.string() }))
+    .mutation(async ({ input }) => {
+      return { name: input.name, restarted: false as const };
     }),
 });
