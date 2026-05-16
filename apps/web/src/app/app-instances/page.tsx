@@ -3,9 +3,9 @@ import { redirect } from "next/navigation";
 
 import { authClient } from "@/lib/auth-client";
 
-import Dashboard from "./dashboard";
+import AppInstancesClient from "./app-instances-client";
 
-export default async function DashboardPage() {
+export default async function AppInstancesPage() {
   const session = await authClient.getSession({
     fetchOptions: {
       headers: await headers(),
@@ -19,9 +19,8 @@ export default async function DashboardPage() {
 
   return (
     <div>
-      <h1>Dashboard</h1>
-      <p>Welcome {session.user.name}</p>
-      <Dashboard session={session} />
+      <h1>App Instances</h1>
+      <AppInstancesClient session={session} />
     </div>
   );
 }

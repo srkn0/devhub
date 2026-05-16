@@ -23,7 +23,7 @@ export default function NewInstanceClient() {
     trpc.appInstance.create.mutationOptions({
       onSuccess: () => {
         toast.success(`Deploying ${instanceName}…`);
-        router.push("/dashboard");
+        router.push("/app-instances");
       },
       onError: (err) => toast.error(err.message),
     }),

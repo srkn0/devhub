@@ -7,7 +7,43 @@ import {
   APPINSTANCE_GROUP,
   APPINSTANCE_PLURAL,
   APPINSTANCE_VERSION,
+  APPTEMPLATE_GROUP,
+  APPTEMPLATE_PLURAL,
+  APPTEMPLATE_VERSION,
 } from "../k8s-constants";
+
+// Cluster-internal URLs for password-less builtin presets. Password-bearing
+// presets ship a ready-made *_URL/*_ENDPOINT key in their credentials secret,
+// so we read that instead.
+const PASSWORDLESS_PRESET_URL: Record<string, (name: string, ns: string) => string> = {
+  redis: (n, ns) => `redis://${n}.${ns}.svc.cluster.local:6379`,
+  nats: (n, ns) => `nats://${n}.${ns}.svc.cluster.local:4222`,
+  elasticsearch: (n, ns) => `http://${n}.${ns}.svc.cluster.local:9200`,
+};
+
+// Keys in a credentials secret that carry a complete connection string,
+// in preferred order.
+const CONNECTION_KEYS = [
+  "DATABASE_URL",
+  "MONGODB_URL",
+  "RABBITMQ_URL",
+  "MINIO_ENDPOINT",
+];
+
+function pickConnectionURL(data: Record<string, string>): string {
+  for (const key of CONNECTION_KEYS) {
+    if (data[key]) return data[key];
+  }
+  for (const [k, v] of Object.entries(data)) {
+    if (v && (k.endsWith("_URL") || k.endsWith("_ENDPOINT"))) return v;
+  }
+  return "";
+}
+
+interface AppTemplateListItem {
+  metadata: { name: string };
+  spec: { source: { builtin?: { preset: string } } };
+}
 
 interface AppInstanceObject {
   metadata: { name: string; namespace: string; creationTimestamp: string };
@@ -16,6 +52,7 @@ interface AppInstanceObject {
     phase?: string;
     ready?: boolean;
     credentialsSecret?: string;
+    url?: string;
     conditions?: Array<{ type: string; status: string; message?: string }>;
   };
 }
@@ -51,6 +88,7 @@ export const appInstancesRouter = router({
     const namespace = await getActiveNamespace(
       (ctx.session.session as any).activeOrganizationId,
     );
+    let items: AppInstanceObject[];
     try {
       const { body } = await ctx.k8sCustomObjects.listNamespacedCustomObject(
         APPINSTANCE_GROUP,
@@ -58,17 +96,7 @@ export const appInstancesRouter = router({
         namespace,
         APPINSTANCE_PLURAL,
       );
-      const list = body as unknown as AppInstanceList;
-      return list.items.map((i) => ({
-        name: i.metadata.name,
-        namespace: i.metadata.namespace,
-        templateRef: i.spec.templateRef,
-        storage: i.spec.storage ?? "",
-        phase: i.status?.phase ?? "Unknown",
-        ready: i.status?.ready ?? false,
-        credentialsSecret: i.status?.credentialsSecret ?? "",
-        createdAt: i.metadata.creationTimestamp,
-      }));
+      items = (body as unknown as AppInstanceList).items;
     } catch (err) {
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",
@@ -76,6 +104,68 @@ export const appInstancesRouter = router({
         cause: err,
       });
     }
+
+    // Resolve templateRef → preset once per request (cluster-scoped).
+    const templatePreset = new Map<string, string>();
+    try {
+      const { body } = await ctx.k8sCustomObjects.listClusterCustomObject(
+        APPTEMPLATE_GROUP,
+        APPTEMPLATE_VERSION,
+        APPTEMPLATE_PLURAL,
+      );
+      const tlist = body as unknown as { items: AppTemplateListItem[] };
+      for (const t of tlist.items) {
+        const preset = t.spec.source.builtin?.preset;
+        if (preset) templatePreset.set(t.metadata.name, preset);
+      }
+    } catch {
+      // If we can't list templates, fall through with an empty map —
+      // connectionURL will still resolve from credentials secrets.
+    }
+
+    // Read credentials secrets in parallel for instances that have one.
+    const secretReads = items.map(async (i) => {
+      const secretName = i.status?.credentialsSecret;
+      if (!secretName) return null;
+      try {
+        const { body } = await ctx.k8sCoreV1.readNamespacedSecret(
+          secretName,
+          namespace,
+        );
+        const secret = body as { data?: Record<string, string> };
+        if (!secret.data) return null;
+        const decoded: Record<string, string> = {};
+        for (const [k, v] of Object.entries(secret.data)) {
+          decoded[k] = Buffer.from(v, "base64").toString("utf8");
+        }
+        return decoded;
+      } catch {
+        return null;
+      }
+    });
+    const secrets = await Promise.all(secretReads);
+
+    return items.map((i, idx) => {
+      const data = secrets[idx];
+      let connectionURL = data ? pickConnectionURL(data) : "";
+      if (!connectionURL) {
+        const preset = templatePreset.get(i.spec.templateRef);
+        const builder = preset ? PASSWORDLESS_PRESET_URL[preset] : undefined;
+        if (builder) connectionURL = builder(i.metadata.name, i.metadata.namespace);
+      }
+      return {
+        name: i.metadata.name,
+        namespace: i.metadata.namespace,
+        templateRef: i.spec.templateRef,
+        storage: i.spec.storage ?? "",
+        phase: i.status?.phase ?? "Unknown",
+        ready: i.status?.ready ?? false,
+        credentialsSecret: i.status?.credentialsSecret ?? "",
+        url: i.status?.url ?? "",
+        connectionURL,
+        createdAt: i.metadata.creationTimestamp,
+      };
+    });
   }),
 
   create: protectedProcedure
@@ -182,6 +272,12 @@ export const appInstancesRouter = router({
           throw new TRPCError({
             code: "NOT_FOUND",
             message: "No credentials found for this instance",
+          });
+        }
+        if (err?.body?.reason === "Forbidden") {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: err?.body?.message ?? "Not allowed to read credentials secret",
           });
         }
         throw new TRPCError({

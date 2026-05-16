@@ -9,7 +9,7 @@ export default async function TemplatesPage() {
     fetchOptions: { headers: await headers(), throw: true },
   });
   if (!session?.user) redirect("/login");
-  if ((session.user as { role?: string }).role !== "admin") redirect("/dashboard");
+  if ((session.user as { role?: string }).role !== "admin") redirect("/");
 
   return (
     <div className="p-6">

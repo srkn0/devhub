@@ -11,7 +11,7 @@ interface WorkspaceObject {
     repositories?: Array<{ url: string }>;
     sshKeySecretRef?: { name: string };
   };
-  status?: { phase?: string; ready?: boolean };
+  status?: { phase?: string; ready?: boolean; url?: string };
 }
 
 interface WorkspaceList {
@@ -54,6 +54,7 @@ export const workspacesRouter = router({
         repos: w.spec.repositories?.map((r) => r.url) ?? [],
         phase: w.status?.phase ?? "Unknown",
         ready: w.status?.ready ?? false,
+        url: w.status?.url ?? "",
         createdAt: w.metadata.creationTimestamp,
       }));
     } catch (err) {

@@ -211,6 +211,7 @@ export default function WorkspacesClient() {
                 <th className="px-4 py-2 text-left font-medium">Name</th>
                 <th className="px-4 py-2 text-left font-medium">Repos</th>
                 <th className="px-4 py-2 text-left font-medium">Phase</th>
+                <th className="px-4 py-2 text-left font-medium">URL</th>
                 <th className="px-4 py-2 text-left font-medium">Created</th>
                 <th className="px-4 py-2" />
               </tr>
@@ -236,6 +237,20 @@ export default function WorkspacesClient() {
                     >
                       {ws.phase}
                     </span>
+                  </td>
+                  <td className="px-4 py-2">
+                    {ws.url ? (
+                      <a
+                        href={ws.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs text-primary underline"
+                      >
+                        open
+                      </a>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    )}
                   </td>
                   <td className="px-4 py-2">{new Date(ws.createdAt).toLocaleDateString()}</td>
                   <td className="px-4 py-2 text-right">
