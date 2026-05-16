@@ -21,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
+	gatewayv1a2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 	"github.com/srkn0/devhub-operator/internal/routing"
@@ -156,11 +157,22 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	}
 
 	expose := effectiveExpose(tmpl)
+	statusChanged := false
 	if err := r.reconcileHTTPRoute(ctx, instance, tmpl, expose); err != nil {
 		log.Error(err, "HTTPRoute reconciliation failed", "name", instance.Name)
 		return ctrl.Result{}, err
 	}
 	if instance.Status.URL != "" {
+		statusChanged = true
+	}
+	if err := r.reconcileTCPRoute(ctx, instance, tmpl, expose); err != nil {
+		log.Error(err, "TCPRoute reconciliation failed", "name", instance.Name)
+		return ctrl.Result{}, err
+	}
+	if instance.Status.TcpEndpoint != "" {
+		statusChanged = true
+	}
+	if statusChanged {
 		if err := r.Status().Update(ctx, instance); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -391,6 +403,9 @@ func (r *AppInstanceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&corev1.Secret{})
 	if r.Routing != nil {
 		b = b.Owns(&gatewayv1.HTTPRoute{})
+		if r.Routing.TCP != nil && r.Routing.TCP.Enabled {
+			b = b.Owns(&gatewayv1a2.TCPRoute{})
+		}
 	}
 	return b.Complete(r)
 }
