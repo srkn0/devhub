@@ -138,9 +138,6 @@ importers:
       hono:
         specifier: 'catalog:'
         version: 4.12.16
-      ws:
-        specifier: ^8.20.0
-        version: 8.20.0
       zod:
         specifier: 'catalog:'
         version: 4.4.2
@@ -151,9 +148,6 @@ importers:
       '@types/node':
         specifier: ^22.13.14
         version: 22.19.17
-      '@types/ws':
-        specifier: ^8.18.1
-        version: 8.18.1
       tsdown:
         specifier: ^0.21.9
         version: 0.21.10(typescript@6.0.3)
