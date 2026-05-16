@@ -4,25 +4,24 @@ package v1alpha1
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 type AppTemplateSpec struct {
-	DisplayName   string            `json:"displayName"`
-	Description   string            `json:"description,omitempty"`
-	NeedsPassword bool              `json:"needsPassword,omitempty"`
-	// Expose declares how this template should be auto-exposed via Gateway API.
-	// When set, the AppInstance controller creates an HTTPRoute or TCPRoute.
+	DisplayName   string `json:"displayName"`
+	Description   string `json:"description,omitempty"`
+	NeedsPassword bool   `json:"needsPassword,omitempty"`
+	// Expose declares how this template should be auto-exposed externally via
+	// Gateway API. Only HTTP services are exposed externally; TCP backing
+	// services (postgres, mysql, redis, mongodb) stay ClusterIP-only and are
+	// reached from workspaces via in-cluster Service DNS.
 	// When nil and source is builtin, the preset's default Expose applies.
 	Expose *ExposeSpec       `json:"expose,omitempty"`
 	Source AppTemplateSource `json:"source"`
 }
 
-// ExposeSpec declares auto-exposure for an AppTemplate via Gateway API.
-// Exactly one of HttpPort or TcpPort must be set.
-// +kubebuilder:validation:XValidation:rule="(has(self.httpPort) && !has(self.tcpPort)) || (!has(self.httpPort) && has(self.tcpPort))",message="exactly one of httpPort or tcpPort must be set"
+// ExposeSpec declares HTTP auto-exposure for an AppTemplate via Gateway API.
 type ExposeSpec struct {
 	// HttpPort is the Service port to route HTTP traffic to.
-	HttpPort *int32 `json:"httpPort,omitempty"`
-	// TcpPort is the Service port to route TCP traffic to.
-	TcpPort *int32 `json:"tcpPort,omitempty"`
-	// Path is the optional HTTP path prefix (default "/"). Ignored for TCP.
+	// +kubebuilder:validation:Required
+	HttpPort *int32 `json:"httpPort"`
+	// Path is the optional HTTP path prefix (default "/").
 	Path string `json:"path,omitempty"`
 }
 

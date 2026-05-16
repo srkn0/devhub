@@ -38,7 +38,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1a2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 	"github.com/srkn0/devhub-operator/internal/controller"
@@ -56,7 +55,6 @@ func init() {
 
 	utilruntime.Must(devhubv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(gatewayv1.Install(scheme))
-	utilruntime.Must(gatewayv1a2.Install(scheme))
 	// +kubebuilder:scaffold:scheme
 }
 
@@ -108,8 +106,7 @@ func main() {
 		routingCfg = cfg
 		setupLog.Info("routing config loaded",
 			"baseDomain", routingCfg.BaseDomain,
-			"hostnameTemplate", routingCfg.HostnameTemplate,
-			"tcpEnabled", routingCfg.TCP != nil && routingCfg.TCP.Enabled)
+			"hostnameTemplate", routingCfg.HostnameTemplate)
 	} else {
 		setupLog.Info("routing config disabled; auto-exposure via Gateway API will not run")
 	}

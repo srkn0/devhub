@@ -19,16 +19,4 @@ data:
           sectionName: {{ .sectionName | quote }}
           {{- end }}
 {{- end }}
-    {{- if .Values.routing.tcp.enabled }}
-    tcp:
-      enabled: true
-      parentRef:
-        name: {{ .Values.routing.tcp.parentRef.name | quote }}
-        namespace: {{ .Values.routing.tcp.parentRef.namespace | quote }}
-      portPool:
-{{- range .Values.routing.tcp.portPool }}
-        - sectionName: {{ .sectionName | quote }}
-          port: {{ .port }}
-{{- end }}
-    {{- end }}
 {{- end }}

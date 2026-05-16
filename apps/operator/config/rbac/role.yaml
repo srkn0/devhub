@@ -84,7 +84,6 @@ rules:
   - gateway.networking.k8s.io
   resources:
   - httproutes
-  - tcproutes
   verbs:
   - create
   - delete
@@ -97,7 +96,6 @@ rules:
   - gateway.networking.k8s.io
   resources:
   - httproutes/status
-  - tcproutes/status
   verbs:
   - get
 - apiGroups:

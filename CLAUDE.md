@@ -54,25 +54,19 @@ AppTemplate source types (exactly one required):
 - `helm` — Helm chart reference (repo, chart, version, values)
 - `manifest` — raw inline K8s YAML
 
-Auto-exposure is opt-in per AppTemplate via `spec.expose: { httpPort? | tcpPort?, path? }` (mutually exclusive). For `builtin` templates without an explicit `expose`, the catalog provides a default: postgres/mysql/redis/mongodb expose TCP on their main port; nats/rabbitmq/elasticsearch/minio expose HTTP on their management/console ports. `Workspace` always auto-exposes via HTTPRoute. `helm` and `manifest` sources include their own routes; the operator does not auto-expose them.
+Auto-exposure is HTTP-only and opt-in per AppTemplate via `spec.expose: { httpPort, path? }`. For `builtin` templates without an explicit `expose`, the catalog provides a default: nats/rabbitmq/elasticsearch/minio expose HTTP on their management/console ports. `Workspace` always auto-exposes via HTTPRoute. TCP backing services (postgres/mysql/redis/mongodb) are intentionally **not** exposed externally — they stay ClusterIP-only and are reached from inside the workspace via Service DNS (`psql -h postgres -p 5432`, etc.). `helm` and `manifest` sources include their own routes; the operator does not auto-expose them.
 
 ## Routing architecture
 
-The operator creates `HTTPRoute` and `TCPRoute` resources in each dev namespace. They attach cross-namespace to admin-provided Gateway(s) via `parentRefs`. The Helm chart is strictly **BYO**: it never creates `Gateway`, `Certificate`, or TLS `Secret` resources. The admin's Gateway listener config determines TLS — whatever wildcard or per-host cert it terminates is what users get.
+The operator creates `HTTPRoute` resources in each dev namespace. They attach cross-namespace to admin-provided Gateway(s) via `parentRefs`. The Helm chart is strictly **BYO**: it never creates `Gateway`, `Certificate`, or TLS `Secret` resources. The admin's Gateway listener config determines TLS — whatever wildcard or per-host cert it terminates is what users get.
 
-Config flow: `Helm values → ConfigMap → operator (--routing-config) → controllers`. Key values: `routing.baseDomain` (required), `routing.hostnameTemplate` (Go template with `{ .Name, .Namespace, .BaseDomain }` — default produces hostnames like `redis-alice.apps.example.com` so a single-level wildcard cert covers all dev namespaces), `routing.http.parentRefs[]`, optional `routing.tcp.{parentRef, portPool}`.
+Config flow: `Helm values → ConfigMap → operator (--routing-config) → controllers`. Key values: `routing.baseDomain` (required), `routing.hostnameTemplate` (Go template with `{ .Name, .Namespace, .BaseDomain }` — default produces hostnames like `redis-alice.apps.example.com` so a single-level wildcard cert covers all dev namespaces), `routing.http.parentRefs[]`.
 
-Cross-namespace attachment requires the admin's Gateway listener to set:
-```yaml
-allowedRoutes:
-  namespaces:
-    from: Selector
-    selector:
-      matchLabels: { devhub.srkn.me/dev-namespace: "true" }
-```
-The operator labels each dev namespace it creates with that label. The dev-namespace NetworkPolicy is **egress-only** (blocks pods from reaching arbitrary cluster-internal services, allows DNS + HTTPS out + same-namespace pod-to-pod) — ingress is unrestricted, so Traefik reaches workspace/app pods directly without any label dance on the Gateway namespace. No `ReferenceGrant` needed — routes reference Services in the same namespace.
+The admin's Gateway listener should permit dev namespaces. `from: All` is easiest; for tighter control use a Selector matching `devhub.srkn.me/dev-namespace: "true"` (the operator labels each dev namespace it creates). The dev-namespace NetworkPolicy is **egress-only** (blocks pods from reaching arbitrary cluster-internal services, allows DNS + HTTPS out + same-namespace pod-to-pod) — ingress is unrestricted, so Traefik reaches workspace/app pods directly. No `ReferenceGrant` needed — routes reference Services in the same namespace.
 
-TCP routing uses an admin-provisioned listener pool (one Gateway listener per port in `routing.tcp.portPool`). The operator allocates a `sectionName` per AppInstance from the pool and persists it in `AppInstance.status.tcpSectionName` (idempotent across reconciles). `status.tcpEndpoint` is `<baseDomain>:<port>`.
+### Why TCP isn't externally routed
+
+`HTTPRoute` works because the gateway can route by hostname (Host header / SNI). For raw TCP services (postgres, mysql, etc.) hostname routing requires either a protocol-aware proxy per service type (Neon-style) or one external IP/port per instance (heavy). Since dev environments run **in the cluster**, the workspace already has direct access to AppInstance Services via cluster DNS. The web UI surfaces connection strings using internal hostnames; developers running a local IDE can `kubectl port-forward` on demand. `code-server`'s built-in port-forwarding feature surfaces preview URLs under the same wildcard cert via the `PROXY_DOMAIN` env var.
 
 ## Web UI Routes
 

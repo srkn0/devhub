@@ -19,8 +19,10 @@ resources:
     cpu: 50m
     memory: 64Mi
 
-# Gateway API routing — admin-provided. The chart does NOT create Gateway,
-# Certificate, or TLS Secret resources. See README.md for prerequisites.
+# Gateway API routing for HTTP services — admin-provided.
+# The chart does NOT create Gateway, Certificate, or TLS Secret resources.
+# TCP backing services (postgres, mysql, redis, mongodb) are intentionally
+# ClusterIP-only and reached from workspaces via in-cluster Service DNS.
 routing:
   # baseDomain is the host suffix used to construct route hostnames.
   # REQUIRED. Example: "apps.example.com"
@@ -33,27 +35,11 @@ routing:
   hostnameTemplate: "{{ .Name }}-{{ .Namespace }}.{{ .BaseDomain }}"
 
   # HTTP routes attach to one or more pre-existing Gateways via these parentRefs.
-  # Each parentRef must reference a Gateway resource the admin has provisioned
-  # with allowedRoutes.namespaces.from=Selector matching the
-  # devhub.srkn.me/dev-namespace=true label.
   http:
     parentRefs: []
       # - name: traefik-gateway
       #   namespace: traefik
       #   sectionName: https
-
-  # TCP routing for backing services (postgres, mysql, redis, mongodb).
-  # When enabled, the admin must pre-provision a Gateway with one TCP listener
-  # per port in portPool. The operator allocates a sectionName per
-  # AppInstance from this pool.
-  tcp:
-    enabled: false
-    parentRef:
-      name: ""
-      namespace: ""
-    portPool: []
-      # - { sectionName: "tcp-30000", port: 30000 }
-      # - { sectionName: "tcp-30001", port: 30001 }
 
 # nameOverride / fullnameOverride for chart naming.
 nameOverride: ""

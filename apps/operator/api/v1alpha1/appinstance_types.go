@@ -21,13 +21,9 @@ type AppInstanceStatus struct {
 	// +kubebuilder:validation:Enum=Provisioning;Ready;Terminating;Failed
 	Phase string `json:"phase,omitempty"`
 	// URL is the public URL for HTTP-exposed instances (populated once the HTTPRoute is created).
+	// TCP backing services (postgres, mysql, redis, mongodb) are intentionally not exposed
+	// externally — workspaces reach them in-cluster via Service DNS.
 	URL string `json:"url,omitempty"`
-	// TcpEndpoint is the public host:port for TCP-exposed instances.
-	TcpEndpoint string `json:"tcpEndpoint,omitempty"`
-	// TcpPort is the Gateway listener port allocated for this instance (TCP routing only).
-	TcpPort *int32 `json:"tcpPort,omitempty"`
-	// TcpSectionName is the Gateway listener sectionName allocated for this instance.
-	TcpSectionName string `json:"tcpSectionName,omitempty"`
 }
 
 // +kubebuilder:object:root=true

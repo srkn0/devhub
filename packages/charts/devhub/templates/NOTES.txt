@@ -22,7 +22,11 @@ Next steps:
 2. Routing is configured:
      baseDomain:      {{ .Values.routing.baseDomain }}
      httpParentRefs:  {{ len .Values.routing.http.parentRefs }}
-     tcpEnabled:      {{ .Values.routing.tcp.enabled }}
+
+   HTTP services (workspaces, minio console, rabbitmq UI, etc.) get
+   HTTPRoutes under *.{{ .Values.routing.baseDomain }}. TCP backing
+   services (postgres, mysql, redis, mongodb) stay ClusterIP-only and
+   are reached from inside the workspace via Service DNS.
 
    Make sure the admin prerequisites are in place:
 

@@ -2,15 +2,38 @@
 
 Installs the devhub operator: CRDs, RBAC, and the controller manager. The
 operator auto-provisions developer namespaces, deploys backing services from a
-template catalog, and runs code-server workspaces — exposing each via Gateway
-API routes that you configure with your existing infrastructure.
+template catalog, and runs code-server workspaces — exposing the HTTP-facing
+ones (workspaces and HTTP AppInstances) via Gateway API `HTTPRoute`s that
+attach to a `Gateway` you provide.
+
+## Architecture
+
+- **Workspaces** are always exposed externally via `HTTPRoute` so developers
+  can open code-server in their browser.
+- **HTTP AppInstances** (minio console, rabbitmq mgmt UI, elasticsearch,
+  nats monitoring, etc.) are exposed via `HTTPRoute` when the AppTemplate
+  declares `spec.expose.httpPort` (builtin presets ship with sensible
+  defaults).
+- **TCP backing services** (postgres, mysql, redis, mongodb) are
+  intentionally **ClusterIP-only**. Developers reach them from inside their
+  workspace via in-cluster Service DNS:
+  ```
+  psql -h postgres -p 5432
+  redis-cli -h redis
+  mongosh mongodb://mongo:27017
+  ```
+  This avoids per-protocol proxies, hostname certificates, and external TCP
+  exposure entirely. If a developer wants to preview a service from their
+  laptop browser, `code-server`'s built-in "Forward Port" feature uses the
+  `PROXY_DOMAIN` we set on each workspace so previews land under your
+  wildcard cert automatically.
 
 ## What this chart does **not** do
 
 The chart is deliberately **BYO** ("bring your own") for cluster networking:
 
 - **Gateway**: you must already have a `Gateway` resource. The operator only
-  creates `HTTPRoute` / `TCPRoute` resources that attach to it via `parentRefs`.
+  creates `HTTPRoute` resources that attach to it via `parentRefs`.
 - **TLS certificate**: the chart does not create `Certificate`, `ClusterIssuer`,
   or TLS `Secret` resources. Use whatever source you prefer — cert-manager
   DNS-01 for wildcards, pre-provisioned wildcard secrets from your corporate
@@ -22,19 +45,18 @@ has — no required cert-manager dependency, no DNS provider lock-in.
 
 ## Prerequisites
 
-1. Kubernetes ≥ 1.29 with the Gateway API CRDs installed (v1 for HTTPRoute;
-   v1alpha2 for TCPRoute if you intend to expose TCP backing services).
-2. A Gateway resource provisioned by an admin, with:
-   - A TLS-terminating listener (port 443 typically) for HTTPRoute.
-   - `allowedRoutes.namespaces.from: Selector` matching label
-     `devhub.srkn.me/dev-namespace: "true"` (so routes in dev namespaces can
-     attach).
-   - Optionally, additional TCP listeners (one per port) for TCPRoute. Each
-     listener should also allow the dev-namespace selector.
-The dev-namespace NetworkPolicy is **egress-only** (restricts what dev pods
-can reach: DNS + outbound HTTPS + same-namespace pod-to-pod). Ingress is
-unrestricted, so no label or NetworkPolicy tweak is needed on the Gateway's
-namespace for Traefik/Envoy/etc. to reach workspace and app pods.
+1. Kubernetes ≥ 1.29 with the Gateway API `v1` CRDs installed.
+2. A `Gateway` resource provisioned by an admin, with a TLS-terminating
+   listener (typically port 443). The listener's `allowedRoutes.namespaces.from`
+   should permit dev namespaces — easiest is `from: All`; for tighter control
+   use a Selector matching the `devhub.srkn.me/dev-namespace: "true"` label
+   that the operator applies to each dev namespace.
+
+The dev-namespace NetworkPolicy the operator creates is **egress-only**
+(restricts what dev pods can reach: DNS + outbound HTTPS + same-namespace
+pod-to-pod). Ingress is unrestricted, so no label or NetworkPolicy tweak is
+needed on the Gateway's namespace for Traefik/Envoy/etc. to reach workspace
+and app pods.
 
 ## TLS strategy examples
 
@@ -59,10 +81,7 @@ listeners:
           namespace: <gateway-ns>
     allowedRoutes:
       namespaces:
-        from: Selector
-        selector:
-          matchLabels:
-            devhub.srkn.me/dev-namespace: "true"
+        from: All
 ```
 
 ### B) cert-manager DNS-01 wildcard
@@ -102,51 +121,7 @@ helm upgrade --install devhub packages/charts/devhub \
   --set 'routing.http.parentRefs[0].name=traefik-gateway' \
   --set 'routing.http.parentRefs[0].namespace=traefik' \
   --set 'routing.http.parentRefs[0].sectionName=https'
-
-kubectl label ns traefik devhub.srkn.me/gateway=true --overwrite
 ```
-
-Then patch the Gateway listener once to allow dev namespaces (see
-`Prerequisites`).
-
-## TCP backing services
-
-To expose `postgres`, `mysql`, `redis`, `mongodb`, etc., enable TCP routing:
-
-```yaml
-routing:
-  tcp:
-    enabled: true
-    parentRef:
-      name: tcp-gateway
-      namespace: traefik
-    portPool:
-      - { sectionName: "tcp-30000", port: 30000 }
-      - { sectionName: "tcp-30001", port: 30001 }
-      - { sectionName: "tcp-30002", port: 30002 }
-```
-
-The admin pre-provisions a Gateway with one TCP listener per pool entry, e.g.:
-
-```yaml
-listeners:
-  - name: tcp-30000
-    port: 30000
-    protocol: TCP
-    allowedRoutes:
-      namespaces:
-        from: Selector
-        selector:
-          matchLabels:
-            devhub.srkn.me/dev-namespace: "true"
-  - name: tcp-30001
-    port: 30001
-    # ...
-```
-
-The operator allocates a sectionName per AppInstance from the pool and
-reports `status.tcpEndpoint = <baseDomain>:<port>` once admitted. Clients
-connect via that endpoint (`psql -h apps.example.com -p 30000`).
 
 ## Hostname template
 
@@ -173,6 +148,6 @@ kubectl delete crd appinstances.devhub.srkn.me apptemplates.devhub.srkn.me \
 
 ## Values
 
-See [`values.yaml`](./values.yaml). Required: `routing.baseDomain`
-(and `routing.http.parentRefs[]`) to enable auto-exposure. Without these,
+See [`values.yaml`](./values.yaml). Required: `routing.baseDomain` and
+`routing.http.parentRefs[]` to enable HTTP auto-exposure. Without these,
 the operator runs but creates no routes.
