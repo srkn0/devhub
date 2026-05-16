@@ -1,8 +1,17 @@
 import prisma from "@devhub/db";
 import { getActiveOrgId } from "@devhub/auth/types";
+import type { CustomObjectsApi } from "@kubernetes/client-node";
 import { TRPCError } from "@trpc/server";
 
 import { protectedProcedure } from "../index";
+import {
+  APPINSTANCE_GROUP,
+  APPINSTANCE_PLURAL,
+  APPINSTANCE_VERSION,
+  WORKSPACE_GROUP,
+  WORKSPACE_PLURAL,
+  WORKSPACE_VERSION,
+} from "../k8s-constants";
 
 /**
  * tenantProcedure resolves the caller's active environment once and exposes
@@ -46,6 +55,7 @@ export const tenantProcedure = protectedProcedure.use(async ({ ctx, next }) => {
     });
   }
 
+  ctx.log?.set({ tenant: { orgId, envName: env.envName, role: member.role } });
   return next({
     ctx: {
       ...ctx,
@@ -93,5 +103,46 @@ export class TenantError extends Error {
   ) {
     super(message);
     this.name = "TenantError";
+  }
+}
+
+/**
+ * enforceQuota counts the current AppInstance / Workspace CRs in a namespace
+ * and throws TRPCError("FORBIDDEN") if creating one more would breach the
+ * environment's cap. Called from app-instances.create and workspaces.create
+ * before the K8s mutation.
+ */
+export async function enforceQuota(
+  k8s: CustomObjectsApi,
+  env: { envName: string; maxAppInstances: number; maxWorkspaces: number },
+  namespace: string,
+  kind: "appInstance" | "workspace",
+): Promise<void> {
+  const isInstance = kind === "appInstance";
+  const cap = isInstance ? env.maxAppInstances : env.maxWorkspaces;
+  // If a cap is somehow zero/negative, treat as unlimited rather than
+  // locking the env out — admins can set it explicitly via DB if they want
+  // a hard zero.
+  if (cap <= 0) return;
+
+  const group = isInstance ? APPINSTANCE_GROUP : WORKSPACE_GROUP;
+  const version = isInstance ? APPINSTANCE_VERSION : WORKSPACE_VERSION;
+  const plural = isInstance ? APPINSTANCE_PLURAL : WORKSPACE_PLURAL;
+
+  let count = 0;
+  try {
+    const { body } = await k8s.listNamespacedCustomObject(group, version, namespace, plural);
+    count = ((body as { items?: unknown[] }).items ?? []).length;
+  } catch {
+    // If listing fails, fall through and let the create attempt surface the
+    // real error. We don't want a flaky list to block legitimate writes.
+    return;
+  }
+
+  if (count >= cap) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: `Environment "${env.envName}" has reached its ${kind} quota (${cap}). Delete an existing one or ask an admin to raise the cap.`,
+    });
   }
 }

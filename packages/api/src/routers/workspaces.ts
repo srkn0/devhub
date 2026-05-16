@@ -1,13 +1,13 @@
-import prisma from "@devhub/db";
-import { TRPCError } from "@trpc/server";
 import z from "zod";
 
 import { router } from "../index";
 import { WORKSPACE_GROUP, WORKSPACE_PLURAL, WORKSPACE_VERSION } from "../k8s-constants";
+import { writeAudit } from "../lib/audit";
 import { readObjectEvents } from "../lib/k8s-events";
+import { isK8sNotFound, k8sErrorToTRPC } from "../lib/k8s-errors";
 import { formatBytes, formatCpuMilli, readPodMetrics } from "../lib/k8s-metrics";
 import { listPodsForObject } from "../lib/k8s-pods";
-import { tenantProcedure } from "../lib/tenancy";
+import { enforceQuota, tenantProcedure } from "../lib/tenancy";
 
 interface WorkspaceObject {
   metadata: { name: string; namespace: string; creationTimestamp: string };
@@ -47,11 +47,7 @@ export const workspacesRouter = router({
         createdAt: w.metadata.creationTimestamp,
       }));
     } catch (err) {
-      throw new TRPCError({
-        code: "INTERNAL_SERVER_ERROR",
-        message: "Failed to list Workspaces",
-        cause: err,
-      });
+      throw k8sErrorToTRPC(err, { fallback: "Failed to list Workspaces" });
     }
   }),
 
@@ -65,6 +61,7 @@ export const workspacesRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const namespace = ctx.namespace;
+      await enforceQuota(ctx.k8sCustomObjects, ctx.env, namespace, "workspace");
 
       if (input.sshKey) {
         const secretBody = {
@@ -76,17 +73,10 @@ export const workspacesRouter = router({
         };
         try {
           await ctx.k8sCoreV1.createNamespacedSecret(namespace, secretBody as any);
-        } catch (err: any) {
-          if (err?.body?.reason === "AlreadyExists") {
-            throw new TRPCError({
-              code: "CONFLICT",
-              message: `SSH key secret for "${input.name}" already exists`,
-            });
-          }
-          throw new TRPCError({
-            code: "INTERNAL_SERVER_ERROR",
-            message: "Failed to create SSH key secret",
-            cause: err,
+        } catch (err) {
+          throw k8sErrorToTRPC(err, {
+            fallback: "Failed to create SSH key secret",
+            alreadyExistsMessage: `SSH key secret for "${input.name}" already exists`,
           });
         }
       }
@@ -109,34 +99,26 @@ export const workspacesRouter = router({
           WORKSPACE_PLURAL,
           body,
         );
-      } catch (err: any) {
+      } catch (err) {
         if (input.sshKey) {
           try {
             await ctx.k8sCoreV1.deleteNamespacedSecret(`${input.name}-ssh-key`, namespace);
           } catch {}
         }
-        if (err?.body?.reason === "AlreadyExists") {
-          throw new TRPCError({
-            code: "CONFLICT",
-            message: `Workspace "${input.name}" already exists`,
-          });
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to create Workspace",
-          cause: err,
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to create Workspace",
+          alreadyExistsMessage: `Workspace "${input.name}" already exists`,
         });
       }
-      await prisma.auditLog.create({
-        data: {
-          userId: ctx.session.user.id,
-          action: "workspace.create",
-          resourceId: input.name,
-          metadata: {
-            envName: ctx.env.envName,
-            repos: input.repos.length,
-            sshKey: !!input.sshKey,
-          },
+      await writeAudit({
+        userId: ctx.session.user.id,
+        organizationId: ctx.env.orgId,
+        action: "workspace.create",
+        resourceId: input.name,
+        metadata: {
+          envName: ctx.env.envName,
+          repos: input.repos.length,
+          sshKey: !!input.sshKey,
         },
       });
       return { name: input.name, namespace };
@@ -154,26 +136,21 @@ export const workspacesRouter = router({
           WORKSPACE_PLURAL,
           input.name,
         );
-      } catch (err: any) {
-        if (err?.body?.reason === "NotFound") {
-          throw new TRPCError({ code: "NOT_FOUND", message: "Workspace not found" });
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to delete Workspace",
-          cause: err,
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to delete Workspace",
+          notFoundMessage: "Workspace not found",
         });
       }
       try {
         await ctx.k8sCoreV1.deleteNamespacedSecret(`${input.name}-ssh-key`, namespace);
       } catch {}
-      await prisma.auditLog.create({
-        data: {
-          userId: ctx.session.user.id,
-          action: "workspace.delete",
-          resourceId: input.name,
-          metadata: { envName: ctx.env.envName },
-        },
+      await writeAudit({
+        userId: ctx.session.user.id,
+        organizationId: ctx.env.orgId,
+        action: "workspace.delete",
+        resourceId: input.name,
+        metadata: { envName: ctx.env.envName },
       });
       return { name: input.name };
     }),
@@ -215,15 +192,11 @@ export const workspacesRouter = router({
               namespace,
               secretBody as any,
             );
-          } catch (err: any) {
-            if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
+          } catch (err) {
+            if (isK8sNotFound(err)) {
               await ctx.k8sCoreV1.createNamespacedSecret(namespace, secretBody as any);
             } else {
-              throw new TRPCError({
-                code: "INTERNAL_SERVER_ERROR",
-                message: "Failed to update SSH key secret",
-                cause: err,
-              });
+              throw k8sErrorToTRPC(err, { fallback: "Failed to update SSH key secret" });
             }
           }
         }
@@ -261,26 +234,21 @@ export const workspacesRouter = router({
           undefined,
           { headers: { "Content-Type": "application/merge-patch+json" } },
         );
-      } catch (err: any) {
-        if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "Workspace not found" });
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to update Workspace",
-          cause: err,
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to update Workspace",
+          notFoundMessage: "Workspace not found",
         });
       }
 
-      await prisma.auditLog.create({
-        data: {
-          userId: ctx.session.user.id,
-          action: "workspace.update",
-          resourceId: input.name,
-          metadata: {
-            envName: ctx.env.envName,
-            fields: Object.keys(patch.spec),
-          },
+      await writeAudit({
+        userId: ctx.session.user.id,
+        organizationId: ctx.env.orgId,
+        action: "workspace.update",
+        resourceId: input.name,
+        metadata: {
+          envName: ctx.env.envName,
+          fields: Object.keys(patch.spec),
         },
       });
 
@@ -310,14 +278,10 @@ export const workspacesRouter = router({
           conditions: w.status?.conditions ?? [],
           createdAt: w.metadata.creationTimestamp,
         };
-      } catch (err: any) {
-        if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "Workspace not found" });
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to read Workspace",
-          cause: err,
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to read Workspace",
+          notFoundMessage: "Workspace not found",
         });
       }
     }),
@@ -371,28 +335,19 @@ export const workspacesRouter = router({
           undefined,
           { headers: { "Content-Type": "application/strategic-merge-patch+json" } },
         );
-      } catch (err: any) {
-        if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
-          throw new TRPCError({
-            code: "NOT_FOUND",
-            message: `Workspace "${input.name}" not found or pod not yet provisioned`,
-          });
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to restart workspace",
-          cause: err,
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to restart workspace",
+          notFoundMessage: `Workspace "${input.name}" not found or pod not yet provisioned`,
         });
       }
-      await prisma.auditLog.create({
-        data: {
-          userId: ctx.session.user.id,
-          action: "workspace.restart",
-          resourceId: input.name,
-          metadata: { envName: ctx.env.envName },
-        },
+      await writeAudit({
+        userId: ctx.session.user.id,
+        organizationId: ctx.env.orgId,
+        action: "workspace.restart",
+        resourceId: input.name,
+        metadata: { envName: ctx.env.envName },
       });
       return { name: input.name, restarted: true as const };
     }),
 });
-

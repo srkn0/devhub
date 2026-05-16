@@ -1,4 +1,3 @@
-import prisma from "@devhub/db";
 import { TRPCError } from "@trpc/server";
 import z from "zod";
 
@@ -11,10 +10,12 @@ import {
   APPTEMPLATE_PLURAL,
   APPTEMPLATE_VERSION,
 } from "../k8s-constants";
+import { writeAudit } from "../lib/audit";
 import { readObjectEvents } from "../lib/k8s-events";
+import { k8sErrorToTRPC } from "../lib/k8s-errors";
 import { formatBytes, formatCpuMilli, readPodMetrics } from "../lib/k8s-metrics";
 import { listPodsForObject } from "../lib/k8s-pods";
-import { tenantProcedure } from "../lib/tenancy";
+import { enforceQuota, tenantProcedure } from "../lib/tenancy";
 
 // Cluster-internal URLs for password-less builtin presets. Password-bearing
 // presets ship a ready-made *_URL/*_ENDPOINT key in their credentials secret,
@@ -82,11 +83,7 @@ export const appInstancesRouter = router({
       );
       items = (body as unknown as AppInstanceList).items;
     } catch (err) {
-      throw new TRPCError({
-        code: "INTERNAL_SERVER_ERROR",
-        message: "Failed to list AppInstances",
-        cause: err,
-      });
+      throw k8sErrorToTRPC(err, { fallback: "Failed to list AppInstances" });
     }
 
     // Resolve templateRef → preset once per request (cluster-scoped).
@@ -170,6 +167,7 @@ export const appInstancesRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const namespace = ctx.namespace;
+      await enforceQuota(ctx.k8sCustomObjects, ctx.env, namespace, "appInstance");
 
       const body = {
         apiVersion: `${APPINSTANCE_GROUP}/${APPINSTANCE_VERSION}`,
@@ -192,31 +190,23 @@ export const appInstancesRouter = router({
           APPINSTANCE_PLURAL,
           body,
         );
-      } catch (err: any) {
-        if (err?.body?.reason === "AlreadyExists") {
-          throw new TRPCError({
-            code: "CONFLICT",
-            message: `AppInstance "${input.name}" already exists`,
-          });
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to create AppInstance",
-          cause: err,
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to create AppInstance",
+          alreadyExistsMessage: `AppInstance "${input.name}" already exists`,
         });
       }
-      await prisma.auditLog.create({
-        data: {
-          userId: ctx.session.user.id,
-          action: "instance.create",
-          resourceId: input.name,
-          metadata: {
-            envName: ctx.env.envName,
-            templateRef: input.templateRef,
-            ...(input.envOverrides && input.envOverrides.length > 0
-              ? { envOverrideCount: input.envOverrides.length }
-              : {}),
-          },
+      await writeAudit({
+        userId: ctx.session.user.id,
+        organizationId: ctx.env.orgId,
+        action: "instance.create",
+        resourceId: input.name,
+        metadata: {
+          envName: ctx.env.envName,
+          templateRef: input.templateRef,
+          ...(input.envOverrides && input.envOverrides.length > 0
+            ? { envOverrideCount: input.envOverrides.length }
+            : {}),
         },
       });
       return { name: input.name, namespace };
@@ -234,23 +224,18 @@ export const appInstancesRouter = router({
           APPINSTANCE_PLURAL,
           input.name,
         );
-      } catch (err: any) {
-        if (err?.body?.reason === "NotFound") {
-          throw new TRPCError({ code: "NOT_FOUND", message: "AppInstance not found" });
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to delete AppInstance",
-          cause: err,
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to delete AppInstance",
+          notFoundMessage: "AppInstance not found",
         });
       }
-      await prisma.auditLog.create({
-        data: {
-          userId: ctx.session.user.id,
-          action: "instance.delete",
-          resourceId: input.name,
-          metadata: { envName: ctx.env.envName },
-        },
+      await writeAudit({
+        userId: ctx.session.user.id,
+        organizationId: ctx.env.orgId,
+        action: "instance.delete",
+        resourceId: input.name,
+        metadata: { envName: ctx.env.envName },
       });
       return { name: input.name };
     }),
@@ -277,24 +262,11 @@ export const appInstancesRouter = router({
           decoded[k] = Buffer.from(v, "base64").toString("utf8");
         }
         return decoded;
-      } catch (err: any) {
+      } catch (err) {
         if (err instanceof TRPCError) throw err;
-        if (err?.body?.reason === "NotFound") {
-          throw new TRPCError({
-            code: "NOT_FOUND",
-            message: "No credentials found for this instance",
-          });
-        }
-        if (err?.body?.reason === "Forbidden") {
-          throw new TRPCError({
-            code: "FORBIDDEN",
-            message: err?.body?.message ?? "Not allowed to read credentials secret",
-          });
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to fetch credentials",
-          cause: err,
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to fetch credentials",
+          notFoundMessage: "No credentials found for this instance",
         });
       }
     }),
@@ -325,14 +297,10 @@ export const appInstancesRouter = router({
           conditions: obj.status?.conditions ?? [],
           createdAt: obj.metadata.creationTimestamp,
         };
-      } catch (err: any) {
-        if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "AppInstance not found" });
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to read AppInstance",
-          cause: err,
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to read AppInstance",
+          notFoundMessage: "AppInstance not found",
         });
       }
     }),
@@ -393,26 +361,18 @@ export const appInstancesRouter = router({
           undefined,
           { headers: { "Content-Type": "application/strategic-merge-patch+json" } },
         );
-      } catch (err: any) {
-        if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
-          throw new TRPCError({
-            code: "NOT_FOUND",
-            message: `Deployment "${input.name}" not found in this environment`,
-          });
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to restart instance",
-          cause: err,
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to restart instance",
+          notFoundMessage: `Deployment "${input.name}" not found in this environment`,
         });
       }
-      await prisma.auditLog.create({
-        data: {
-          userId: ctx.session.user.id,
-          action: "instance.restart",
-          resourceId: input.name,
-          metadata: { envName: ctx.env.envName },
-        },
+      await writeAudit({
+        userId: ctx.session.user.id,
+        organizationId: ctx.env.orgId,
+        action: "instance.restart",
+        resourceId: input.name,
+        metadata: { envName: ctx.env.envName },
       });
       return { name: input.name, restarted: true as const };
     }),

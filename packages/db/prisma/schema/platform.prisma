@@ -1,21 +1,26 @@
 model AuditLog {
-  id         String   @id @default(cuid())
-  userId     String
-  action     String
-  resourceId String
-  metadata   Json?
-  createdAt  DateTime @default(now())
+  id             String   @id @default(cuid())
+  userId         String
+  organizationId String?
+  action         String
+  resourceId     String
+  metadata       Json?
+  createdAt      DateTime @default(now())
 
   @@index([userId])
   @@index([resourceId])
+  @@index([organizationId, createdAt])
+  @@index([action, createdAt])
   @@map("audit_log")
 }
 
 model Environment {
-  id        String   @id @default(cuid())
-  envName   String   @unique
-  orgId     String   @unique
-  createdAt DateTime @default(now())
+  id              String   @id @default(cuid())
+  envName         String   @unique
+  orgId           String   @unique
+  maxAppInstances Int      @default(10)
+  maxWorkspaces   Int      @default(5)
+  createdAt       DateTime @default(now())
 
   @@map("environment")
 }

@@ -1,6 +1,6 @@
-import prisma from "@devhub/db";
 import { createContext } from "@devhub/api/context";
 import { appRouter } from "@devhub/api/routers/index";
+import { writeAudit } from "@devhub/api/lib/audit";
 import { resolveTenant, TenantError } from "@devhub/api/lib/tenancy";
 import { k8sAppsV1, k8sCustomObjects, k8sCoreV1, k8sLog } from "./k8s";
 import { auth } from "@devhub/auth";
@@ -106,18 +106,15 @@ app.get("/api/logs/:pod", async (c) => {
     return c.text("Failed to read pod", 500);
   }
 
-  // Best-effort audit row. We don't await failures inside the SSE path so a
-  // DB hiccup doesn't break the stream, but we do log it on the server.
-  void prisma.auditLog
-    .create({
-      data: {
-        userId: session.user.id,
-        action: "instance.logs.read",
-        resourceId: pod,
-        metadata: { envName: tenant.env.envName, container },
-      },
-    })
-    .catch((err) => console.error("audit log write failed", err));
+  // Best-effort audit row. writeAudit swallows DB errors so a hiccup never
+  // breaks the stream.
+  void writeAudit({
+    userId: session.user.id,
+    organizationId: tenant.env.orgId,
+    action: "instance.logs.read",
+    resourceId: pod,
+    metadata: { envName: tenant.env.envName, container },
+  });
 
   return streamSSE(c, async (stream) => {
     let buffer = "";

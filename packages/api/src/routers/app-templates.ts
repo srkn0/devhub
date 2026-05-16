@@ -1,4 +1,3 @@
-import prisma from "@devhub/db";
 import { TRPCError } from "@trpc/server";
 import z from "zod";
 
@@ -8,6 +7,8 @@ import {
   APPTEMPLATE_PLURAL,
   APPTEMPLATE_VERSION,
 } from "../k8s-constants";
+import { writeAudit } from "../lib/audit";
+import { k8sErrorToTRPC } from "../lib/k8s-errors";
 
 interface AppTemplateObject {
   metadata: {
@@ -91,14 +92,10 @@ async function fetchTemplate(
       APPTEMPLATE_GROUP, APPTEMPLATE_VERSION, APPTEMPLATE_PLURAL, name,
     );
     return body as AppTemplateObject;
-  } catch (err: any) {
-    if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
-      throw new TRPCError({ code: "NOT_FOUND", message: "AppTemplate not found" });
-    }
-    throw new TRPCError({
-      code: "INTERNAL_SERVER_ERROR",
-      message: "Failed to read AppTemplate",
-      cause: err,
+  } catch (err) {
+    throw k8sErrorToTRPC(err, {
+      fallback: "Failed to read AppTemplate",
+      notFoundMessage: "AppTemplate not found",
     });
   }
 }
@@ -208,11 +205,7 @@ export const appTemplatesRouter = router({
           t.status?.conditions?.find((c) => c.type === "Available")?.status === "True",
       }));
     } catch (err) {
-      throw new TRPCError({
-        code: "INTERNAL_SERVER_ERROR",
-        message: "Failed to list AppTemplates",
-        cause: err,
-      });
+      throw k8sErrorToTRPC(err, { fallback: "Failed to list AppTemplates" });
     }
   }),
 
@@ -266,23 +259,17 @@ export const appTemplatesRouter = router({
       await ctx.k8sCustomObjects.createClusterCustomObject(
         APPTEMPLATE_GROUP, APPTEMPLATE_VERSION, APPTEMPLATE_PLURAL, body,
       );
-    } catch (err: any) {
-      if (err?.body?.reason === "AlreadyExists") {
-        throw new TRPCError({ code: "CONFLICT", message: `AppTemplate "${input.name}" already exists` });
-      }
-      throw new TRPCError({
-        code: "INTERNAL_SERVER_ERROR",
-        message: "Failed to create AppTemplate",
-        cause: err,
+    } catch (err) {
+      throw k8sErrorToTRPC(err, {
+        fallback: "Failed to create AppTemplate",
+        alreadyExistsMessage: `AppTemplate "${input.name}" already exists`,
       });
     }
-    await prisma.auditLog.create({
-      data: {
-        userId: ctx.session.user.id,
-        action: "template.create",
-        resourceId: input.name,
-        metadata: { sourceType: input.sourceType },
-      },
+    await writeAudit({
+      userId: ctx.session.user.id,
+      action: "template.create",
+      resourceId: input.name,
+      metadata: { sourceType: input.sourceType },
     });
     return { name: input.name };
   }),
@@ -296,22 +283,16 @@ export const appTemplatesRouter = router({
       await ctx.k8sCustomObjects.deleteClusterCustomObject(
         APPTEMPLATE_GROUP, APPTEMPLATE_VERSION, APPTEMPLATE_PLURAL, input.name,
       );
-    } catch (err: any) {
-      if (err?.body?.reason === "NotFound") {
-        throw new TRPCError({ code: "NOT_FOUND", message: "AppTemplate not found" });
-      }
-      throw new TRPCError({
-        code: "INTERNAL_SERVER_ERROR",
-        message: "Failed to delete AppTemplate",
-        cause: err,
+    } catch (err) {
+      throw k8sErrorToTRPC(err, {
+        fallback: "Failed to delete AppTemplate",
+        notFoundMessage: "AppTemplate not found",
       });
     }
-    await prisma.auditLog.create({
-      data: {
-        userId,
-        action: "template.delete",
-        resourceId: input.name,
-      },
+    await writeAudit({
+      userId,
+      action: "template.delete",
+      resourceId: input.name,
     });
     return { name: input.name };
   }),
@@ -341,14 +322,10 @@ export const appTemplatesRouter = router({
           available:
             t.status?.conditions?.find((c) => c.type === "Available")?.status === "True",
         };
-      } catch (err: any) {
-        if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "AppTemplate not found" });
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to read AppTemplate",
-          cause: err,
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to read AppTemplate",
+          notFoundMessage: "AppTemplate not found",
         });
       }
     }),
@@ -386,23 +363,17 @@ export const appTemplatesRouter = router({
           undefined,
           { headers: { "Content-Type": "application/merge-patch+json" } },
         );
-      } catch (err: any) {
-        if (err?.body?.reason === "NotFound" || err?.statusCode === 404) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "AppTemplate not found" });
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to update AppTemplate",
-          cause: err,
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to update AppTemplate",
+          notFoundMessage: "AppTemplate not found",
         });
       }
-      await prisma.auditLog.create({
-        data: {
-          userId,
-          action: "template.update",
-          resourceId: input.name,
-          metadata: Object.fromEntries(Object.entries(patch.spec)) as never,
-        },
+      await writeAudit({
+        userId,
+        action: "template.update",
+        resourceId: input.name,
+        metadata: patch.spec,
       });
       return { name: input.name, updated: true as const };
     }),

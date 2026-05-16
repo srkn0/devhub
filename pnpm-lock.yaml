@@ -266,6 +266,9 @@ importers:
       dotenv:
         specifier: 'catalog:'
         version: 17.4.2
+      evlog:
+        specifier: 'catalog:'
+        version: 2.14.1(express@5.2.1)(h3@1.15.11)(hono@4.12.16)(next@16.2.4(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(ofetch@1.5.1)(react@19.2.5)(vite@7.3.2(@types/node@24.12.2)(jiti@2.6.1)(lightningcss@1.32.0)(tsx@4.21.0))
       zod:
         specifier: 'catalog:'
         version: 4.4.2
@@ -7485,6 +7488,16 @@ snapshots:
       ofetch: 1.5.1
       react: 19.2.5
       vite: 7.3.2(@types/node@22.19.17)(jiti@2.6.1)(lightningcss@1.32.0)(tsx@4.21.0)
+
+  evlog@2.14.1(express@5.2.1)(h3@1.15.11)(hono@4.12.16)(next@16.2.4(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(ofetch@1.5.1)(react@19.2.5)(vite@7.3.2(@types/node@24.12.2)(jiti@2.6.1)(lightningcss@1.32.0)(tsx@4.21.0)):
+    optionalDependencies:
+      express: 5.2.1
+      h3: 1.15.11
+      hono: 4.12.16
+      next: 16.2.4(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      ofetch: 1.5.1
+      react: 19.2.5
+      vite: 7.3.2(@types/node@24.12.2)(jiti@2.6.1)(lightningcss@1.32.0)(tsx@4.21.0)
 
   execa@5.1.1:
     dependencies:

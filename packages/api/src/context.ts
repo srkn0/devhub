@@ -1,5 +1,6 @@
 import { auth } from "@devhub/auth";
 import type { AppsV1Api, CustomObjectsApi, CoreV1Api } from "@kubernetes/client-node";
+import type { RequestLogger } from "evlog";
 import type { Context as HonoContext } from "hono";
 
 export type CreateContextOptions = {
@@ -18,9 +19,14 @@ export async function createContext({
   const session = await auth.api.getSession({
     headers: context.req.raw.headers,
   });
+  // The Hono evlog middleware attaches a per-request RequestLogger to
+  // `c.get("log")`. We pull it into tRPC ctx so the procedure logging
+  // middleware can enrich the wide event with the procedure name + duration.
+  const log = context.get("log") as RequestLogger | undefined;
   return {
     auth: null,
     session,
+    log,
     k8sCustomObjects,
     k8sCoreV1,
     k8sAppsV1,

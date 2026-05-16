@@ -5,6 +5,8 @@ import z from "zod";
 
 import { protectedProcedure, router } from "../index";
 import { DEVENV_GROUP, DEVENV_PLURAL, DEVENV_VERSION } from "../k8s-constants";
+import { writeAudit } from "../lib/audit";
+import { isK8sNotFound, k8sErrorToTRPC } from "../lib/k8s-errors";
 
 interface DevEnvObject {
   metadata: { name: string; creationTimestamp: string };
@@ -67,11 +69,7 @@ export const environmentsRouter = router({
       );
       list = body as unknown as DevEnvList;
     } catch (err) {
-      throw new TRPCError({
-        code: "INTERNAL_SERVER_ERROR",
-        message: "Failed to list environments",
-        cause: err,
-      });
+      throw k8sErrorToTRPC(err, { fallback: "Failed to list environments" });
     }
 
     const memberCounts = await prisma.member.groupBy({
@@ -139,11 +137,7 @@ export const environmentsRouter = router({
           },
         );
       } catch (err) {
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to create environment in Kubernetes",
-          cause: err,
-        });
+        throw k8sErrorToTRPC(err, { fallback: "Failed to create environment in Kubernetes" });
       }
 
       const orgId = randomUUID();
@@ -160,13 +154,12 @@ export const environmentsRouter = router({
       });
       await prisma.environment.create({ data: { envName: input.name, orgId } });
 
-      await prisma.auditLog.create({
-        data: {
-          userId: ctx.session.user.id,
-          action: "env.create",
-          resourceId: input.name,
-          metadata: { ownerEmail },
-        },
+      await writeAudit({
+        userId: ctx.session.user.id,
+        organizationId: orgId,
+        action: "env.create",
+        resourceId: input.name,
+        metadata: { ownerEmail },
       });
 
       return { name: input.name, ownerEmail };
@@ -185,13 +178,9 @@ export const environmentsRouter = router({
           DEVENV_PLURAL,
           input.name,
         );
-      } catch (err: unknown) {
-        if ((err as { statusCode?: number }).statusCode !== 404) {
-          throw new TRPCError({
-            code: "INTERNAL_SERVER_ERROR",
-            message: "Failed to delete environment",
-            cause: err,
-          });
+      } catch (err) {
+        if (!isK8sNotFound(err)) {
+          throw k8sErrorToTRPC(err, { fallback: "Failed to delete environment" });
         }
       }
 
@@ -203,8 +192,11 @@ export const environmentsRouter = router({
         await prisma.environment.delete({ where: { envName: input.name } });
       }
 
-      await prisma.auditLog.create({
-        data: { userId: ctx.session.user.id, action: "env.delete", resourceId: input.name },
+      await writeAudit({
+        userId: ctx.session.user.id,
+        organizationId: env?.orgId,
+        action: "env.delete",
+        resourceId: input.name,
       });
 
       return { deleted: input.name };
@@ -270,13 +262,12 @@ export const environmentsRouter = router({
         include: { user: { select: { email: true, name: true } } },
       });
 
-      await prisma.auditLog.create({
-        data: {
-          userId: ctx.session.user.id,
-          action: "env.member.add",
-          resourceId: input.name,
-          metadata: { email: input.email, role: input.role },
-        },
+      await writeAudit({
+        userId: ctx.session.user.id,
+        organizationId: env.orgId,
+        action: "env.member.add",
+        resourceId: input.name,
+        metadata: { email: input.email, role: input.role },
       });
 
       return { memberId: member.id, email: member.user.email, role: member.role };
@@ -299,13 +290,12 @@ export const environmentsRouter = router({
 
       await prisma.member.delete({ where: { id: input.memberId } });
 
-      await prisma.auditLog.create({
-        data: {
-          userId: ctx.session.user.id,
-          action: "env.member.remove",
-          resourceId: input.name,
-          metadata: { memberId: input.memberId },
-        },
+      await writeAudit({
+        userId: ctx.session.user.id,
+        organizationId: env.orgId,
+        action: "env.member.remove",
+        resourceId: input.name,
+        metadata: { memberId: input.memberId },
       });
 
       return { removed: input.memberId };
@@ -314,7 +304,7 @@ export const environmentsRouter = router({
   leaveEnvironment: protectedProcedure
     .input(z.object({ name: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
-      const { member } = await requireMembership(ctx.session.user.id, input.name);
+      const { env, member } = await requireMembership(ctx.session.user.id, input.name);
       if (member.role === "owner") {
         throw new TRPCError({
           code: "FORBIDDEN",
@@ -322,12 +312,11 @@ export const environmentsRouter = router({
         });
       }
       await prisma.member.delete({ where: { id: member.id } });
-      await prisma.auditLog.create({
-        data: {
-          userId: ctx.session.user.id,
-          action: "env.member.leave",
-          resourceId: input.name,
-        },
+      await writeAudit({
+        userId: ctx.session.user.id,
+        organizationId: env.orgId,
+        action: "env.member.leave",
+        resourceId: input.name,
       });
       return { left: input.name };
     }),
@@ -351,11 +340,11 @@ export const environmentsRouter = router({
           namespaceName: obj.status?.namespaceName ?? "",
           conditions: obj.status?.conditions ?? [],
         };
-      } catch (err: unknown) {
-        if ((err as { statusCode?: number }).statusCode === 404) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "Environment not found" });
-        }
-        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", cause: err });
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to read environment status",
+          notFoundMessage: "Environment not found",
+        });
       }
     }),
 });
