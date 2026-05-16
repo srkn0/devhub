@@ -27,7 +27,8 @@ export function UserMenu({ user }: { user: { name: string; email: string } }) {
     try {
       await authClient.signOut();
       toast.success("Signed out");
-      router.push("/login");
+      router.replace("/login");
+      router.refresh();
     } catch {
       toast.error("Sign out failed");
     }
