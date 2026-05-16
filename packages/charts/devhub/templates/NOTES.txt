@@ -26,20 +26,11 @@ Next steps:
 
    Make sure the admin prerequisites are in place:
 
-   a) Label your Gateway namespace:
-      kubectl label ns {{ (index .Values.routing.http.parentRefs 0).namespace }} \
-          devhub.srkn.me/gateway=true
+   a) Configure each Gateway listener with allowedRoutes covering dev
+      namespaces. Easiest: `from: All`. For tighter control, use a
+      label Selector matching devhub.srkn.me/dev-namespace=true.
 
-   b) Configure each Gateway listener with allowedRoutes for dev namespaces:
-
-         allowedRoutes:
-           namespaces:
-             from: Selector
-             selector:
-               matchLabels:
-                 devhub.srkn.me/dev-namespace: "true"
-
-   c) Provide a TLS cert for the listener. The chart does NOT create
+   b) Provide a TLS cert for the listener. The chart does NOT create
       Certificates or Secrets — that's your responsibility. Any source
       works (pre-provisioned wildcard, cert-manager DNS-01, external CA).
 

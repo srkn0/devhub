@@ -70,7 +70,7 @@ allowedRoutes:
     selector:
       matchLabels: { devhub.srkn.me/dev-namespace: "true" }
 ```
-The operator labels each dev namespace it creates with that label. The admin labels their Gateway's namespace with `devhub.srkn.me/gateway: "true"` so the dev-namespace NetworkPolicy allows the Gateway's pod traffic. No `ReferenceGrant` needed — routes reference Services in the same namespace.
+The operator labels each dev namespace it creates with that label. The dev-namespace NetworkPolicy is **egress-only** (blocks pods from reaching arbitrary cluster-internal services, allows DNS + HTTPS out + same-namespace pod-to-pod) — ingress is unrestricted, so Traefik reaches workspace/app pods directly without any label dance on the Gateway namespace. No `ReferenceGrant` needed — routes reference Services in the same namespace.
 
 TCP routing uses an admin-provisioned listener pool (one Gateway listener per port in `routing.tcp.portPool`). The operator allocates a `sectionName` per AppInstance from the pool and persists it in `AppInstance.status.tcpSectionName` (idempotent across reconciles). `status.tcpEndpoint` is `<baseDomain>:<port>`.
 

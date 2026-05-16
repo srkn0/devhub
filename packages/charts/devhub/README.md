@@ -31,8 +31,10 @@ has — no required cert-manager dependency, no DNS provider lock-in.
      attach).
    - Optionally, additional TCP listeners (one per port) for TCPRoute. Each
      listener should also allow the dev-namespace selector.
-3. The Gateway's namespace labeled `devhub.srkn.me/gateway: "true"` (needed by
-   the dev-namespace NetworkPolicy to permit Gateway-originated traffic).
+The dev-namespace NetworkPolicy is **egress-only** (restricts what dev pods
+can reach: DNS + outbound HTTPS + same-namespace pod-to-pod). Ingress is
+unrestricted, so no label or NetworkPolicy tweak is needed on the Gateway's
+namespace for Traefik/Envoy/etc. to reach workspace and app pods.
 
 ## TLS strategy examples
 

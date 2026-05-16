@@ -210,17 +210,11 @@ func (r *DeveloperEnvironmentReconciler) networkPolicyForDevEnv(nsName, npName s
 		},
 		Spec: networkingv1.NetworkPolicySpec{
 			PodSelector: metav1.LabelSelector{},
+			// Egress-only: dev workloads can't reach arbitrary cluster-internal
+			// services or the control plane, but ingress is unrestricted (Traefik
+			// reaches workspace/app pods directly).
 			PolicyTypes: []networkingv1.PolicyType{
-				networkingv1.PolicyTypeIngress,
 				networkingv1.PolicyTypeEgress,
-			},
-			Ingress: []networkingv1.NetworkPolicyIngressRule{
-				{From: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}},
-				{From: []networkingv1.NetworkPolicyPeer{{
-					NamespaceSelector: &metav1.LabelSelector{
-						MatchLabels: map[string]string{"devhub.srkn.me/gateway": "true"},
-					},
-				}}},
 			},
 			Egress: []networkingv1.NetworkPolicyEgressRule{
 				{
