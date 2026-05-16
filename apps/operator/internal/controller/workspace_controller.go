@@ -155,15 +155,14 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			return ctrl.Result{}, err
 		}
 		log.Info("Creating Service", "name", workspace.Name)
-		appProto := "https"
+		// linuxserver/code-server serves plain HTTP on 8443; Traefik terminates TLS upstream.
 		newSvc := &corev1.Service{
 			ObjectMeta: metav1.ObjectMeta{Name: workspace.Name, Namespace: workspace.Namespace},
 			Spec: corev1.ServiceSpec{
 				Selector: labelsForWorkspace(workspace.Name),
 				Ports: []corev1.ServicePort{{
-					Name:        "workspace",
-					Port:        8443,
-					AppProtocol: &appProto,
+					Name: "workspace",
+					Port: 8443,
 				}},
 			},
 		}
