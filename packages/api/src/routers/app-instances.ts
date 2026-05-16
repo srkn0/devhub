@@ -2,8 +2,6 @@ import prisma from "@devhub/db";
 import { TRPCError } from "@trpc/server";
 import z from "zod";
 
-import type { RequestHeaders } from "../context";
-
 import { protectedProcedure, router } from "../index";
 import {
   APPINSTANCE_GROUP,
@@ -28,10 +26,8 @@ interface AppInstanceList {
 
 async function getActiveNamespace(
   activeOrganizationId: string | null | undefined,
-  requestHeaders?: RequestHeaders,
 ): Promise<string> {
-  // API-key callers (CLI) pass x-organization-id header since their session has no activeOrganizationId
-  const orgId = activeOrganizationId ?? requestHeaders?.get("x-organization-id") ?? null;
+  const orgId = activeOrganizationId ?? null;
   if (!orgId) {
     throw new TRPCError({
       code: "BAD_REQUEST",
@@ -54,7 +50,6 @@ export const appInstancesRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
     const namespace = await getActiveNamespace(
       (ctx.session.session as any).activeOrganizationId,
-      ctx.requestHeaders,
     );
     try {
       const { body } = await ctx.k8sCustomObjects.listNamespacedCustomObject(

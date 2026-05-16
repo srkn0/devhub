@@ -2,7 +2,6 @@ import prisma from "@devhub/db";
 import { TRPCError } from "@trpc/server";
 import z from "zod";
 
-import type { RequestHeaders } from "../context";
 import { protectedProcedure, router } from "../index";
 import { WORKSPACE_GROUP, WORKSPACE_PLURAL, WORKSPACE_VERSION } from "../k8s-constants";
 
@@ -21,9 +20,8 @@ interface WorkspaceList {
 
 async function getActiveNamespace(
   activeOrganizationId: string | null | undefined,
-  requestHeaders?: RequestHeaders,
 ): Promise<string> {
-  const orgId = activeOrganizationId ?? requestHeaders?.get("x-organization-id") ?? null;
+  const orgId = activeOrganizationId ?? null;
   if (!orgId) {
     throw new TRPCError({
       code: "BAD_REQUEST",
@@ -41,7 +39,6 @@ export const workspacesRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
     const namespace = await getActiveNamespace(
       (ctx.session.session as any).activeOrganizationId,
-      ctx.requestHeaders,
     );
     try {
       const { body } = await ctx.k8sCustomObjects.listNamespacedCustomObject(
@@ -79,7 +76,6 @@ export const workspacesRouter = router({
     .mutation(async ({ ctx, input }) => {
       const namespace = await getActiveNamespace(
         (ctx.session.session as any).activeOrganizationId,
-        ctx.requestHeaders,
       );
 
       if (input.sshKey) {
@@ -151,7 +147,6 @@ export const workspacesRouter = router({
     .mutation(async ({ ctx, input }) => {
       const namespace = await getActiveNamespace(
         (ctx.session.session as any).activeOrganizationId,
-        ctx.requestHeaders,
       );
       try {
         await ctx.k8sCustomObjects.deleteNamespacedCustomObject(
