@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 	"github.com/srkn0/devhub-operator/internal/routing"
@@ -152,6 +153,17 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		})
 		instance.Status.Phase = "Failed"
 		return ctrl.Result{}, r.Status().Update(ctx, instance)
+	}
+
+	expose := effectiveExpose(tmpl)
+	if err := r.reconcileHTTPRoute(ctx, instance, tmpl, expose); err != nil {
+		log.Error(err, "HTTPRoute reconciliation failed", "name", instance.Name)
+		return ctrl.Result{}, err
+	}
+	if instance.Status.URL != "" {
+		if err := r.Status().Update(ctx, instance); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 
 	return ctrl.Result{RequeueAfter: 10_000_000_000}, nil
@@ -371,13 +383,16 @@ func (r *AppInstanceReconciler) deploymentReady(ctx context.Context, instance *d
 }
 
 func (r *AppInstanceReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
+	b := ctrl.NewControllerManagedBy(mgr).
 		For(&devhubv1alpha1.AppInstance{}).
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
 		Owns(&corev1.PersistentVolumeClaim{}).
-		Owns(&corev1.Secret{}).
-		Complete(r)
+		Owns(&corev1.Secret{})
+	if r.Routing != nil {
+		b = b.Owns(&gatewayv1.HTTPRoute{})
+	}
+	return b.Complete(r)
 }
 
 func generatePassword(n int) string {

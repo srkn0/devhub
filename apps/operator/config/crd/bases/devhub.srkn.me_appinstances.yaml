@@ -133,6 +133,22 @@ spec:
                 type: string
               ready:
                 type: boolean
+              tcpEndpoint:
+                description: TcpEndpoint is the public host:port for TCP-exposed instances.
+                type: string
+              tcpPort:
+                description: TcpPort is the Gateway listener port allocated for this
+                  instance (TCP routing only).
+                format: int32
+                type: integer
+              tcpSectionName:
+                description: TcpSectionName is the Gateway listener sectionName allocated
+                  for this instance.
+                type: string
+              url:
+                description: URL is the public URL for HTTP-exposed instances (populated
+                  once the HTTPRoute is created).
+                type: string
             type: object
         type: object
     served: true
