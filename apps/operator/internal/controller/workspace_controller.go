@@ -119,16 +119,6 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		}
 	}
 
-	// Resolve workspace hostname for routing-aware PROXY_DOMAIN.
-	var proxyDomain string
-	if r.Routing != nil {
-		host, err := r.Routing.RenderHostname(workspace.Name, workspace.Namespace)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		proxyDomain = host
-	}
-
 	// Ensure Deployment
 	deploy := &appsv1.Deployment{}
 	if err := r.Get(ctx, types.NamespacedName{Name: workspace.Name, Namespace: workspace.Namespace}, deploy); err != nil {
@@ -136,7 +126,7 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			return ctrl.Result{}, err
 		}
 		log.Info("Creating Deployment", "name", workspace.Name)
-		dep, err := r.deploymentForWorkspace(workspace, proxyDomain)
+		dep, err := r.deploymentForWorkspace(workspace)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
