@@ -24,6 +24,26 @@ func labelsForWorkspace(name string) map[string]string {
 	}
 }
 
+// Workspaces and AppInstances share the same K8s namespace (one per
+// DeveloperEnvironment). Without a prefix, a Workspace named "test"
+// and an AppInstance named "test" both want to create a Service "test",
+// a Deployment "test", etc. — the second one fails to reconcile.
+//
+// Workspaces get the prefix; AppInstances keep their bare names because
+// users depend on the Service DNS shorthand (`psql -h postgres`, etc.).
+// Workspaces are accessed through HTTPRoute hostnames so the underlying
+// Service name is never user-typed and is safe to disambiguate.
+//
+// The hostname template (and therefore the user-facing URL) still uses
+// the workspace's bare name — only the in-cluster object names carry the
+// prefix.
+const workspaceResourcePrefix = "ws-"
+
+func workspaceServiceName(wsName string) string    { return workspaceResourcePrefix + wsName }
+func workspaceDeploymentName(wsName string) string { return workspaceResourcePrefix + wsName }
+func workspacePVCName(wsName string) string        { return workspaceResourcePrefix + wsName + "-config" }
+func workspaceRouteName(wsName string) string      { return workspaceResourcePrefix + wsName }
+
 // containerResources maps a Workspace.Spec.Resources (user-facing simple
 // CPU/Memory strings) onto the standard ResourceRequirements shape. Falls
 // back to defaultCPU / defaultMem when the user didn't specify a value;
@@ -58,7 +78,7 @@ func containerResources(spec devhubv1alpha1.Resources, defaultCPU, defaultMem st
 // expand but not shrink; access modes are fixed).
 func (r *WorkspaceReconciler) reconcilePVC(ctx context.Context, ws *devhubv1alpha1.Workspace) error {
 	pvc := &corev1.PersistentVolumeClaim{
-		ObjectMeta: metav1.ObjectMeta{Name: ws.Name + "-config", Namespace: ws.Namespace},
+		ObjectMeta: metav1.ObjectMeta{Name: workspacePVCName(ws.Name), Namespace: ws.Namespace},
 	}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, pvc, func() error {
 		if pvc.Spec.AccessModes == nil {
@@ -85,7 +105,7 @@ func (r *WorkspaceReconciler) reconcileDeployment(ctx context.Context, ws *devhu
 		return err
 	}
 	dep := &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{Name: ws.Name, Namespace: ws.Namespace},
+		ObjectMeta: metav1.ObjectMeta{Name: workspaceDeploymentName(ws.Name), Namespace: ws.Namespace},
 	}
 	_, err = controllerutil.CreateOrUpdate(ctx, r.Client, dep, func() error {
 		// Same defaults-preserving copy strategy used in appinstance_apply.go.
@@ -116,7 +136,7 @@ func (r *WorkspaceReconciler) reconcileDeployment(ctx context.Context, ws *devhu
 // is safe because CreateOrUpdate diffs and skips the Update when nothing changed.
 func (r *WorkspaceReconciler) reconcileService(ctx context.Context, ws *devhubv1alpha1.Workspace) error {
 	svc := &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{Name: ws.Name, Namespace: ws.Namespace},
+		ObjectMeta: metav1.ObjectMeta{Name: workspaceServiceName(ws.Name), Namespace: ws.Namespace},
 	}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, svc, func() error {
 		svc.Spec.Selector = labelsForWorkspace(ws.Name)
@@ -133,7 +153,7 @@ func (r *WorkspaceReconciler) reconcileService(ctx context.Context, ws *devhubv1
 // whether at least one replica is Ready.
 func (r *WorkspaceReconciler) deploymentReady(ctx context.Context, ws *devhubv1alpha1.Workspace) (bool, error) {
 	dep := &appsv1.Deployment{}
-	if err := r.Get(ctx, client.ObjectKey{Name: ws.Name, Namespace: ws.Namespace}, dep); err != nil {
+	if err := r.Get(ctx, client.ObjectKey{Name: workspaceDeploymentName(ws.Name), Namespace: ws.Namespace}, dep); err != nil {
 		return false, client.IgnoreNotFound(err)
 	}
 	return dep.Status.ReadyReplicas > 0, nil
@@ -177,7 +197,7 @@ func buildWorkspaceDeployment(ws *devhubv1alpha1.Workspace) (*appsv1.Deployment,
 		Name: "config",
 		VolumeSource: corev1.VolumeSource{
 			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-				ClaimName: ws.Name + "-config",
+				ClaimName: workspacePVCName(ws.Name),
 			},
 		},
 	}}

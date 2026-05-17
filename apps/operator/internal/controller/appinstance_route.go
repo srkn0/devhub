@@ -65,7 +65,18 @@ func (r *AppInstanceReconciler) reconcileHTTPRoute(
 		return nil
 	}
 
-	desired, err := routing.BuildHTTPRoute(r.Routing, instance.Name, instance.Namespace, instance.Name, *expose.HttpPort, expose.Path)
+	// AppInstance keeps the bare instance name for both the K8s HTTPRoute
+	// metadata.name and the hostname-template key — users depend on the
+	// Service DNS shorthand (`psql -h postgres`), so we don't prefix here.
+	desired, err := routing.BuildHTTPRoute(
+		r.Routing,
+		instance.Name,        // routeName
+		instance.Name,        // hostnameKey
+		instance.Namespace,
+		instance.Name,        // backendRef Service name (matches the preset's Service)
+		*expose.HttpPort,
+		expose.Path,
+	)
 	if err != nil {
 		cond.Set(&instance.Status.Conditions, instance.Generation, devhubv1alpha1.ConditionRouteReady,
 			metav1.ConditionFalse, "BuildFailed", err.Error())

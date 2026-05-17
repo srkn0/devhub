@@ -26,7 +26,20 @@ func (r *WorkspaceReconciler) reconcileHTTPRoute(ctx context.Context, ws *devhub
 		return nil
 	}
 
-	desired, err := routing.BuildHTTPRoute(r.Routing, ws.Name, ws.Namespace, ws.Name, workspaceHTTPPort, "/")
+	// HTTPRoute metadata.name carries the `ws-` prefix (shared namespace with
+	// AppInstance routes; bare names would collide). hostnameKey stays as the
+	// workspace's bare name so the user-facing URL doesn't carry the prefix.
+	// Backend Service name matches the prefixed Service produced by
+	// reconcileService.
+	desired, err := routing.BuildHTTPRoute(
+		r.Routing,
+		workspaceRouteName(ws.Name),    // routeName  → K8s HTTPRoute.metadata.name
+		ws.Name,                        // hostnameKey → input to the hostname template
+		ws.Namespace,
+		workspaceServiceName(ws.Name),  // backendRef Service name
+		workspaceHTTPPort,
+		"/",
+	)
 	if err != nil {
 		return fmt.Errorf("build HTTPRoute: %w", err)
 	}

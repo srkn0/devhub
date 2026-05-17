@@ -10,12 +10,20 @@ import (
 
 // BuildHTTPRoute builds an HTTPRoute attaching to the configured HTTP parentRefs,
 // routing traffic for the rendered hostname/path to the named Service:port in `namespace`.
-// The returned object has no controller reference; callers must set it via ctrl.SetControllerReference.
-func BuildHTTPRoute(cfg *Config, name, namespace, serviceName string, port int32, path string) (*gatewayv1.HTTPRoute, error) {
+//
+// `routeName` is used for metadata.name of the HTTPRoute itself (must be unique
+// per namespace) while `hostnameKey` is the .Name passed to the hostname
+// template — typically the parent CR's name. They're separated so callers can
+// prefix the K8s resource (avoid same-namespace name collisions across CR
+// kinds) while keeping the user-facing URL stable.
+//
+// The returned object has no controller reference; callers must set it via
+// ctrl.SetControllerReference.
+func BuildHTTPRoute(cfg *Config, routeName, hostnameKey, namespace, serviceName string, port int32, path string) (*gatewayv1.HTTPRoute, error) {
 	if cfg == nil || cfg.HTTP == nil || len(cfg.HTTP.ParentRefs) == 0 {
 		return nil, fmt.Errorf("routing.http is not configured")
 	}
-	hostname, err := cfg.RenderHostname(name, namespace)
+	hostname, err := cfg.RenderHostname(hostnameKey, namespace)
 	if err != nil {
 		return nil, err
 	}
@@ -25,7 +33,7 @@ func BuildHTTPRoute(cfg *Config, name, namespace, serviceName string, port int32
 
 	route := &gatewayv1.HTTPRoute{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
+			Name:      routeName,
 			Namespace: namespace,
 		},
 		Spec: gatewayv1.HTTPRouteSpec{
