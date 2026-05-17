@@ -11,8 +11,13 @@ imagePullSecrets: []
 
 # Web only needs NEXT_PUBLIC_SERVER_URL. Same pattern as the server subchart:
 # inline value vs reference an existing Secret.
+#
+# Default targets the out-of-the-box port-forward flow:
+#   server on http://localhost:3000  (kubectl port-forward svc/<release>-server 3000:3000)
+#   web    on http://localhost:3001  (kubectl port-forward svc/<release>-web    3001:3000)
+# Override for any real Gateway / Ingress deploy.
 config:
-  nextPublicServerUrl: ""
+  nextPublicServerUrl: "http://localhost:3000"
 
   existingSecret:
     enabled: false

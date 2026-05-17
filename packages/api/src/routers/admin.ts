@@ -69,9 +69,19 @@ const usersRouter = router({
   setRole: adminProcedure
     .input(z.object({ userId: z.string(), role: z.enum(ROLE_VALUES) }))
     .mutation(async ({ ctx, input }) => {
-      // Guard against the last admin demoting themselves into a one-way trip
-      // back to "no admin exists". Counting current admins (excluding the
-      // target) ensures at least one remains after the update.
+      // Admins can't change their own role. The intended workflow is "ask
+      // another admin to demote you" — that way the platform can't end up
+      // in a state where the acting admin accidentally clicks themselves
+      // out of admin and then loses access to /admin/users to recover.
+      if (input.userId === ctx.session.user.id) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Cannot change your own role — ask another admin",
+        });
+      }
+      // Belt-and-suspenders: even if self-edit were allowed, refuse a
+      // demotion that would leave zero admins. Counts current admins
+      // excluding the target.
       if (input.role !== "admin") {
         const otherAdmins = await prisma.user.count({
           where: { role: "admin", id: { not: input.userId } },

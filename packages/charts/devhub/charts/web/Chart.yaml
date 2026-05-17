@@ -3,5 +3,5 @@ name: web
 description: devhub web UI (Next.js) — Deployment + Service. Reads NEXT_PUBLIC_SERVER_URL from a BYO config Secret.
 type: application
 kubeVersion: ">=1.29.0"
-version: 0.1.0
+version: 0.2.0
 appVersion: "0.1.0"

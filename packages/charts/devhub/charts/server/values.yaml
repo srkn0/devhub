@@ -27,10 +27,14 @@ config:
   # Leave betterAuthSecret empty to auto-generate a 48-char random value.
   # The generated value is preserved across `helm upgrade` via lookup.
   betterAuthSecret: ""
-  # Defaults below assume `kubectl port-forward svc/<release>-web 3000:3000`.
-  # Override for any real-world (Gateway / Ingress) deploy.
+  # Defaults assume the out-of-the-box port-forward setup:
+  #   server (this) on http://localhost:3000
+  #   web         on http://localhost:3001
+  # betterAuthUrl is the server's public URL (used in auth callback URLs);
+  # corsOrigin is the web origin the server accepts requests from.
+  # Override both for any real Gateway / Ingress deploy.
   betterAuthUrl: "http://localhost:3000"
-  corsOrigin: "http://localhost:3000"
+  corsOrigin: "http://localhost:3001"
 
   existingSecret:
     enabled: false

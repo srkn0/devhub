@@ -138,10 +138,12 @@ server:
     databaseUrl: ""
     # Leave empty to auto-generate (preserved across upgrades via lookup).
     betterAuthSecret: ""
-    # Defaults below assume `kubectl port-forward svc/<release>-web 3000:3000`.
-    # Override for any real-world (Gateway / Ingress) deploy.
+    # Defaults assume the out-of-the-box port-forward setup:
+    #   server on http://localhost:3000  (port-forward svc/<release>-server 3000:3000)
+    #   web    on http://localhost:3001  (port-forward svc/<release>-web    3001:3000)
+    # Override both for any real Gateway / Ingress deploy.
     betterAuthUrl: "http://localhost:3000"
-    corsOrigin: "http://localhost:3000"
+    corsOrigin: "http://localhost:3001"
 
     ## Use an existing Secret instead of the inline values above.
     existingSecret:
@@ -182,8 +184,12 @@ web:
     pullPolicy: IfNotPresent
   imagePullSecrets: []
 
+  # Default targets the out-of-the-box port-forward flow:
+  #   server on http://localhost:3000
+  #   web    on http://localhost:3001
+  # Override for any real Gateway / Ingress deploy.
   config:
-    nextPublicServerUrl: ""
+    nextPublicServerUrl: "http://localhost:3000"
 
     ## Use an existing Secret instead of the inline value above.
     existingSecret:

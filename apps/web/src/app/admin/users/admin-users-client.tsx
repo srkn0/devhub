@@ -104,7 +104,11 @@ export default function AdminUsersClient() {
                         role: e.target.value as "admin" | "user",
                       })
                     }
-                    disabled={setRoleMutation.isPending}
+                    // Disable for the current user — the API rejects
+                    // self-role-change anyway; this just makes the no-op
+                    // obvious before they click.
+                    disabled={setRoleMutation.isPending || isSelf}
+                    title={isSelf ? "Ask another admin to change your role" : undefined}
                     style={{
                       height: 30,
                       padding: "0 8px",
@@ -113,6 +117,8 @@ export default function AdminUsersClient() {
                       border: "1px solid var(--border)",
                       borderRadius: "var(--r-2)",
                       color: "var(--fg)",
+                      cursor: isSelf ? "not-allowed" : undefined,
+                      opacity: isSelf ? 0.5 : 1,
                     }}
                   >
                     <option value="user">User</option>

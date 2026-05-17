@@ -24,12 +24,14 @@ disable and bring your own DB via `server.config.databaseUrl` or
   Migrations: run by the server Deployment's init container on every rollout.
 {{- end }}
 
-Open the web UI:
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-web 3000:{{ .Values.web.service.port }}
-  open http://localhost:3000
+Open the web UI (two port-forwards — web calls the API in your browser):
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-server 3000:{{ .Values.server.service.port }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-web    3001:{{ .Values.web.service.port }}
+  open http://localhost:3001
 
-(BETTER_AUTH_URL and CORS_ORIGIN default to http://localhost:3000 — override
-under server.config when you wire up a real Gateway/Ingress.)
+(server.config.betterAuthUrl defaults to http://localhost:3000 and corsOrigin
+defaults to http://localhost:3001 — override both when you wire up a real
+Gateway/Ingress.)
 
 {{- if .Values.operator.enabled }}
 

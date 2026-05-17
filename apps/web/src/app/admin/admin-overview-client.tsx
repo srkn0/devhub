@@ -92,8 +92,38 @@ function StatCard({
   href?: string;
   hint?: string;
 }) {
+  // Accent-colored border + slight lift on hover so clickable stat cards
+  // read as interactive. DhCard's default `interactive` hover is just a
+  // border-strong tint — that's too subtle for an overview tile.
   const body = (
-    <DhCard padding={16} style={{ height: "100%" }}>
+    <DhCard
+      padding={16}
+      style={{
+        height: "100%",
+        cursor: href ? "pointer" : "default",
+        transition: "border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease",
+      }}
+      onMouseEnter={
+        href
+          ? (e) => {
+              const el = e.currentTarget;
+              el.style.borderColor = "var(--accent)";
+              el.style.boxShadow = "var(--shadow-1)";
+              el.style.transform = "translateY(-1px)";
+            }
+          : undefined
+      }
+      onMouseLeave={
+        href
+          ? (e) => {
+              const el = e.currentTarget;
+              el.style.borderColor = "";
+              el.style.boxShadow = "";
+              el.style.transform = "";
+            }
+          : undefined
+      }
+    >
       <div style={{ fontSize: 11, color: "var(--fg-subtle)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>
         {label}
       </div>
