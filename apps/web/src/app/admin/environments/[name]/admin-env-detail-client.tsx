@@ -145,13 +145,16 @@ export default function AdminEnvDetailClient({ envName }: { envName: string }) {
         {env.appInstances.length === 0 ? (
           <Muted>No app instances.</Muted>
         ) : (
-          <ResourceList items={env.appInstances.map((i) => ({
-            name: i.name,
-            phase: i.phase,
-            ready: i.ready,
-            url: i.url,
-            detail: i.templateRef ? `template: ${i.templateRef}` : "",
-          }))} />
+          <ResourceList
+            items={env.appInstances.map((i) => ({
+              name: i.name,
+              phase: i.phase,
+              ready: i.ready,
+              url: i.url,
+              detail: i.templateRef ? `template: ${i.templateRef}` : "",
+              href: `/admin/instances/${env.envName}/${i.name}`,
+            }))}
+          />
         )}
       </DhCard>
 
@@ -164,13 +167,16 @@ export default function AdminEnvDetailClient({ envName }: { envName: string }) {
         {env.workspaces.length === 0 ? (
           <Muted>No workspaces.</Muted>
         ) : (
-          <ResourceList items={env.workspaces.map((w) => ({
-            name: w.name,
-            phase: w.phase,
-            ready: w.ready,
-            url: w.url,
-            detail: "",
-          }))} />
+          <ResourceList
+            items={env.workspaces.map((w) => ({
+              name: w.name,
+              phase: w.phase,
+              ready: w.ready,
+              url: w.url,
+              detail: "",
+              href: `/admin/workspaces/${env.envName}/${w.name}`,
+            }))}
+          />
         )}
       </DhCard>
     </div>
@@ -180,7 +186,14 @@ export default function AdminEnvDetailClient({ envName }: { envName: string }) {
 function ResourceList({
   items,
 }: {
-  items: Array<{ name: string; phase: string; ready: boolean; url: string; detail: string }>;
+  items: Array<{
+    name: string;
+    phase: string;
+    ready: boolean;
+    url: string;
+    detail: string;
+    href?: string;
+  }>;
 }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -195,11 +208,45 @@ function ResourceList({
             background: "var(--bg-sunken)",
             borderRadius: 6,
             fontSize: 13,
+            borderLeft: "2px solid transparent",
+            transition: "background 120ms ease, border-left-color 120ms ease",
           }}
+          onMouseEnter={
+            it.href
+              ? (e) => {
+                  e.currentTarget.style.background = "var(--bg-hover)";
+                  e.currentTarget.style.borderLeftColor = "var(--accent)";
+                }
+              : undefined
+          }
+          onMouseLeave={
+            it.href
+              ? (e) => {
+                  e.currentTarget.style.background = "var(--bg-sunken)";
+                  e.currentTarget.style.borderLeftColor = "transparent";
+                }
+              : undefined
+          }
         >
           <span style={{ flex: 1, minWidth: 0 }}>
-            <span style={{ fontFamily: "var(--font-mono)", fontWeight: 500 }}>{it.name}</span>
-            {it.detail && <span style={{ marginLeft: 8, fontSize: 11.5, color: "var(--fg-subtle)" }}>{it.detail}</span>}
+            {it.href ? (
+              <Link
+                href={it.href}
+                style={{
+                  fontFamily: "var(--font-mono)",
+                  fontWeight: 500,
+                  color: "var(--fg)",
+                  textDecoration: "none",
+                }}
+              >
+                {it.name}
+              </Link>
+            ) : (
+              <span style={{ fontFamily: "var(--font-mono)", fontWeight: 500 }}>{it.name}</span>
+            )}
+            {it.detail && (
+              <span style={{ marginLeft: 8, fontSize: 11.5, color: "var(--fg-subtle)" }}>{it.detail}</span>
+            )}
           </span>
           {it.url && (
             <a

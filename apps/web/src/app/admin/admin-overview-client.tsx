@@ -30,11 +30,13 @@ export default function AdminOverviewClient() {
         <StatCard
           label="App instances"
           value={stats.data?.appInstances ?? "—"}
+          href="/admin/instances"
           hint={stats.data?.appInstances === null ? "(K8s read failed)" : undefined}
         />
         <StatCard
           label="Workspaces"
           value={stats.data?.workspaces ?? "—"}
+          href="/admin/workspaces"
           hint={stats.data?.workspaces === null ? "(K8s read failed)" : undefined}
         />
       </div>

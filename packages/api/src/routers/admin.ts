@@ -11,9 +11,16 @@ import {
   WORKSPACE_PLURAL,
 } from "../k8s-constants";
 import { writeAudit } from "../lib/audit";
-import { isK8sNotFound } from "../lib/k8s-errors";
+import { isK8sNotFound, k8sErrorToTRPC } from "../lib/k8s-errors";
 
 const ROLE_VALUES = ["admin", "user"] as const;
+
+// All dev-environment namespaces follow `devhub-<envName>` (set by the
+// operator's DeveloperEnvironment reconciler at developerenvironment_resources.go).
+// Keep this single source so the admin routes never drift from the operator.
+function namespaceForEnv(envName: string): string {
+  return `devhub-${envName}`;
+}
 
 // Counts the items in a cluster-scoped CR list response. The k8s client
 // types `body` as `unknown`, so we narrow defensively.
@@ -546,8 +553,263 @@ const overviewRouter = router({
   }),
 });
 
+// Shared by instancesRouter + workspacesRouter.
+interface NamespacedCR {
+  metadata?: {
+    name?: string;
+    namespace?: string;
+    creationTimestamp?: string;
+    annotations?: Record<string, string>;
+    labels?: Record<string, string>;
+  };
+  spec?: Record<string, unknown>;
+  status?: Record<string, unknown>;
+}
+
+// Pulls envName off the K8s namespace (the operator names every dev ns
+// `devhub-<envName>`). Returns "" when the prefix doesn't match — those
+// rows shouldn't appear in admin listings but we render defensively.
+function envNameFromNs(ns: string | undefined): string {
+  if (!ns?.startsWith("devhub-")) return "";
+  return ns.slice("devhub-".length);
+}
+
+// Lists CRs of one plural across every environment namespace by fanning
+// out one List per env. Returns the items in deterministic env-creation
+// order (most-recent first), and silently skips namespaces where the
+// list fails (env CR deleted but DB row lingering, RBAC drift, etc).
+async function listAcrossEnvs(
+  ctx: { k8sCustomObjects: import("@kubernetes/client-node").CustomObjectsApi },
+  plural: string,
+): Promise<Array<NamespacedCR & { envName: string }>> {
+  const envs = await prisma.environment.findMany({
+    orderBy: { createdAt: "desc" },
+    select: { envName: true },
+  });
+  const lists = await Promise.all(
+    envs.map(async (env) => {
+      try {
+        const { body } = await ctx.k8sCustomObjects.listNamespacedCustomObject(
+          DEVENV_GROUP, DEVENV_VERSION, namespaceForEnv(env.envName), plural,
+        );
+        const items = (body as { items?: NamespacedCR[] }).items ?? [];
+        return items.map((it) => ({ ...it, envName: env.envName }));
+      } catch {
+        return [] as Array<NamespacedCR & { envName: string }>;
+      }
+    }),
+  );
+  return lists.flat();
+}
+
+const instancesRouter = router({
+  // Every AppInstance across every dev env. Joined with envName so the UI
+  // can drill back to the env detail. Pod readiness comes from the CR's
+  // status.ready — no extra pod-level read.
+  listAll: adminProcedure.query(async ({ ctx }) => {
+    const items = await listAcrossEnvs(ctx, APPINSTANCE_PLURAL);
+    return items.map((it) => ({
+      envName: it.envName,
+      name: it.metadata?.name ?? "",
+      namespace: it.metadata?.namespace ?? "",
+      templateRef: (it.spec as { templateRef?: string } | undefined)?.templateRef ?? "",
+      phase: (it.status as { phase?: string } | undefined)?.phase ?? "",
+      ready: !!(it.status as { ready?: boolean } | undefined)?.ready,
+      url: (it.status as { url?: string } | undefined)?.url ?? "",
+      createdAt: it.metadata?.creationTimestamp ?? "",
+    }));
+  }),
+
+  // Detail view — the full CR plus a small audit slice scoped to this
+  // resource. Env name is required so admin doesn't need to know the
+  // namespace; we map it via namespaceForEnv internally.
+  getByEnv: adminProcedure
+    .input(z.object({ envName: z.string(), name: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const ns = namespaceForEnv(input.envName);
+      let cr: NamespacedCR;
+      try {
+        const { body } = await ctx.k8sCustomObjects.getNamespacedCustomObject(
+          DEVENV_GROUP, DEVENV_VERSION, ns, APPINSTANCE_PLURAL, input.name,
+        );
+        cr = body as NamespacedCR;
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to read AppInstance",
+          notFoundMessage: "AppInstance not found in this environment",
+        });
+      }
+
+      const recentAudit = await prisma.auditLog.findMany({
+        where: { resourceId: input.name, action: { startsWith: "appinstance." } },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        select: { id: true, userId: true, action: true, createdAt: true },
+      });
+
+      const spec = (cr.spec ?? {}) as {
+        templateRef?: string;
+        storage?: string;
+        envOverrides?: Array<{ name: string; value: string }>;
+      };
+      const status = (cr.status ?? {}) as {
+        phase?: string;
+        ready?: boolean;
+        url?: string;
+        credentialsSecret?: string;
+        observedGeneration?: number;
+        conditions?: Array<{ type: string; status: string; reason?: string; message?: string; lastTransitionTime?: string }>;
+      };
+      return {
+        envName: input.envName,
+        namespace: ns,
+        name: cr.metadata?.name ?? input.name,
+        createdAt: cr.metadata?.creationTimestamp ?? "",
+        annotations: cr.metadata?.annotations ?? {},
+        spec: {
+          templateRef: spec.templateRef ?? "",
+          storage: spec.storage ?? "",
+          envOverrides: spec.envOverrides ?? [],
+        },
+        status: {
+          phase: status.phase ?? "",
+          ready: !!status.ready,
+          url: status.url ?? "",
+          credentialsSecret: status.credentialsSecret ?? "",
+          observedGeneration: status.observedGeneration ?? null,
+          conditions: status.conditions ?? [],
+        },
+        recentAudit,
+      };
+    }),
+
+  delete: adminProcedure
+    .input(z.object({ envName: z.string(), name: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const ns = namespaceForEnv(input.envName);
+      try {
+        await ctx.k8sCustomObjects.deleteNamespacedCustomObject(
+          DEVENV_GROUP, DEVENV_VERSION, ns, APPINSTANCE_PLURAL, input.name,
+        );
+      } catch (err) {
+        if (!isK8sNotFound(err)) {
+          throw k8sErrorToTRPC(err, { fallback: "Failed to delete AppInstance" });
+        }
+      }
+      await writeAudit({
+        userId: ctx.session.user.id,
+        action: "admin.appinstance.delete",
+        resourceId: input.name,
+        metadata: { envName: input.envName },
+      });
+      return { deleted: input.name };
+    }),
+});
+
+const workspacesRouter = router({
+  listAll: adminProcedure.query(async ({ ctx }) => {
+    const items = await listAcrossEnvs(ctx, WORKSPACE_PLURAL);
+    return items.map((it) => ({
+      envName: it.envName,
+      name: it.metadata?.name ?? "",
+      namespace: it.metadata?.namespace ?? "",
+      phase: (it.status as { phase?: string } | undefined)?.phase ?? "",
+      ready: !!(it.status as { ready?: boolean } | undefined)?.ready,
+      url: (it.status as { url?: string } | undefined)?.url ?? "",
+      createdAt: it.metadata?.creationTimestamp ?? "",
+    }));
+  }),
+
+  getByEnv: adminProcedure
+    .input(z.object({ envName: z.string(), name: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const ns = namespaceForEnv(input.envName);
+      let cr: NamespacedCR;
+      try {
+        const { body } = await ctx.k8sCustomObjects.getNamespacedCustomObject(
+          DEVENV_GROUP, DEVENV_VERSION, ns, WORKSPACE_PLURAL, input.name,
+        );
+        cr = body as NamespacedCR;
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to read Workspace",
+          notFoundMessage: "Workspace not found in this environment",
+        });
+      }
+
+      const recentAudit = await prisma.auditLog.findMany({
+        where: { resourceId: input.name, action: { startsWith: "workspace." } },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        select: { id: true, userId: true, action: true, createdAt: true },
+      });
+
+      const spec = (cr.spec ?? {}) as {
+        repositories?: Array<{ url: string }>;
+        resources?: { cpu?: string; memory?: string };
+        sshKeySecretRef?: { name?: string };
+      };
+      const status = (cr.status ?? {}) as {
+        phase?: string;
+        ready?: boolean;
+        url?: string;
+        observedGeneration?: number;
+        conditions?: Array<{ type: string; status: string; reason?: string; message?: string; lastTransitionTime?: string }>;
+      };
+      return {
+        envName: input.envName,
+        namespace: ns,
+        name: cr.metadata?.name ?? input.name,
+        createdAt: cr.metadata?.creationTimestamp ?? "",
+        annotations: cr.metadata?.annotations ?? {},
+        spec: {
+          repositories: spec.repositories ?? [],
+          resources: spec.resources ?? {},
+          sshKeySecretRef: spec.sshKeySecretRef?.name ?? "",
+        },
+        status: {
+          phase: status.phase ?? "",
+          ready: !!status.ready,
+          url: status.url ?? "",
+          observedGeneration: status.observedGeneration ?? null,
+          conditions: status.conditions ?? [],
+        },
+        recentAudit,
+      };
+    }),
+
+  delete: adminProcedure
+    .input(z.object({ envName: z.string(), name: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const ns = namespaceForEnv(input.envName);
+      try {
+        await ctx.k8sCustomObjects.deleteNamespacedCustomObject(
+          DEVENV_GROUP, DEVENV_VERSION, ns, WORKSPACE_PLURAL, input.name,
+        );
+      } catch (err) {
+        if (!isK8sNotFound(err)) {
+          throw k8sErrorToTRPC(err, { fallback: "Failed to delete Workspace" });
+        }
+      }
+      await writeAudit({
+        userId: ctx.session.user.id,
+        action: "admin.workspace.delete",
+        resourceId: input.name,
+        metadata: { envName: input.envName },
+      });
+      return { deleted: input.name };
+    }),
+});
+
+// envNameFromNs is exposed here for future use (e.g. log-stream subscriptions
+// that receive raw namespace names from operator events). Kept un-prefixed
+// since it's an internal helper of this file.
+void envNameFromNs;
+
 export const adminRouter = router({
   overview: overviewRouter,
   users: usersRouter,
   environments: environmentsRouter,
+  instances: instancesRouter,
+  workspaces: workspacesRouter,
 });
