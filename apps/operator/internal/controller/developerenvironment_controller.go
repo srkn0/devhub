@@ -60,8 +60,14 @@ func (r *DeveloperEnvironmentReconciler) Reconcile(ctx context.Context, req ctrl
 		return ctrl.Result{}, r.Update(ctx, devEnv)
 	}
 
+	// See workspace_controller.go for why this doesn't return early — short
+	// version: GenerationChangedPredicate filters the watch event triggered
+	// by a finalizer-only Update, so a "return; wait for re-enqueue" pattern
+	// never gets a re-enqueue.
 	if controllerutil.AddFinalizer(devEnv, devEnvFinalizer) {
-		return ctrl.Result{}, r.Update(ctx, devEnv)
+		if err := r.Update(ctx, devEnv); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 
 	orig := devEnv.DeepCopy()

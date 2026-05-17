@@ -24,6 +24,35 @@ func labelsForWorkspace(name string) map[string]string {
 	}
 }
 
+// containerResources maps a Workspace.Spec.Resources (user-facing simple
+// CPU/Memory strings) onto the standard ResourceRequirements shape. Falls
+// back to defaultCPU / defaultMem when the user didn't specify a value;
+// requests are pinned smaller than limits to give the scheduler headroom.
+//
+// Always-set limits matter: DeveloperEnvironment's ResourceQuota declares
+// hard caps on limits.cpu and limits.memory, so a pod without per-container
+// limits is rejected at admission. Defaults assume a "normal" dev workspace.
+func containerResources(spec devhubv1alpha1.Resources, defaultCPU, defaultMem string) corev1.ResourceRequirements {
+	cpu := spec.CPU
+	if cpu == "" {
+		cpu = defaultCPU
+	}
+	mem := spec.Memory
+	if mem == "" {
+		mem = defaultMem
+	}
+	return corev1.ResourceRequirements{
+		Limits: corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse(cpu),
+			corev1.ResourceMemory: resource.MustParse(mem),
+		},
+		Requests: corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse("100m"),
+			corev1.ResourceMemory: resource.MustParse("256Mi"),
+		},
+	}
+}
+
 // reconcilePVC ensures the workspace's config PVC exists. Spec fields are only
 // written on create — PVC spec is largely immutable post-creation (storage can
 // expand but not shrink; access modes are fixed).
@@ -138,6 +167,10 @@ func buildWorkspaceDeployment(ws *devhubv1alpha1.Workspace) (*appsv1.Deployment,
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: "config", MountPath: "/config"},
 		},
+		// Resources must be set: DeveloperEnvironment's ResourceQuota
+		// declares hard limits on limits.cpu/limits.memory, and without
+		// per-container limits Kubernetes refuses to create the Pod.
+		Resources: containerResources(ws.Spec.Resources, "1", "1Gi"),
 	}}
 
 	volumes := []corev1.Volume{{
@@ -243,6 +276,9 @@ chown -R 1000:1000 /config/.ssh /config/workspace
 				{Name: "ssh-key", MountPath: "/ssh-key", ReadOnly: true},
 				{Name: "config", MountPath: "/config"},
 			},
+			// Same quota constraint as the main container — without
+			// limits the Pod is rejected at admission.
+			Resources: gitInitResources(),
 		}}
 	}
 
@@ -267,5 +303,22 @@ chown -R 1000:1000 /config/workspace
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: "config", MountPath: "/config"},
 		},
+		Resources: gitInitResources(),
 	}}
+}
+
+// gitInitResources sets modest limits on the short-lived clone init container.
+// Hardcoded rather than user-tunable — the workspace's Spec.Resources is for
+// the long-running code-server container.
+func gitInitResources() corev1.ResourceRequirements {
+	return corev1.ResourceRequirements{
+		Limits: corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse("500m"),
+			corev1.ResourceMemory: resource.MustParse("256Mi"),
+		},
+		Requests: corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse("50m"),
+			corev1.ResourceMemory: resource.MustParse("64Mi"),
+		},
+	}
 }

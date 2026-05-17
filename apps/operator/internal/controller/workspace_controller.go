@@ -67,10 +67,17 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, r.Update(ctx, ws)
 	}
 
-	// Finalizer-add is its own reconcile pass; return immediately so the
-	// next pass works against a fresh resourceVersion.
+	// Add the finalizer if missing. We DON'T return early after the Update:
+	// GenerationChangedPredicate on For() filters watch events where
+	// metadata.generation didn't change, and finalizer adds touch only
+	// metadata.finalizers — not spec — so generation stays put and the
+	// follow-up reconcile never fires. controller-runtime's Update updates
+	// the in-memory object's resourceVersion in place, so it's safe to
+	// continue using `ws` after this call.
 	if controllerutil.AddFinalizer(ws, workspaceFinalizer) {
-		return ctrl.Result{}, r.Update(ctx, ws)
+		if err := r.Update(ctx, ws); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 
 	// Deferred status patch — diffs orig against ws at function exit and

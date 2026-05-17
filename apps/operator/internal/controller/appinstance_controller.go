@@ -83,8 +83,13 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return r.finalize(ctx, instance, tmpl, templateMissing)
 	}
 
+	// See workspace_controller.go for why this doesn't return early — short
+	// version: GenerationChangedPredicate filters the watch event triggered
+	// by a finalizer-only Update.
 	if controllerutil.AddFinalizer(instance, appInstanceFinalizer) {
-		return ctrl.Result{}, r.Update(ctx, instance)
+		if err := r.Update(ctx, instance); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 
 	// Deferred status patch — every condition/phase mutation below lands as
