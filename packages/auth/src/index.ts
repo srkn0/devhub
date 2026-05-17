@@ -40,9 +40,8 @@ export function createAuth() {
     trustedOrigins: [env.CORS_ORIGIN, env.BETTER_AUTH_URL],
     emailAndPassword: {
       enabled: true,
-      // BetterAuth invokes this when authClient.forgetPassword() is called.
-      // The url already includes the reset token; we just deliver it.
-      // No verification flow — this is the internal-tool tradeoff.
+      // BetterAuth invokes this when authClient.requestPasswordReset() is
+      // called. The url already includes the reset token; we just deliver it.
       sendResetPassword: async ({ user, url }) => {
         await sendMail({
           to: user.email,
@@ -56,6 +55,16 @@ export function createAuth() {
             "The link is valid for one hour. If you didn't request this, ignore the email.",
           ].join("\n"),
         });
+      },
+    },
+    user: {
+      // Internal-tool tradeoff: email changes don't require verification of
+      // the new address. BetterAuth's guard predicates this on the user's
+      // current emailVerified flag being false, and nothing in this app
+      // flips that flag to true — so changeEmail always lands directly.
+      changeEmail: {
+        enabled: true,
+        updateEmailWithoutVerification: true,
       },
     },
     databaseHooks: {

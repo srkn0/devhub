@@ -4,6 +4,7 @@ import { CopyButton } from "@devhub/ui/components/copy-button";
 import { SectionHeader } from "@devhub/ui/components/dh-atoms";
 import { DhButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
+import { DhInput } from "@devhub/ui/components/dh-input";
 import { Icon } from "@devhub/ui/components/icon";
 import { PageHeader } from "@devhub/ui/components/page-header";
 import { useTheme } from "next-themes";
@@ -25,6 +26,36 @@ export default function SettingsClient({ name, email }: { name: string; email: s
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
+  // Optimistic local state — the server is the source of truth on refresh,
+  // but the form snapping back to the old value while the request is in
+  // flight is annoying. authClient.changeEmail updates the session cookie's
+  // user, so the next router.refresh() picks up the change.
+  const [emailDraft, setEmailDraft] = useState(email);
+  const [emailSaving, setEmailSaving] = useState(false);
+  const emailDirty = emailDraft.trim().length > 0 && emailDraft !== email;
+
+  async function saveEmail() {
+    if (!emailDirty || emailSaving) return;
+    setEmailSaving(true);
+    try {
+      await authClient.changeEmail(
+        { newEmail: emailDraft.trim() },
+        {
+          onSuccess: () => {
+            toast.success("Email updated");
+            router.refresh();
+          },
+          onError: (err) => {
+            toast.error(err.error.message || "Email update failed");
+            setEmailDraft(email);
+          },
+        },
+      );
+    } finally {
+      setEmailSaving(false);
+    }
+  }
+
   async function signOut() {
     try {
       await authClient.signOut();
@@ -43,14 +74,41 @@ export default function SettingsClient({ name, email }: { name: string; email: s
         <SectionHeader title="Profile" eyebrow="Account" dense />
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <ReadRow label="Name">{name || "—"}</ReadRow>
-          <ReadRow label="Email" mono>
-            <span style={{ flex: 1 }}>{email}</span>
-            <CopyButton text={email} />
-          </ReadRow>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <label
+              htmlFor="settings-email"
+              style={{
+                fontSize: 11,
+                color: "var(--fg-subtle)",
+                fontWeight: 600,
+                textTransform: "uppercase",
+                letterSpacing: "0.06em",
+              }}
+            >
+              Email
+            </label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <DhInput
+                id="settings-email"
+                type="email"
+                value={emailDraft}
+                onChange={setEmailDraft}
+                containerStyle={{ flex: 1 }}
+              />
+              <CopyButton text={emailDraft} />
+              <DhButton
+                variant="primary"
+                disabled={!emailDirty || emailSaving}
+                onClick={saveEmail}
+              >
+                {emailSaving ? "Saving…" : "Save"}
+              </DhButton>
+            </div>
+            <p style={{ margin: "4px 0 0", fontSize: 11.5, color: "var(--fg-subtle)" }}>
+              Changes are applied immediately — no verification email.
+            </p>
+          </div>
         </div>
-        <p style={{ marginTop: 12, fontSize: 11.5, color: "var(--fg-subtle)" }}>
-          Editing your profile lands in the next milestone.
-        </p>
       </DhCard>
 
       <DhCard padding={18}>
