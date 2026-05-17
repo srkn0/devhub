@@ -57,6 +57,21 @@ export function createAuth() {
           },
         },
       },
+      user: {
+        create: {
+          before: async (user) => {
+            // First registered user gets platform-admin. Counted BEFORE the
+            // insert because we're in the before-hook; once the row is in,
+            // the count is 1 — but we're computing the post-insert ordinal,
+            // not the current state, so we check for "no existing users".
+            const existing = await prisma.user.count();
+            if (existing === 0) {
+              return { data: { ...user, role: "admin" } };
+            }
+            return { data: user };
+          },
+        },
+      },
     },
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
