@@ -83,6 +83,10 @@ function EnvironmentRow({
     parseInt(maxWs, 10) !== env.maxWorkspaces;
 
   return (
+    // Same row-hover treatment as /admin/users: accent left-border + bg
+    // tint to advertise that the row is a click target (name links to
+    // the env detail). Form fields and Save button keep their own click
+    // semantics.
     <div
       style={{
         display: "flex",
@@ -90,6 +94,16 @@ function EnvironmentRow({
         gap: 14,
         padding: "12px 14px",
         borderBottom: "1px solid var(--border)",
+        borderLeft: "2px solid transparent",
+        transition: "background 120ms ease, border-left-color 120ms ease",
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.background = "var(--bg-hover)";
+        e.currentTarget.style.borderLeftColor = "var(--accent)";
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.background = "";
+        e.currentTarget.style.borderLeftColor = "transparent";
       }}
     >
       <div style={{ flex: 1, minWidth: 0 }}>
