@@ -40,6 +40,18 @@ config:
     betterAuthUrlKey: BETTER_AUTH_URL
     corsOriginKey: CORS_ORIGIN
 
+# SMTP for transactional email (password reset, future admin notifications).
+# Leave smtp.host empty and the server logs every outbound message to stdout
+# instead of sending. Set host + from to enable real delivery; user/pass
+# optional (omit for relays that don't require auth).
+smtp:
+  host: ""
+  port: 587
+  secure: false
+  user: ""
+  password: ""
+  from: ""
+
 # Run `prisma migrate deploy` as an initContainer before the server starts.
 # Prisma uses an advisory lock, so concurrent runners (rolling updates, multi-
 # replica) are safe. Disable only if you orchestrate migrations elsewhere.

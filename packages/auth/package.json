@@ -15,10 +15,12 @@
     "@devhub/env": "workspace:*",
     "better-auth": "catalog:",
     "dotenv": "catalog:",
+    "nodemailer": "^7.0.5",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@devhub/config": "workspace:*",
+    "@types/nodemailer": "^7.0.0",
     "typescript": "catalog:"
   }
 }

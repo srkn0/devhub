@@ -14,6 +14,20 @@ export const env = createEnv({
     // on different subdomains. When unset, cookies stay first-party with
     // SameSite=Lax (recommended unless you actually need cross-subdomain).
     COOKIE_DOMAIN: z.string().min(1).optional(),
+
+    // SMTP for transactional email (password resets, admin notifications).
+    // All fields optional — when SMTP_HOST is unset, the mailer logs the
+    // rendered message to stdout instead of sending. That's the dev-mode
+    // path; production must set at least SMTP_HOST + SMTP_FROM.
+    SMTP_HOST: z.string().min(1).optional(),
+    SMTP_PORT: z.coerce.number().int().positive().default(587),
+    SMTP_USER: z.string().optional(),
+    SMTP_PASS: z.string().optional(),
+    SMTP_FROM: z.string().email().optional(),
+    // Set true for implicit TLS (port 465); false (the default) uses STARTTLS.
+    SMTP_SECURE: z
+      .union([z.boolean(), z.enum(["true", "false"]).transform((v) => v === "true")])
+      .default(false),
   },
   runtimeEnv: process.env,
   emptyStringAsUndefined: true,
