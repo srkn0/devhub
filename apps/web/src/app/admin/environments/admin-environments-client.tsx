@@ -35,6 +35,16 @@ export default function AdminEnvironmentsClient() {
     }),
   );
 
+  const deleteMutation = useMutation(
+    trpc.admin.environments.delete.mutationOptions({
+      onSuccess: (_d, vars) => {
+        invalidate();
+        toast.success(`Deleted ${vars.envName}`);
+      },
+      onError: (err) => toast.error(err.message),
+    }),
+  );
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 1080, margin: "0 auto" }}>
       <PageHeader title="Environments" subtitle="Platform-wide environment management + quota editing." />
@@ -57,7 +67,17 @@ export default function AdminEnvironmentsClient() {
                     maxWorkspaces,
                   })
                 }
+                onDelete={() => {
+                  if (
+                    window.confirm(
+                      `Delete environment "${e.envName}"?\n\nThis removes the K8s CR (cascades to namespace + all owned resources), every membership, and the DB rows. Irreversible.`,
+                    )
+                  ) {
+                    deleteMutation.mutate({ envName: e.envName });
+                  }
+                }}
                 saving={setQuotaMutation.isPending && setQuotaMutation.variables?.envName === e.envName}
+                deleting={deleteMutation.isPending && deleteMutation.variables?.envName === e.envName}
               />
             ))}
           </div>
@@ -70,11 +90,15 @@ export default function AdminEnvironmentsClient() {
 function EnvironmentRow({
   env,
   onSave,
+  onDelete,
   saving,
+  deleting,
 }: {
   env: EnvRow;
   onSave: (maxAppInstances: number, maxWorkspaces: number) => void;
+  onDelete: () => void;
   saving: boolean;
+  deleting: boolean;
 }) {
   const [maxApp, setMaxApp] = useState(env.maxAppInstances.toString());
   const [maxWs, setMaxWs] = useState(env.maxWorkspaces.toString());
@@ -132,6 +156,9 @@ function EnvironmentRow({
         onClick={() => onSave(parseInt(maxApp, 10), parseInt(maxWs, 10))}
       >
         {saving ? "Saving…" : "Save"}
+      </DhButton>
+      <DhButton size="sm" variant="danger" disabled={deleting} onClick={onDelete}>
+        {deleting ? "Deleting…" : "Delete"}
       </DhButton>
     </div>
   );

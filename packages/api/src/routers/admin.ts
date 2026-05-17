@@ -11,6 +11,7 @@ import {
   WORKSPACE_PLURAL,
 } from "../k8s-constants";
 import { writeAudit } from "../lib/audit";
+import { isK8sNotFound } from "../lib/k8s-errors";
 
 const ROLE_VALUES = ["admin", "user"] as const;
 
@@ -412,6 +413,58 @@ const environmentsRouter = router({
         workspaces,
         recentAudit,
       };
+    }),
+
+  // Admin-side delete. Differs from environment.delete in two ways:
+  //   1. No membership gate — admins can delete any env, including those
+  //      they don't belong to (clean-up after another owner abandons one).
+  //   2. Fully idempotent at both the CR and DB layer — survives partial
+  //      states left by previous failed deletes or out-of-band kubectl
+  //      operations, so orphan DB rows can always be reconciled.
+  // The order is: CR first, then DB. CR delete failures other than
+  // NotFound abort the run (so a permissions issue is visible instead of
+  // silently dropping the DB row while the CR + its namespace stick around).
+  delete: adminProcedure
+    .input(z.object({ envName: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      // 1. Fetch env first (we may need orgId for the DB cleanup).
+      const env = await prisma.environment.findUnique({
+        where: { envName: input.envName },
+      });
+
+      // 2. Delete the CR. NotFound is acceptable — it might already be
+      //    gone (kubectl delete from outside, or this is a retry).
+      try {
+        await ctx.k8sCustomObjects.deleteClusterCustomObject(
+          DEVENV_GROUP, DEVENV_VERSION, DEVENV_PLURAL, input.envName,
+        );
+      } catch (err) {
+        if (!isK8sNotFound(err)) {
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: `Failed to delete CR for "${input.envName}": ${err instanceof Error ? err.message : String(err)}`,
+          });
+        }
+      }
+
+      // 3. DB cleanup — child rows first, then env, then organization.
+      //    Each step is independently scoped to the orgId; missing rows
+      //    are fine.
+      if (env) {
+        await prisma.member.deleteMany({ where: { organizationId: env.orgId } });
+        await prisma.invitation.deleteMany({ where: { organizationId: env.orgId } });
+        await prisma.environment.delete({ where: { envName: input.envName } }).catch(() => null);
+        await prisma.organization.delete({ where: { id: env.orgId } }).catch(() => null);
+      }
+
+      await writeAudit({
+        userId: ctx.session.user.id,
+        organizationId: env?.orgId,
+        action: "admin.environment.delete",
+        resourceId: input.envName,
+      });
+
+      return { deleted: input.envName };
     }),
 
   setQuota: adminProcedure
