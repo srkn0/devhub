@@ -14,6 +14,10 @@ type AppInstanceSpec struct {
 }
 
 type AppInstanceStatus struct {
+	// ObservedGeneration reflects the .metadata.generation that the
+	// controller last reconciled.
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
 	// +patchMergeKey=type
 	// +patchStrategy=merge
 	// +listType=map

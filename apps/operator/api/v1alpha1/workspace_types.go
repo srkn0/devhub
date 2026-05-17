@@ -18,16 +18,32 @@ type RepositorySpec struct {
 }
 
 // Resources defines optional CPU/memory constraints for the workspace pod.
+// Values follow the standard Kubernetes resource.Quantity grammar
+// (e.g. "500m", "2", "1Gi", "512Mi").
 type Resources struct {
-	CPU    string `json:"cpu,omitempty"`
+	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?(m|Mi|Gi|Ki|M|G|K)?$`
+	CPU string `json:"cpu,omitempty"`
+	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?(m|Mi|Gi|Ki|M|G|K)?$`
 	Memory string `json:"memory,omitempty"`
 }
 
 // WorkspaceStatus defines the observed state of Workspace.
 type WorkspaceStatus struct {
-	Phase      string             `json:"phase,omitempty"`
-	Ready      bool               `json:"ready,omitempty"`
+	// ObservedGeneration reflects the .metadata.generation that the
+	// controller last reconciled. When it lags behind metadata.generation,
+	// the conditions and Phase below describe a stale spec.
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// +kubebuilder:validation:Enum=Provisioning;Ready;Terminating;Failed
+	Phase string `json:"phase,omitempty"`
+	Ready bool   `json:"ready,omitempty"`
+
+	// +patchMergeKey=type
+	// +patchStrategy=merge
+	// +listType=map
+	// +listMapKey=type
 	Conditions []metav1.Condition `json:"conditions,omitempty" patchStrategy:"merge" patchMergeKey:"type" protobuf:"bytes,1,rep,name=conditions"`
+
 	// URL is the public URL for the workspace (populated once the HTTPRoute is created).
 	URL string `json:"url,omitempty"`
 }

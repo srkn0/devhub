@@ -25,6 +25,10 @@ type ExposeSpec struct {
 	Path string `json:"path,omitempty"`
 }
 
+// AppTemplateSource is a tagged union: exactly one of the four source kinds
+// must be set. Enforced at admission via CEL so the controller never has to
+// reach the "no source configured" branch from a valid object.
+// +kubebuilder:validation:XValidation:rule="(has(self.builtin) ? 1 : 0) + (has(self.fields) ? 1 : 0) + (has(self.helm) ? 1 : 0) + (has(self.manifest) ? 1 : 0) == 1",message="exactly one of builtin, fields, helm, or manifest must be set"
 type AppTemplateSource struct {
 	Builtin  *BuiltinSource  `json:"builtin,omitempty"`
 	Fields   *FieldsSource   `json:"fields,omitempty"`
@@ -77,6 +81,10 @@ type ManifestSource struct {
 }
 
 type AppTemplateStatus struct {
+	// ObservedGeneration reflects the .metadata.generation that the
+	// controller last reconciled.
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
 	// +patchMergeKey=type
 	// +patchStrategy=merge
 	// +listType=map

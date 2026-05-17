@@ -27,6 +27,10 @@ type DeveloperEnvironmentSpec struct {
 
 // DeveloperEnvironmentStatus defines the observed state of DeveloperEnvironment.
 type DeveloperEnvironmentStatus struct {
+	// ObservedGeneration reflects the .metadata.generation that the
+	// controller last reconciled.
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
 	// +patchMergeKey=type
 	// +patchStrategy=merge
 	// +listType=map

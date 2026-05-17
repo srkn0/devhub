@@ -75,6 +75,10 @@ spec:
               needsPassword:
                 type: boolean
               source:
+                description: |-
+                  AppTemplateSource is a tagged union: exactly one of the four source kinds
+                  must be set. Enforced at admission via CEL so the controller never has to
+                  reach the "no source configured" branch from a valid object.
                 properties:
                   builtin:
                     properties:
@@ -156,6 +160,11 @@ spec:
                     - inline
                     type: object
                 type: object
+                x-kubernetes-validations:
+                - message: exactly one of builtin, fields, helm, or manifest must
+                    be set
+                  rule: '(has(self.builtin) ? 1 : 0) + (has(self.fields) ? 1 : 0)
+                    + (has(self.helm) ? 1 : 0) + (has(self.manifest) ? 1 : 0) == 1'
             required:
             - displayName
             - source
@@ -221,6 +230,12 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              observedGeneration:
+                description: |-
+                  ObservedGeneration reflects the .metadata.generation that the
+                  controller last reconciled.
+                format: int64
+                type: integer
             type: object
         type: object
     served: true

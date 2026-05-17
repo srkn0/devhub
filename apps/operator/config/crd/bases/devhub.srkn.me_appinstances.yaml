@@ -139,6 +139,12 @@ spec:
                 x-kubernetes-list-type: map
               credentialsSecret:
                 type: string
+              observedGeneration:
+                description: |-
+                  ObservedGeneration reflects the .metadata.generation that the
+                  controller last reconciled.
+                format: int64
+                type: integer
               phase:
                 enum:
                 - Provisioning
