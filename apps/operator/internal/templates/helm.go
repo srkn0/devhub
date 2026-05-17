@@ -1,7 +1,9 @@
 package templates
 
 import (
+	"context"
 	"fmt"
+	"time"
 
 	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart/loader"
@@ -16,6 +18,23 @@ import (
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 )
+
+// boundedConfig returns a shallow copy of restCfg whose per-call Timeout is
+// bounded by ctx's deadline (if any). This is the only mechanism by which we
+// can propagate the caller's deadline into Helm — the helm v3 action API does
+// not accept a context. Individual API calls helm makes will respect the
+// timeout; the overall Run() may still take slightly longer if it's between
+// API calls when cancellation fires, but in practice it's close.
+func boundedConfig(ctx context.Context, restCfg *rest.Config) *rest.Config {
+	cfg := *restCfg
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining := time.Until(deadline)
+		if remaining > 0 {
+			cfg.Timeout = remaining
+		}
+	}
+	return &cfg
+}
 
 type restClientGetter struct {
 	config    *rest.Config
@@ -57,12 +76,16 @@ func newActionConfig(restCfg *rest.Config, namespace string) (*action.Configurat
 	return cfg, nil
 }
 
-// HelmInstallOrUpgrade installs a Helm release if it doesn't exist, or upgrades it if it does.
-func HelmInstallOrUpgrade(restCfg *rest.Config, namespace, releaseName string, src *devhubv1alpha1.HelmSource) error {
+// HelmInstallOrUpgrade installs a Helm release if it doesn't exist, or
+// upgrades it if it does. ctx bounds individual API calls via boundedConfig.
+func HelmInstallOrUpgrade(ctx context.Context, restCfg *rest.Config, namespace, releaseName string, src *devhubv1alpha1.HelmSource) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	settings := helmcli.New()
 	settings.SetNamespace(namespace)
 
-	cfg, err := newActionConfig(restCfg, namespace)
+	cfg, err := newActionConfig(boundedConfig(ctx, restCfg), namespace)
 	if err != nil {
 		return fmt.Errorf("helm config: %w", err)
 	}
@@ -123,9 +146,12 @@ func HelmInstallOrUpgrade(restCfg *rest.Config, namespace, releaseName string, s
 	return nil
 }
 
-// HelmUninstall removes a Helm release.
-func HelmUninstall(restCfg *rest.Config, namespace, releaseName string) error {
-	cfg, err := newActionConfig(restCfg, namespace)
+// HelmUninstall removes a Helm release. Caller-bounded via ctx.
+func HelmUninstall(ctx context.Context, restCfg *rest.Config, namespace, releaseName string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	cfg, err := newActionConfig(boundedConfig(ctx, restCfg), namespace)
 	if err != nil {
 		return fmt.Errorf("helm config: %w", err)
 	}
@@ -137,9 +163,13 @@ func HelmUninstall(restCfg *rest.Config, namespace, releaseName string) error {
 	return nil
 }
 
-// HelmReleaseReady returns true if the named Helm release is in "deployed" status.
-func HelmReleaseReady(restCfg *rest.Config, namespace, releaseName string) (bool, error) {
-	cfg, err := newActionConfig(restCfg, namespace)
+// HelmReleaseReady returns true if the named Helm release is in "deployed"
+// status. Caller-bounded via ctx.
+func HelmReleaseReady(ctx context.Context, restCfg *rest.Config, namespace, releaseName string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	cfg, err := newActionConfig(boundedConfig(ctx, restCfg), namespace)
 	if err != nil {
 		return false, fmt.Errorf("helm config: %w", err)
 	}

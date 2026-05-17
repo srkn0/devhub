@@ -4,17 +4,19 @@ import (
 	"context"
 	"fmt"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
+	"github.com/srkn0/devhub-operator/internal/condition"
+	"github.com/srkn0/devhub-operator/internal/patcher"
 	"github.com/srkn0/devhub-operator/internal/templates"
 )
 
@@ -28,124 +30,88 @@ type AppTemplateReconciler struct {
 // +kubebuilder:rbac:groups=devhub.srkn.me,resources=apptemplates/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=core,resources=events,verbs=create;patch
 
+// Reconcile validates an AppTemplate's source. CEL enforces "exactly one
+// source set" at admission, so the default branch here is unreachable in
+// practice but kept defensively in case a CRD downgrade ever lets a malformed
+// object through.
 func (r *AppTemplateReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
 
 	tmpl := &devhubv1alpha1.AppTemplate{}
 	if err := r.Get(ctx, req.NamespacedName, tmpl); err != nil {
-		if apierrors.IsNotFound(err) {
-			return ctrl.Result{}, nil
-		}
-		return ctrl.Result{}, err
+		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-
 	log.Info("Reconciling AppTemplate", "name", tmpl.Name)
 
-	var condition metav1.Condition
+	orig := tmpl.DeepCopy()
+	defer patcher.DeferStatus(ctx, r.Client, tmpl, orig)()
 
+	status, reason, msg := validateAppTemplateSource(tmpl)
+	condition.Set(&tmpl.Status.Conditions, tmpl.Generation, devhubv1alpha1.ConditionReady, status, reason, msg)
+	tmpl.Status.ObservedGeneration = tmpl.Generation
+	return ctrl.Result{}, nil
+}
+
+// validateAppTemplateSource returns the (Condition.Status, Reason, Message)
+// triple describing the AppTemplate's validity. Splitting this out makes the
+// reconciler trivial and the validation rules trivially unit-testable.
+func validateAppTemplateSource(tmpl *devhubv1alpha1.AppTemplate) (metav1.ConditionStatus, string, string) {
 	switch {
 	case tmpl.Spec.Source.Builtin != nil:
-		if _, ok := templates.Presets[tmpl.Spec.Source.Builtin.Preset]; ok {
-			log.Info("AppTemplate preset valid", "name", tmpl.Name, "preset", tmpl.Spec.Source.Builtin.Preset)
-			condition = metav1.Condition{
-				Type: "Available", Status: metav1.ConditionTrue,
-				Reason: "ValidPreset", Message: "Builtin preset is valid",
-			}
-		} else {
-			log.Info("AppTemplate unknown preset", "name", tmpl.Name, "preset", tmpl.Spec.Source.Builtin.Preset)
-			condition = metav1.Condition{
-				Type: "Available", Status: metav1.ConditionFalse,
-				Reason: "UnknownPreset", Message: "Unknown builtin preset: " + tmpl.Spec.Source.Builtin.Preset,
-			}
+		preset := tmpl.Spec.Source.Builtin.Preset
+		if _, ok := templates.Presets[preset]; !ok {
+			return metav1.ConditionFalse, "UnknownPreset", "Unknown builtin preset: " + preset
 		}
+		return metav1.ConditionTrue, "ValidPreset", "Builtin preset is valid"
 
 	case tmpl.Spec.Source.Fields != nil:
 		src := tmpl.Spec.Source.Fields
 		if src.Image == "" {
-			log.Info("AppTemplate fields source missing image", "name", tmpl.Name)
-			condition = metav1.Condition{
-				Type: "Available", Status: metav1.ConditionFalse,
-				Reason: "MissingImage", Message: "fields source requires a non-empty image",
-			}
-		} else if src.Resources != nil {
-			// Pre-validate resource quantities to prevent MustParse panic at instance reconcile time
-			var quantityErr string
-			if src.Resources.CPU != "" {
-				if _, err := resource.ParseQuantity(src.Resources.CPU); err != nil {
-					quantityErr = fmt.Sprintf("invalid CPU quantity %q: %v", src.Resources.CPU, err)
-				}
-			}
-			if quantityErr == "" && src.Resources.Memory != "" {
-				if _, err := resource.ParseQuantity(src.Resources.Memory); err != nil {
-					quantityErr = fmt.Sprintf("invalid memory quantity %q: %v", src.Resources.Memory, err)
-				}
-			}
-			if quantityErr != "" {
-				log.Info("AppTemplate fields source invalid resource quantity", "name", tmpl.Name, "error", quantityErr)
-				condition = metav1.Condition{
-					Type: "Available", Status: metav1.ConditionFalse,
-					Reason: "InvalidResource", Message: quantityErr,
-				}
-			} else {
-				log.Info("AppTemplate fields source valid", "name", tmpl.Name, "image", src.Image)
-				condition = metav1.Condition{
-					Type: "Available", Status: metav1.ConditionTrue,
-					Reason: "ValidFields", Message: "Fields source is valid",
-				}
-			}
-		} else {
-			log.Info("AppTemplate fields source valid", "name", tmpl.Name, "image", src.Image)
-			condition = metav1.Condition{
-				Type: "Available", Status: metav1.ConditionTrue,
-				Reason: "ValidFields", Message: "Fields source is valid",
+			return metav1.ConditionFalse, "MissingImage", "fields source requires a non-empty image"
+		}
+		if src.Resources != nil {
+			if msg := validateResourceQuantities(src.Resources); msg != "" {
+				return metav1.ConditionFalse, "InvalidResource", msg
 			}
 		}
+		return metav1.ConditionTrue, "ValidFields", "Fields source is valid"
 
 	case tmpl.Spec.Source.Helm != nil:
 		src := tmpl.Spec.Source.Helm
 		if src.Repo == "" || src.Chart == "" {
-			log.Info("AppTemplate helm source incomplete", "name", tmpl.Name)
-			condition = metav1.Condition{
-				Type: "Available", Status: metav1.ConditionFalse,
-				Reason: "IncompleteHelmSource", Message: "helm source requires repo and chart",
-			}
-		} else {
-			log.Info("AppTemplate helm source valid", "name", tmpl.Name, "chart", src.Chart)
-			condition = metav1.Condition{
-				Type: "Available", Status: metav1.ConditionTrue,
-				Reason: "ValidHelm", Message: fmt.Sprintf("Helm chart %s/%s", src.Repo, src.Chart),
-			}
+			return metav1.ConditionFalse, "IncompleteHelmSource", "helm source requires repo and chart"
 		}
+		return metav1.ConditionTrue, "ValidHelm", fmt.Sprintf("Helm chart %s/%s", src.Repo, src.Chart)
 
 	case tmpl.Spec.Source.Manifest != nil:
 		if _, err := templates.ParseManifestObjects("validate", tmpl.Spec.Source.Manifest.Inline); err != nil {
-			log.Info("AppTemplate manifest invalid", "name", tmpl.Name, "error", err)
-			condition = metav1.Condition{
-				Type: "Available", Status: metav1.ConditionFalse,
-				Reason: "InvalidManifest", Message: err.Error(),
-			}
-		} else {
-			log.Info("AppTemplate manifest valid", "name", tmpl.Name)
-			condition = metav1.Condition{
-				Type: "Available", Status: metav1.ConditionTrue,
-				Reason: "ValidManifest", Message: "Manifest YAML is valid",
-			}
+			return metav1.ConditionFalse, devhubv1alpha1.ReasonManifestInvalid, err.Error()
 		}
+		return metav1.ConditionTrue, "ValidManifest", "Manifest YAML is valid"
 
 	default:
-		log.Info("AppTemplate has no source type", "name", tmpl.Name)
-		condition = metav1.Condition{
-			Type: "Available", Status: metav1.ConditionFalse,
-			Reason: "NoSource", Message: "No source type specified",
+		// CEL XValidation on AppTemplateSource rejects this at admission.
+		return metav1.ConditionFalse, devhubv1alpha1.ReasonNoSource, "No source type specified"
+	}
+}
+
+func validateResourceQuantities(rs *devhubv1alpha1.ResourceSpec) string {
+	if rs.CPU != "" {
+		if _, err := resource.ParseQuantity(rs.CPU); err != nil {
+			return fmt.Sprintf("invalid CPU quantity %q: %v", rs.CPU, err)
 		}
 	}
-
-	meta.SetStatusCondition(&tmpl.Status.Conditions, condition)
-	return ctrl.Result{}, r.Status().Update(ctx, tmpl)
+	if rs.Memory != "" {
+		if _, err := resource.ParseQuantity(rs.Memory); err != nil {
+			return fmt.Sprintf("invalid memory quantity %q: %v", rs.Memory, err)
+		}
+	}
+	return ""
 }
 
 func (r *AppTemplateReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&devhubv1alpha1.AppTemplate{}).
+		Named("apptemplate").
+		For(&devhubv1alpha1.AppTemplate{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Complete(r)
 }
