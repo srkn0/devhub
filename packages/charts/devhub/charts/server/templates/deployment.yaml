@@ -20,6 +20,23 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if .Values.migrations.enabled }}
+      initContainers:
+        - name: migrate
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # `prisma migrate deploy` is idempotent and uses an advisory lock,
+          # so it's safe to run on every pod start (rolling updates included).
+          command:
+            - node_modules/.bin/prisma
+            - migrate
+            - deploy
+          {{- include "server.envFromSources" . | nindent 10 }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- end }}
       containers:
         - name: server
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
@@ -28,33 +45,7 @@ spec:
             - name: http
               containerPort: 3000
               protocol: TCP
-          {{- if .Values.config.existingSecret.enabled }}
-          env:
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.config.existingSecret.secretName }}
-                  key: {{ .Values.config.existingSecret.databaseUrlKey }}
-            - name: BETTER_AUTH_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.config.existingSecret.secretName }}
-                  key: {{ .Values.config.existingSecret.betterAuthSecretKey }}
-            - name: BETTER_AUTH_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.config.existingSecret.secretName }}
-                  key: {{ .Values.config.existingSecret.betterAuthUrlKey }}
-            - name: CORS_ORIGIN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.config.existingSecret.secretName }}
-                  key: {{ .Values.config.existingSecret.corsOriginKey }}
-          {{- else }}
-          envFrom:
-            - secretRef:
-                name: {{ include "server.fullname" . }}-config
-          {{- end }}
+          {{- include "server.envFromSources" . | nindent 10 }}
           {{- with .Values.resources }}
           resources:
             {{- toYaml . | nindent 12 }}

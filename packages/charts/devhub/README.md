@@ -114,14 +114,52 @@ cookie domain behavior in your apps.
 
 ## Installation
 
+The chart ships with sane defaults — a bundled Postgres (Deployment + PVC),
+auto-generated `BETTER_AUTH_SECRET`, and an init container that runs Prisma
+migrations on every server rollout. A minimal install:
+
+```bash
+helm upgrade --install devhub packages/charts/devhub \
+  --namespace devhub-operator-system --create-namespace
+kubectl -n devhub-operator-system port-forward svc/devhub-web 3000:3000
+# open http://localhost:3000
+```
+
+For a real deploy, point at a Gateway:
+
 ```bash
 helm upgrade --install devhub packages/charts/devhub \
   --namespace devhub-operator-system --create-namespace \
   --set operator.routing.baseDomain=apps.example.com \
   --set 'operator.routing.http.parentRefs[0].name=traefik-gateway' \
   --set 'operator.routing.http.parentRefs[0].namespace=traefik' \
-  --set 'operator.routing.http.parentRefs[0].sectionName=https'
+  --set 'operator.routing.http.parentRefs[0].sectionName=https' \
+  --set server.config.betterAuthUrl=https://devhub.apps.example.com \
+  --set server.config.corsOrigin=https://devhub.apps.example.com
 ```
+
+### Database
+
+The chart bundles a single-replica Postgres 16 by default — fine for demos
+and dev clusters, not for production. To use an external DB (CloudNativePG,
+RDS, Aurora, etc.):
+
+```bash
+helm upgrade --install devhub packages/charts/devhub \
+  --namespace devhub-operator-system --create-namespace \
+  --set global.postgres.bundled.enabled=false \
+  --set server.config.databaseUrl='postgresql://user:pass@host:5432/db'
+```
+
+Or reference an existing Secret via `server.config.existingSecret.enabled=true`
+plus `secretName`/`*Key` overrides.
+
+### Migrations
+
+Prisma's `migrate deploy` runs as an init container on the server Deployment.
+Idempotent + uses an advisory lock, so concurrent runners (rolling updates,
+HPA scale-up) won't conflict. Disable with `server.migrations.enabled=false`
+when you orchestrate migrations elsewhere.
 
 ## Hostname template
 

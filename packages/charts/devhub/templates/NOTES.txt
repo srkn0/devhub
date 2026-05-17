@@ -11,6 +11,26 @@ Enabled components:
 Verify the pods are running:
   kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
 
+{{- $g := default (dict) .Values.global }}
+{{- $pg := default (dict) (index $g "postgres") }}
+{{- $bundled := default (dict) (index $pg "bundled") }}
+{{- if index $bundled "enabled" }}
+
+Bundled Postgres is enabled (set `global.postgres.bundled.enabled=false` to
+disable and bring your own DB via `server.config.databaseUrl` or
+`server.config.existingSecret`):
+  Service:    {{ .Release.Name }}-postgres.{{ .Release.Namespace }}:5432
+  Secret:     {{ .Release.Name }}-postgres   (POSTGRES_USER / POSTGRES_PASSWORD / DATABASE_URL)
+  Migrations: run by the server Deployment's init container on every rollout.
+{{- end }}
+
+Open the web UI:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-web 3000:{{ .Values.web.service.port }}
+  open http://localhost:3000
+
+(BETTER_AUTH_URL and CORS_ORIGIN default to http://localhost:3000 — override
+under server.config when you wire up a real Gateway/Ingress.)
+
 {{- if .Values.operator.enabled }}
 
 OPERATOR

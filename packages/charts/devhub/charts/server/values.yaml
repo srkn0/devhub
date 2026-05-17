@@ -20,10 +20,17 @@ imagePullSecrets: []
 # wires each env var via valueFrom.secretKeyRef into the existing Secret,
 # using the per-key names below.
 config:
+  # Leave databaseUrl empty to use the umbrella's bundled Postgres
+  # (set via .Values.postgres.bundled.enabled in the parent chart).
+  # Set to a postgresql:// URL to point at an external DB.
   databaseUrl: ""
+  # Leave betterAuthSecret empty to auto-generate a 48-char random value.
+  # The generated value is preserved across `helm upgrade` via lookup.
   betterAuthSecret: ""
-  betterAuthUrl: ""
-  corsOrigin: ""
+  # Defaults below assume `kubectl port-forward svc/<release>-web 3000:3000`.
+  # Override for any real-world (Gateway / Ingress) deploy.
+  betterAuthUrl: "http://localhost:3000"
+  corsOrigin: "http://localhost:3000"
 
   existingSecret:
     enabled: false
@@ -32,6 +39,12 @@ config:
     betterAuthSecretKey: BETTER_AUTH_SECRET
     betterAuthUrlKey: BETTER_AUTH_URL
     corsOriginKey: CORS_ORIGIN
+
+# Run `prisma migrate deploy` as an initContainer before the server starts.
+# Prisma uses an advisory lock, so concurrent runners (rolling updates, multi-
+# replica) are safe. Disable only if you orchestrate migrations elsewhere.
+migrations:
+  enabled: true
 
 service:
   type: ClusterIP
