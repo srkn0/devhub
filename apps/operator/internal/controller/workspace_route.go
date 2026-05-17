@@ -26,15 +26,21 @@ func (r *WorkspaceReconciler) reconcileHTTPRoute(ctx context.Context, ws *devhub
 		return nil
 	}
 
-	// HTTPRoute metadata.name carries the `ws-` prefix (shared namespace with
-	// AppInstance routes; bare names would collide). hostnameKey stays as the
-	// workspace's bare name so the user-facing URL doesn't carry the prefix.
-	// Backend Service name matches the prefixed Service produced by
-	// reconcileService.
+	// Both the K8s HTTPRoute metadata.name AND the hostnameKey carry the
+	// `ws-` prefix. The K8s-name prefix prevents same-namespace collisions
+	// with an AppInstance route of the same CR name; the hostname-key
+	// prefix prevents *both* HTTPRoutes from claiming the same hostname
+	// (which earlier caused gateway-side races where only one of them
+	// won the route, leaving the other unreachable).
+	//
+	// Workspace URLs therefore land at `ws-<name>-<namespace>.<baseDomain>`
+	// while AppInstance URLs stay at `<name>-<namespace>.<baseDomain>` so
+	// the in-cluster Service DNS shorthand keeps working.
+	hostnameKey := workspaceRouteName(ws.Name)
 	desired, err := routing.BuildHTTPRoute(
 		r.Routing,
 		workspaceRouteName(ws.Name),    // routeName  → K8s HTTPRoute.metadata.name
-		ws.Name,                        // hostnameKey → input to the hostname template
+		hostnameKey,                    // hostnameKey → input to the hostname template
 		ws.Namespace,
 		workspaceServiceName(ws.Name),  // backendRef Service name
 		workspaceHTTPPort,
@@ -60,7 +66,7 @@ func (r *WorkspaceReconciler) reconcileHTTPRoute(ctx context.Context, ws *devhub
 		return fmt.Errorf("apply HTTPRoute: %w", err)
 	}
 
-	hostname, err := r.Routing.RenderHostname(ws.Name, ws.Namespace)
+	hostname, err := r.Routing.RenderHostname(hostnameKey, ws.Namespace)
 	if err != nil {
 		return err
 	}
