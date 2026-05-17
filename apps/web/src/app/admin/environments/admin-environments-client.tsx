@@ -95,7 +95,7 @@ function EnvironmentRow({
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
           <Link
-            href={`/environments/${env.envName}`}
+            href={`/admin/environments/${env.envName}`}
             style={{ fontSize: 13.5, fontWeight: 600, color: "var(--fg)", textDecoration: "none" }}
           >
             {env.envName}

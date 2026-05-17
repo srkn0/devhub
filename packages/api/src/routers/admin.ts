@@ -157,6 +157,84 @@ const usersRouter = router({
       });
       return { ok: true as const };
     }),
+
+  // Drill-down: profile + every environment the user is a member of, with
+  // the role + the env's quota for context. Audit log filtered to the user
+  // is fetched in a second query (limited to the most recent N actions to
+  // keep the response bounded).
+  getById: adminProcedure
+    .input(z.object({ userId: z.string() }))
+    .query(async ({ input }) => {
+      const user = await prisma.user.findUnique({
+        where: { id: input.userId },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          banned: true,
+          banReason: true,
+          banExpires: true,
+          emailVerified: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+      if (!user) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "User not found" });
+      }
+      const memberships = await prisma.member.findMany({
+        where: { userId: input.userId },
+        select: {
+          id: true,
+          role: true,
+          createdAt: true,
+          organizationId: true,
+        },
+        orderBy: { createdAt: "asc" },
+      });
+      const orgIds = memberships.map((m) => m.organizationId);
+      const [orgs, envs, recentAudit] = await Promise.all([
+        prisma.organization.findMany({
+          where: { id: { in: orgIds } },
+          select: { id: true, name: true },
+        }),
+        prisma.environment.findMany({
+          where: { orgId: { in: orgIds } },
+          select: { envName: true, orgId: true, maxAppInstances: true, maxWorkspaces: true },
+        }),
+        prisma.auditLog.findMany({
+          where: { userId: input.userId },
+          orderBy: { createdAt: "desc" },
+          take: 30,
+          select: {
+            id: true,
+            action: true,
+            resourceId: true,
+            organizationId: true,
+            createdAt: true,
+          },
+        }),
+      ]);
+      const orgById = new Map(orgs.map((o) => [o.id, o]));
+      const envByOrg = new Map(envs.map((e) => [e.orgId, e]));
+      return {
+        user,
+        memberships: memberships.map((m) => {
+          const env = envByOrg.get(m.organizationId);
+          return {
+            id: m.id,
+            role: m.role,
+            joinedAt: m.createdAt,
+            orgName: orgById.get(m.organizationId)?.name ?? "",
+            envName: env?.envName ?? null,
+            maxAppInstances: env?.maxAppInstances ?? null,
+            maxWorkspaces: env?.maxWorkspaces ?? null,
+          };
+        }),
+        recentAudit,
+      };
+    }),
 });
 
 const environmentsRouter = router({
@@ -221,6 +299,120 @@ const environmentsRouter = router({
       namespace: crIndex[e.envName]?.namespace,
     }));
   }),
+
+  // Drill-down: full state of one environment — members, every owned
+  // AppInstance + Workspace CR in the env's namespace, recent audit
+  // filtered to the org.
+  getByName: adminProcedure
+    .input(z.object({ envName: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const env = await prisma.environment.findUnique({
+        where: { envName: input.envName },
+      });
+      if (!env) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Environment not found" });
+      }
+      const [org, members, recentAudit] = await Promise.all([
+        prisma.organization.findUnique({
+          where: { id: env.orgId },
+          select: { id: true, name: true, slug: true, createdAt: true },
+        }),
+        prisma.member.findMany({
+          where: { organizationId: env.orgId },
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            role: true,
+            createdAt: true,
+            user: { select: { id: true, name: true, email: true, role: true, banned: true } },
+          },
+        }),
+        prisma.auditLog.findMany({
+          where: { organizationId: env.orgId },
+          orderBy: { createdAt: "desc" },
+          take: 30,
+          select: { id: true, userId: true, action: true, resourceId: true, createdAt: true },
+        }),
+      ]);
+
+      // CR-level reads — phase + ns from the DeveloperEnvironment CR, plus
+      // every AppInstance/Workspace in the env's namespace. Each block is
+      // independently fallible so a missing K8s permission downgrades the
+      // affected section to "—" rather than blowing up the whole page.
+      let phase: string | undefined;
+      let namespace: string | undefined;
+      try {
+        const { body } = await ctx.k8sCustomObjects.getClusterCustomObject(
+          DEVENV_GROUP, DEVENV_VERSION, DEVENV_PLURAL, env.envName,
+        );
+        const cr = body as { status?: { phase?: string; namespaceName?: string } };
+        phase = cr.status?.phase;
+        namespace = cr.status?.namespaceName;
+      } catch {
+        // ignore; phase/namespace stay undefined
+      }
+
+      interface NamespacedItem {
+        metadata?: { name?: string; creationTimestamp?: string };
+        spec?: { templateRef?: string };
+        status?: { phase?: string; ready?: boolean; url?: string };
+      }
+      async function listInNs(plural: string): Promise<NamespacedItem[]> {
+        if (!namespace) return [];
+        try {
+          const { body } = await ctx.k8sCustomObjects.listNamespacedCustomObject(
+            DEVENV_GROUP, DEVENV_VERSION, namespace, plural,
+          );
+          return ((body as { items?: NamespacedItem[] }).items ?? []);
+        } catch {
+          return [];
+        }
+      }
+      const [appInstanceItems, workspaceItems] = await Promise.all([
+        listInNs(APPINSTANCE_PLURAL),
+        listInNs(WORKSPACE_PLURAL),
+      ]);
+      const appInstances = appInstanceItems.map((it) => ({
+        name: it.metadata?.name ?? "",
+        templateRef: it.spec?.templateRef ?? "",
+        phase: it.status?.phase ?? "",
+        ready: !!it.status?.ready,
+        url: it.status?.url ?? "",
+        createdAt: it.metadata?.creationTimestamp ?? "",
+      }));
+      const workspaces = workspaceItems.map((it) => ({
+        name: it.metadata?.name ?? "",
+        phase: it.status?.phase ?? "",
+        ready: !!it.status?.ready,
+        url: it.status?.url ?? "",
+        createdAt: it.metadata?.creationTimestamp ?? "",
+      }));
+
+      return {
+        envName: env.envName,
+        orgId: env.orgId,
+        orgName: org?.name ?? env.envName,
+        orgSlug: org?.slug ?? null,
+        createdAt: env.createdAt,
+        maxAppInstances: env.maxAppInstances,
+        maxWorkspaces: env.maxWorkspaces,
+        phase,
+        namespace,
+        members: members.map((m) => ({
+          memberId: m.id,
+          role: m.role,
+          joinedAt: m.createdAt,
+          userId: m.user.id,
+          name: m.user.name,
+          email: m.user.email,
+          platformRole: m.user.role,
+          banned: !!m.user.banned,
+        })),
+        appInstances,
+        workspaces,
+        recentAudit,
+      };
+    }),
 
   setQuota: adminProcedure
     .input(

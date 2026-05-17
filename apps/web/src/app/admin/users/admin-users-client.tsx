@@ -5,6 +5,7 @@ import { DhCard } from "@devhub/ui/components/dh-card";
 import { DhInput } from "@devhub/ui/components/dh-input";
 import { PageHeader } from "@devhub/ui/components/page-header";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -84,11 +85,14 @@ export default function AdminUsersClient() {
                     borderBottom: "1px solid var(--border)",
                   }}
                 >
-                  <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
-                    <span style={{ fontSize: 13, fontWeight: 500 }}>
+                  <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                    <Link
+                      href={`/admin/users/${u.id}`}
+                      style={{ fontSize: 13, fontWeight: 500, color: "var(--fg)", textDecoration: "none" }}
+                    >
                       {u.name || "(no name)"}{" "}
                       <span style={{ color: "var(--fg-subtle)", fontWeight: 400 }}>· {u.email}</span>
-                    </span>
+                    </Link>
                     <span style={{ fontSize: 11.5, color: "var(--fg-subtle)" }}>
                       {u._count.members} env memberships · joined{" "}
                       {new Date(u.createdAt).toISOString().slice(0, 10)}
