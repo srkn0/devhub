@@ -38,6 +38,19 @@ spec:
             {{- if .Values.routing.baseDomain }}
             - --routing-config=/etc/devhub/routing.yaml
             {{- end }}
+            {{- if .Values.metrics.enabled }}
+            - --metrics-bind-address=:{{ .Values.metrics.port }}
+            - --metrics-secure={{ .Values.metrics.secure }}
+            {{- end }}
+          ports:
+            - name: health
+              containerPort: 8081
+              protocol: TCP
+            {{- if .Values.metrics.enabled }}
+            - name: {{ ternary "https" "http" .Values.metrics.secure }}
+              containerPort: {{ .Values.metrics.port }}
+              protocol: TCP
+            {{- end }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           livenessProbe:

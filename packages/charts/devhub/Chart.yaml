@@ -7,7 +7,7 @@ description: |
   `operator:`, `server:`, and `web:` keys.
 type: application
 kubeVersion: ">=1.29.0"
-version: 0.1.0
+version: 0.2.0
 appVersion: "0.1.0"
 keywords:
   - devhub
@@ -21,7 +21,7 @@ maintainers:
 
 dependencies:
   - name: operator
-    version: 0.1.0
+    version: 0.2.0
     condition: operator.enabled
   - name: server
     version: 0.1.0

@@ -50,6 +50,27 @@ operator:
   leaderElection:
     enabled: true
 
+  # Prometheus metrics exposed at /metrics on metrics.port.
+  #   secure: true   → HTTPS + TokenReview/SubjectAccessReview auth
+  #                     (matches kubebuilder default; requires a scraper
+  #                      with `nonResourceURLs:[/metrics]` get permission).
+  #   secure: false  → plain HTTP; gate with NetworkPolicy if needed.
+  # serviceMonitor.enabled requires the monitoring.coreos.com CRDs to be
+  # installed in the cluster (kube-prometheus-stack or similar).
+  metrics:
+    enabled: true
+    port: 8443
+    secure: true
+    serviceMonitor:
+      enabled: false
+      interval: 30s
+      scrapeTimeout: 10s
+      labels: {}
+      tlsConfig:
+        insecureSkipVerify: true
+    reader:
+      create: false
+
   podSecurityContext:
     runAsNonRoot: true
     seccompProfile:

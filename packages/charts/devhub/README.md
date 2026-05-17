@@ -116,7 +116,7 @@ cookie domain behavior in your apps.
 
 ```bash
 helm upgrade --install devhub packages/charts/devhub \
-  --namespace devhub-system --create-namespace \
+  --namespace devhub-operator-system --create-namespace \
   --set operator.routing.baseDomain=apps.example.com \
   --set 'operator.routing.http.parentRefs[0].name=traefik-gateway' \
   --set 'operator.routing.http.parentRefs[0].namespace=traefik' \
@@ -135,7 +135,7 @@ of subdomain.
 ## Removing the release
 
 ```bash
-helm uninstall devhub -n devhub-system
+helm uninstall devhub -n devhub-operator-system
 ```
 
 CRDs are retained by default (Helm convention — installing them via the
@@ -145,6 +145,55 @@ CRDs are retained by default (Helm convention — installing them via the
 kubectl delete crd appinstances.devhub.srkn.me apptemplates.devhub.srkn.me \
   developerenvironments.devhub.srkn.me workspaces.devhub.srkn.me
 ```
+
+## Metrics
+
+The operator exposes Prometheus metrics at `/metrics`. Two postures, switched
+via `operator.metrics.secure`:
+
+| Mode           | Endpoint                                 | Auth                                        | Default |
+|----------------|------------------------------------------|---------------------------------------------|---------|
+| `secure: true` | HTTPS on `:8443` with self-signed cert   | controller-runtime TokenReview + SAR        | ✅      |
+| `secure: false`| Plain HTTP on the configured port        | none — gate via NetworkPolicy if needed     |         |
+
+A `ClusterIP` `Service` named `<release>-operator-metrics` is always rendered
+when `operator.metrics.enabled` is true. A `ServiceMonitor` for
+prometheus-operator-based stacks is gated separately:
+
+```yaml
+operator:
+  metrics:
+    serviceMonitor:
+      enabled: true
+      labels:
+        release: kube-prometheus-stack   # match your Prometheus's selector
+```
+
+When `secure: true`, scrapers must authenticate. The chart ships an opt-in
+minimal `ClusterRole` you can bind to Prometheus's `ServiceAccount`:
+
+```yaml
+operator:
+  metrics:
+    reader:
+      create: true   # renders <release>-operator-metrics-reader
+```
+
+then in your monitoring stack's values:
+
+```yaml
+prometheus:
+  prometheusSpec:
+    additionalArgs: []
+  serviceAccount:
+    name: prometheus-k8s
+# Bind the operator's metrics-reader role to that SA in your own RBAC.
+```
+
+For TLS verification, the default `ServiceMonitor` has
+`tlsConfig.insecureSkipVerify: true` (matches the controller-runtime
+self-signed cert). Use cert-manager + the `metrics-cert-*` flags on the
+manager binary for production.
 
 ## Values
 

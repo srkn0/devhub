@@ -29,6 +29,43 @@ serviceAccount:
 leaderElection:
   enabled: true
 
+# Prometheus metrics. The operator exposes controller-runtime + custom metrics
+# at /metrics. Two security postures:
+#
+#   secure: true  (default) — HTTPS on :8443 with controller-runtime's
+#                 TokenReview/SubjectAccessReview filter. Scrapers must
+#                 authenticate with a ServiceAccount token that has access
+#                 to nonResourceURLs: [/metrics]. The metrics.reader
+#                 ClusterRole below is the binding target.
+#   secure: false — plain HTTP on the configured port. Easier for local
+#                 dev; rely on NetworkPolicy if you need access control.
+metrics:
+  enabled: true
+  port: 8443
+  secure: true
+
+  # ServiceMonitor for prometheus-operator-based stacks. Requires the
+  # monitoring.coreos.com CRDs (kube-prometheus-stack et al.).
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    scrapeTimeout: 10s
+    # Extra labels — most prometheus stacks select ServiceMonitors by a
+    # release label (e.g. release: kube-prometheus-stack).
+    labels: {}
+    # insecureSkipVerify is required when metrics.secure is true and the
+    # operator serves a controller-runtime self-signed cert. Use cert-manager
+    # for production.
+    tlsConfig:
+      insecureSkipVerify: true
+
+  # Optional separate ClusterRole granting GET on /metrics. Bind it to
+  # Prometheus's ServiceAccount when metrics.secure is true. Off by default
+  # — many setups already have a kube-prometheus-stack ClusterRole they
+  # prefer to reuse.
+  reader:
+    create: false
+
 podSecurityContext:
   runAsNonRoot: true
   seccompProfile:

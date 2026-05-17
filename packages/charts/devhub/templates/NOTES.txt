@@ -1,4 +1,7 @@
-devhub installed.
+devhub installed in namespace: {{ .Release.Namespace }}
+{{- if ne .Release.Namespace "devhub-operator-system" }}
+  (recommended: devhub-operator-system)
+{{- end }}
 
 Enabled components:
   operator:  {{ .Values.operator.enabled }}

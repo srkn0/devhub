@@ -1,0 +1,17 @@
+{{- if and .Values.metrics.enabled .Values.metrics.reader.create }}
+# A minimal ClusterRole granting GET on /metrics. Bind to your Prometheus
+# ServiceAccount via your monitoring stack's values when the operator runs
+# with metrics.secure: true. Off by default since most kube-prometheus-stack
+# installations bring their own equivalent.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "operator.fullname" . }}-metrics-reader
+  labels:
+    {{- include "operator.labels" . | nindent 4 }}
+rules:
+  - nonResourceURLs:
+      - /metrics
+    verbs:
+      - get
+{{- end }}

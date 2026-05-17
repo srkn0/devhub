@@ -39,3 +39,17 @@ rules:
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # ResourceQuota — created per DeveloperEnvironment namespace.
+  - apiGroups: [""]
+    resources: ["resourcequotas"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  {{- if and .Values.metrics.enabled .Values.metrics.secure }}
+  # Metrics auth — controller-runtime's WithAuthenticationAndAuthorization
+  # filter calls TokenReview + SubjectAccessReview to validate scrapers.
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["subjectaccessreviews"]
+    verbs: ["create"]
+  {{- end }}
