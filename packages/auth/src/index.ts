@@ -4,6 +4,8 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { admin, organization } from "better-auth/plugins";
 
+import { sendMail } from "./mailer";
+
 /**
  * Derive a shared cookie domain from BETTER_AUTH_URL when the operator hasn't
  * set COOKIE_DOMAIN explicitly. For api.devhub.example.com we infer
@@ -38,6 +40,23 @@ export function createAuth() {
     trustedOrigins: [env.CORS_ORIGIN, env.BETTER_AUTH_URL],
     emailAndPassword: {
       enabled: true,
+      // BetterAuth invokes this when authClient.forgetPassword() is called.
+      // The url already includes the reset token; we just deliver it.
+      // No verification flow — this is the internal-tool tradeoff.
+      sendResetPassword: async ({ user, url }) => {
+        await sendMail({
+          to: user.email,
+          subject: "Reset your devhub password",
+          text: [
+            `Hi ${user.name ?? "there"},`,
+            "",
+            "Use this link to reset your devhub password:",
+            url,
+            "",
+            "The link is valid for one hour. If you didn't request this, ignore the email.",
+          ].join("\n"),
+        });
+      },
     },
     databaseHooks: {
       session: {

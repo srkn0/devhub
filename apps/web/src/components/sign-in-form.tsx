@@ -4,6 +4,7 @@ import { DhButton } from "@devhub/ui/components/dh-button";
 import { DhInput } from "@devhub/ui/components/dh-input";
 import { Icon } from "@devhub/ui/components/icon";
 import { useForm } from "@tanstack/react-form";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import z from "zod";
@@ -80,6 +81,15 @@ export default function SignInForm({ onSwitchToSignUp }: { onSwitchToSignUp: () 
           </Field>
         )}
       </form.Field>
+
+      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: -6 }}>
+        <Link
+          href="/forgot-password"
+          style={{ fontSize: 12, color: "var(--fg-muted)", textDecoration: "none" }}
+        >
+          Forgot password?
+        </Link>
+      </div>
 
       <form.Subscribe selector={(s) => ({ canSubmit: s.canSubmit, isSubmitting: s.isSubmitting })}>
         {({ canSubmit, isSubmitting }) => (
