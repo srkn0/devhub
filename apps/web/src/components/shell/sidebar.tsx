@@ -74,6 +74,13 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
   ];
   if (admin) {
     items.push({
+      id: "admin",
+      href: "/admin",
+      label: "Admin",
+      icon: "settings",
+      match: (p) => p.startsWith("/admin"),
+    });
+    items.push({
       id: "audit",
       href: "/audit",
       label: "Audit log",

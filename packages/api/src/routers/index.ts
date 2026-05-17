@@ -1,4 +1,5 @@
 import { protectedProcedure, publicProcedure, router } from "../index";
+import { adminRouter } from "./admin";
 import { appInstancesRouter } from "./app-instances";
 import { appTemplatesRouter } from "./app-templates";
 import { auditRouter } from "./audit";
@@ -20,5 +21,6 @@ export const appRouter = router({
   appInstance: appInstancesRouter,
   workspace: workspacesRouter,
   audit: auditRouter,
+  admin: adminRouter,
 });
 export type AppRouter = typeof appRouter;
