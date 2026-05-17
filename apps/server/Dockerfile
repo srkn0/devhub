@@ -39,6 +39,12 @@ RUN adduser --system --uid 1001 serverjs
 COPY --from=installer /app/apps/server/dist ./dist
 COPY --from=installer /app/deploy/server/node_modules ./node_modules
 
+# Prisma schema + migrations + config land at /app so `prisma migrate deploy`
+# (invoked by the chart's migrations initContainer) resolves
+# `prisma/schema` and `prisma/migrations` correctly.
+COPY --from=builder /app/out/full/packages/db/prisma ./prisma
+COPY --from=builder /app/out/full/packages/db/prisma.config.ts ./prisma.config.ts
+
 USER serverjs
 
 CMD ["node", "dist/index.mjs"]

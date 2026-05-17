@@ -330,6 +330,9 @@ importers:
       pg:
         specifier: ^8.17.1
         version: 8.20.0
+      prisma:
+        specifier: ^7.7.0
+        version: 7.8.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(typescript@6.0.3)
       zod:
         specifier: 'catalog:'
         version: 4.4.2
@@ -340,9 +343,6 @@ importers:
       '@types/pg':
         specifier: ^8.16.0
         version: 8.20.0
-      prisma:
-        specifier: ^7.7.0
-        version: 7.8.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(typescript@6.0.3)
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
