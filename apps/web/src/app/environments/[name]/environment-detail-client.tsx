@@ -89,6 +89,7 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
   );
 
   const [addEmail, setAddEmail] = useState("");
+  const [addRole, setAddRole] = useState<"owner" | "admin" | "member">("member");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   async function setActive() {
@@ -199,7 +200,7 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
               style={{ display: "flex", gap: 8, marginBottom: 12 }}
               onSubmit={(e) => {
                 e.preventDefault();
-                if (addEmail) addMutation.mutate({ name, email: addEmail });
+                if (addEmail) addMutation.mutate({ name, email: addEmail, role: addRole });
               }}
             >
               <DhInput
@@ -209,6 +210,23 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
                 placeholder="user@example.com"
                 containerStyle={{ flex: 1 }}
               />
+              <select
+                value={addRole}
+                onChange={(e) => setAddRole(e.target.value as "owner" | "admin" | "member")}
+                style={{
+                  height: 32,
+                  padding: "0 10px",
+                  fontSize: 13,
+                  background: "var(--bg-elev)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "var(--r-2)",
+                  color: "var(--fg)",
+                }}
+              >
+                <option value="member">Member</option>
+                <option value="admin">Admin</option>
+                <option value="owner">Owner</option>
+              </select>
               <DhButton type="submit" variant="primary" icon="plus" disabled={addMutation.isPending || !addEmail}>
                 {addMutation.isPending ? "Adding…" : "Add"}
               </DhButton>

@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import z from "zod";
 
-import { protectedProcedure, router } from "../index";
+import { adminProcedure, protectedProcedure, router } from "../index";
 import {
   APPTEMPLATE_GROUP,
   APPTEMPLATE_PLURAL,
@@ -67,55 +67,8 @@ function exposesWebUi(t: AppTemplateObject): boolean {
   return !!preset && BUILTIN_PRESETS_WITH_WEB_UI.has(preset);
 }
 
-// authorizeMutation enforces:
-//   - builtin templates: admin role required
-//   - user-created templates: creator or admin
-//   - legacy templates without an owner annotation: admin only
-function authorizeMutation(t: AppTemplateObject, userId: string, role: string | undefined): void {
-  const isAdmin = role === "admin";
-  if (isBuiltin(t)) {
-    if (!isAdmin) {
-      throw new TRPCError({
-        code: "FORBIDDEN",
-        message: "Built-in templates can only be modified by an admin",
-      });
-    }
-    return;
-  }
-  const owner = createdBy(t);
-  if (!owner) {
-    if (!isAdmin) {
-      throw new TRPCError({
-        code: "FORBIDDEN",
-        message: "This template has no recorded owner; admin only",
-      });
-    }
-    return;
-  }
-  if (owner !== userId && !isAdmin) {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "Only the creator or an admin can modify this template",
-    });
-  }
-}
-
-async function fetchTemplate(
-  ctx: { k8sCustomObjects: { getClusterCustomObject: (g: string, v: string, p: string, n: string) => Promise<{ body: unknown }> } },
-  name: string,
-): Promise<AppTemplateObject> {
-  try {
-    const { body } = await ctx.k8sCustomObjects.getClusterCustomObject(
-      APPTEMPLATE_GROUP, APPTEMPLATE_VERSION, APPTEMPLATE_PLURAL, name,
-    );
-    return body as AppTemplateObject;
-  } catch (err) {
-    throw k8sErrorToTRPC(err, {
-      fallback: "Failed to read AppTemplate",
-      notFoundMessage: "AppTemplate not found",
-    });
-  }
-}
+// Template mutations (create / update / delete) are admin-only — gated at the
+// adminProcedure level, so no per-call ACL check is needed inside the handlers.
 
 interface AppTemplateList {
   items: AppTemplateObject[];
@@ -227,7 +180,7 @@ export const appTemplatesRouter = router({
     }
   }),
 
-  create: protectedProcedure.input(createInput).mutation(async ({ ctx, input }) => {
+  create: adminProcedure.input(createInput).mutation(async ({ ctx, input }) => {
     let source: Record<string, unknown>;
     let needsPassword = input.needsPassword;
 
@@ -292,11 +245,8 @@ export const appTemplatesRouter = router({
     return { name: input.name };
   }),
 
-  delete: protectedProcedure.input(z.object({ name: z.string() })).mutation(async ({ ctx, input }) => {
-    const t = await fetchTemplate(ctx, input.name);
+  delete: adminProcedure.input(z.object({ name: z.string() })).mutation(async ({ ctx, input }) => {
     const userId = ctx.session.user.id;
-    const role = (ctx.session.user as { role?: string }).role;
-    authorizeMutation(t, userId, role);
     try {
       await ctx.k8sCustomObjects.deleteClusterCustomObject(
         APPTEMPLATE_GROUP, APPTEMPLATE_VERSION, APPTEMPLATE_PLURAL, input.name,
@@ -349,7 +299,7 @@ export const appTemplatesRouter = router({
       }
     }),
 
-  update: protectedProcedure
+  update: adminProcedure
     .input(
       z.object({
         name: z.string(),
@@ -359,10 +309,7 @@ export const appTemplatesRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const t = await fetchTemplate(ctx, input.name);
       const userId = ctx.session.user.id;
-      const role = (ctx.session.user as { role?: string }).role;
-      authorizeMutation(t, userId, role);
       const patch: { spec: Record<string, unknown> } = { spec: {} };
       if (input.displayName !== undefined) patch.spec.displayName = input.displayName;
       if (input.description !== undefined) patch.spec.description = input.description;
