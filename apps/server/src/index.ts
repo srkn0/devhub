@@ -1,3 +1,4 @@
+import prisma from "@devhub/db";
 import { createContext } from "@devhub/api/context";
 import { appRouter } from "@devhub/api/routers/index";
 import { writeAudit } from "@devhub/api/lib/audit";
@@ -172,6 +173,37 @@ app.get("/api/logs/:pod", async (c) => {
 
 app.get("/", (c) => {
   return c.text("OK");
+});
+
+// Kubernetes liveness probe — confirms the process is up and Hono is
+// responding. Intentionally has no DB / K8s API dependency: if those are
+// down, restarting this pod won't fix them and we'd just get a CrashLoop.
+app.get("/healthz", (c) => c.text("ok"));
+
+// Kubernetes readiness probe — confirms downstream dependencies are
+// reachable. A failure here removes the pod from Service endpoints without
+// restarting it. We check Prisma (auth + audit + env metadata depend on it)
+// and the K8s API (every tenant procedure hits it). Both checks have a tight
+// per-call timeout so a slow upstream surfaces as not-ready instead of
+// hanging the probe.
+app.get("/readyz", async (c) => {
+  const timeout = <T>(p: Promise<T>, ms: number) =>
+    Promise.race([
+      p,
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), ms)),
+    ]);
+
+  try {
+    await timeout(prisma.$queryRaw`SELECT 1`, 2000);
+  } catch (err) {
+    return c.json({ ok: false, check: "database", err: (err as Error).message }, 503);
+  }
+  try {
+    await timeout(k8sCoreV1.getAPIResources(), 2000);
+  } catch (err) {
+    return c.json({ ok: false, check: "kubernetes", err: (err as Error).message }, 503);
+  }
+  return c.json({ ok: true });
 });
 
 serve(

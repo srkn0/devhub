@@ -80,38 +80,51 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 	// Fetch AppTemplate early — needed for deletion cleanup (Helm)
 	tmpl := &devhubv1alpha1.AppTemplate{}
+	templateMissing := false
 	if err := r.Get(ctx, types.NamespacedName{Name: instance.Spec.TemplateRef}, tmpl); err != nil {
 		if apierrors.IsNotFound(err) {
-			if instance.GetDeletionTimestamp() != nil {
-				controllerutil.RemoveFinalizer(instance, appInstanceFinalizer)
-				return ctrl.Result{}, r.Update(ctx, instance)
-			}
-			log.Info("AppTemplate not found", "template", instance.Spec.TemplateRef)
-			meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
-				Type:    typeAvailableAppInstance,
-				Status:  metav1.ConditionFalse,
-				Reason:  "TemplateNotFound",
-				Message: fmt.Sprintf("AppTemplate %q not found", instance.Spec.TemplateRef),
-			})
-			instance.Status.Phase = "Failed"
-			return ctrl.Result{}, r.Status().Update(ctx, instance)
+			templateMissing = true
+		} else {
+			return ctrl.Result{}, err
 		}
-		return ctrl.Result{}, err
 	}
 
-	// Handle deletion
+	// Handle deletion BEFORE the template-missing failure branch — if the
+	// AppTemplate was deleted before its instances, we still need to run
+	// finalizer cleanup (Helm uninstall in particular) instead of just
+	// dropping the finalizer and leaking the release.
 	if instance.GetDeletionTimestamp() != nil {
 		if controllerutil.ContainsFinalizer(instance, appInstanceFinalizer) {
-			log.Info("Deleting AppInstance, removing finalizer", "name", instance.Name)
-			if tmpl.Spec.Source.Helm != nil {
+			log.Info("Deleting AppInstance, running finalizer cleanup", "name", instance.Name, "templateMissing", templateMissing)
+			// If the template is gone, we don't know whether this was a Helm
+			// source. Try uninstall unconditionally — it's a no-op when no
+			// Helm release exists (returns release-not-found which we log
+			// and ignore).
+			shouldUninstall := templateMissing || tmpl.Spec.Source.Helm != nil
+			if shouldUninstall {
 				if err := templates.HelmUninstall(r.RestConfig, instance.Namespace, instance.Name); err != nil {
-					log.Error(err, "Helm uninstall failed (continuing)", "name", instance.Name)
+					log.Info("Helm uninstall returned an error (continuing)", "name", instance.Name, "err", err.Error())
 				}
 			}
 			controllerutil.RemoveFinalizer(instance, appInstanceFinalizer)
 			return ctrl.Result{}, r.Update(ctx, instance)
 		}
 		return ctrl.Result{}, nil
+	}
+
+	// Not being deleted, but the template is gone — surface the failure and
+	// stop. The owned Deployment/Service/PVC are still in place; the user
+	// can delete this AppInstance to clean them up.
+	if templateMissing {
+		log.Info("AppTemplate not found", "template", instance.Spec.TemplateRef)
+		meta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+			Type:    typeAvailableAppInstance,
+			Status:  metav1.ConditionFalse,
+			Reason:  "TemplateNotFound",
+			Message: fmt.Sprintf("AppTemplate %q not found", instance.Spec.TemplateRef),
+		})
+		instance.Status.Phase = "Failed"
+		return ctrl.Result{}, r.Status().Update(ctx, instance)
 	}
 
 	// Add finalizer

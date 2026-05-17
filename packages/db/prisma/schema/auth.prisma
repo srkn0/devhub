@@ -15,6 +15,7 @@ model User {
   accounts      Account[]
   members       Member[]
   invitations   Invitation[] @relation("Inviter")
+  auditLogs     AuditLog[]
 
   @@unique([email])
   @@map("user")

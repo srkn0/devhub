@@ -1,6 +1,10 @@
 model AuditLog {
   id             String   @id @default(cuid())
-  userId         String
+  userId         String?
+  // SetNull keeps the audit row when the user is deleted — actor.name in
+  // the API just shows "Unknown" instead of orphaning the row or breaking
+  // the FK on user delete.
+  user           User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
   organizationId String?
   action         String
   resourceId     String

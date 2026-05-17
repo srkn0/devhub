@@ -305,8 +305,10 @@ func main() {
 }
 
 // seedBuiltinTemplatesRunnable runs the seed routine once after the manager's
-// cache is initialised. Implementing the Runnable interface (instead of using
-// mgr.GetClient() before Start) ensures the typed client is ready.
+// cache is initialised. It also implements LeaderElectionRunnable so the seed
+// only runs on the leader — without this, every replica would race to
+// Create() the same AppTemplate CRs and the losers would log AlreadyExists
+// errors on every startup.
 type seedBuiltinTemplatesRunnable struct {
 	client interface {
 		Get(ctx context.Context, key types.NamespacedName, obj client.Object, opts ...client.GetOption) error
@@ -321,4 +323,11 @@ func (r seedBuiltinTemplatesRunnable) Start(ctx context.Context) error {
 		// Non-fatal: log the failure but keep the manager running.
 	}
 	return nil
+}
+
+// NeedLeaderElection ties this Runnable's lifecycle to the leader lease.
+// controller-runtime checks for this method on every Runnable; returning
+// true means non-leader replicas skip seeding entirely.
+func (r seedBuiltinTemplatesRunnable) NeedLeaderElection() bool {
+	return true
 }

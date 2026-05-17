@@ -4,53 +4,42 @@ import z from "zod";
 import { protectedProcedure, router } from "../index";
 
 /**
- * Audit log reader. The auditLog table is written to by the environments,
+ * Audit log reader. The auditLog table is written by the environments,
  * app-instances, workspaces, and app-templates routers. Per-env filtering
- * surfaces three classes of entry:
- *   - env.*       → resourceId is the env name
- *   - instance.*  → metadata.envName matches the requested env
- *   - workspace.* → metadata.envName matches the requested env
- * template.* entries are cluster-scoped (never tied to a specific env) and
- * are excluded from per-env listings.
+ * uses the AuditLog.organizationId column (populated by writeAudit on every
+ * tenant-scoped action). Cluster-scoped actions — template.* and the like —
+ * have organizationId NULL and are excluded from per-env listings.
  *
- * Pagination uses a cursor over (createdAt, id). New entries since the last
- * fetch land on the next "Load more" call; the page won't re-show entries
- * already on screen.
+ * Pagination uses a stable cursor over the row id. The first page omits
+ * `cursor`; subsequent calls pass the previous response's `nextCursor`.
  */
 export const auditRouter = router({
   list: protectedProcedure
     .input(
       z
         .object({
+          /** Filter by environment name. Resolves to AuditLog.organizationId server-side. */
           envName: z.string().optional(),
           limit: z.number().int().min(1).max(200).default(50),
-          // Opaque cursor — the id of the last row from the previous page.
-          // Prisma's stable `cursor + take + skip:1` pagination handles this.
           cursor: z.string().optional(),
         })
         .default({ limit: 50 }),
     )
     .query(async ({ ctx, input }) => {
-      const where = input.envName
-        ? {
-            OR: [
-              { resourceId: input.envName, action: { startsWith: "env." } },
-              {
-                action: { startsWith: "instance." },
-                metadata: { path: ["envName"], equals: input.envName },
-              },
-              {
-                action: { startsWith: "workspace." },
-                metadata: { path: ["envName"], equals: input.envName },
-              },
-            ],
-          }
-        : undefined;
+      let where: { organizationId: string } | undefined;
+      if (input.envName) {
+        const env = await prisma.environment.findUnique({
+          where: { envName: input.envName },
+          select: { orgId: true },
+        });
+        if (!env) return { entries: [], nextCursor: null };
+        where = { organizationId: env.orgId };
+      }
 
       const rows = await prisma.auditLog.findMany({
         where,
         orderBy: { createdAt: "desc" },
-        take: input.limit + 1, // overfetch by 1 to know if there's a next page
+        take: input.limit + 1, // overfetch by 1 to detect hasMore
         ...(input.cursor ? { cursor: { id: input.cursor }, skip: 1 } : {}),
       });
 
@@ -60,16 +49,22 @@ export const auditRouter = router({
 
       if (page.length === 0) return { entries: [], nextCursor };
 
-      const userIds = Array.from(new Set(page.map((r) => r.userId)));
-      const users = await prisma.user.findMany({
-        where: { id: { in: userIds } },
-        select: { id: true, name: true, email: true },
-      });
+      // Audit rows have nullable userId now (SetNull on user delete). Skip
+      // the user lookup for orphaned rows; their actor renders as "Unknown".
+      const userIds = Array.from(
+        new Set(page.map((r) => r.userId).filter((id): id is string => !!id)),
+      );
+      const users = userIds.length
+        ? await prisma.user.findMany({
+            where: { id: { in: userIds } },
+            select: { id: true, name: true, email: true },
+          })
+        : [];
       const userById = Object.fromEntries(users.map((u) => [u.id, u]));
       const currentUserId = ctx.session.user.id;
 
       const entries = page.map((r) => {
-        const u = userById[r.userId];
+        const u = r.userId ? userById[r.userId] : undefined;
         return {
           id: r.id,
           action: r.action,
@@ -77,10 +72,10 @@ export const auditRouter = router({
           metadata: r.metadata,
           createdAt: r.createdAt.toISOString(),
           actor: {
-            id: r.userId,
+            id: r.userId ?? "",
             name: u?.name ?? "Unknown",
             email: u?.email ?? "",
-            isYou: r.userId === currentUserId,
+            isYou: !!r.userId && r.userId === currentUserId,
           },
         };
       });

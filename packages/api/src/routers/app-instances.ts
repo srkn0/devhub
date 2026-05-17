@@ -15,6 +15,7 @@ import { readObjectEvents } from "../lib/k8s-events";
 import { k8sErrorToTRPC } from "../lib/k8s-errors";
 import { formatBytes, formatCpuMilli, readPodMetrics } from "../lib/k8s-metrics";
 import { listPodsForObject } from "../lib/k8s-pods";
+import { appInstancePodSelector } from "../lib/k8s-selectors";
 import { enforceQuota, tenantProcedure } from "../lib/tenancy";
 
 // Cluster-internal URLs for password-less builtin presets. Password-bearing
@@ -308,22 +309,19 @@ export const appInstancesRouter = router({
   events: tenantProcedure
     .input(z.object({ name: z.string() }))
     .query(async ({ ctx, input }) => {
-      const namespace = ctx.namespace;
-      return readObjectEvents(ctx, namespace, input.name);
+      return readObjectEvents(ctx, ctx.namespace, input.name, appInstancePodSelector(input.name));
     }),
 
   pods: tenantProcedure
     .input(z.object({ name: z.string() }))
     .query(async ({ ctx, input }) => {
-      const namespace = ctx.namespace;
-      return listPodsForObject(ctx, namespace, input.name);
+      return listPodsForObject(ctx, ctx.namespace, input.name, appInstancePodSelector(input.name));
     }),
 
   metrics: tenantProcedure
     .input(z.object({ name: z.string() }))
     .query(async ({ ctx, input }) => {
-      const namespace = ctx.namespace;
-      const summary = await readPodMetrics(ctx, namespace, input.name);
+      const summary = await readPodMetrics(ctx, ctx.namespace, input.name, appInstancePodSelector(input.name));
       if (!summary) return null;
       return {
         cpu: formatCpuMilli(summary.cpuMilli),

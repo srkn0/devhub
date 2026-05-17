@@ -7,6 +7,7 @@ import { readObjectEvents } from "../lib/k8s-events";
 import { isK8sNotFound, k8sErrorToTRPC } from "../lib/k8s-errors";
 import { formatBytes, formatCpuMilli, readPodMetrics } from "../lib/k8s-metrics";
 import { listPodsForObject } from "../lib/k8s-pods";
+import { workspacePodSelector } from "../lib/k8s-selectors";
 import { enforceQuota, tenantProcedure } from "../lib/tenancy";
 
 interface WorkspaceObject {
@@ -288,16 +289,20 @@ export const workspacesRouter = router({
 
   events: tenantProcedure
     .input(z.object({ name: z.string() }))
-    .query(async ({ ctx, input }) => readObjectEvents(ctx, ctx.namespace, input.name)),
+    .query(async ({ ctx, input }) =>
+      readObjectEvents(ctx, ctx.namespace, input.name, workspacePodSelector(input.name)),
+    ),
 
   pods: tenantProcedure
     .input(z.object({ name: z.string() }))
-    .query(async ({ ctx, input }) => listPodsForObject(ctx, ctx.namespace, input.name)),
+    .query(async ({ ctx, input }) =>
+      listPodsForObject(ctx, ctx.namespace, input.name, workspacePodSelector(input.name)),
+    ),
 
   metrics: tenantProcedure
     .input(z.object({ name: z.string() }))
     .query(async ({ ctx, input }) => {
-      const summary = await readPodMetrics(ctx, ctx.namespace, input.name);
+      const summary = await readPodMetrics(ctx, ctx.namespace, input.name, workspacePodSelector(input.name));
       if (!summary) return null;
       return {
         cpu: formatCpuMilli(summary.cpuMilli),

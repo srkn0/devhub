@@ -1,4 +1,4 @@
-// Read pod metrics from metrics.k8s.io for pods matching a name prefix.
+// Read pod metrics from metrics.k8s.io for pods owned by a workload.
 // Returns null when metrics-server is not installed in the cluster.
 
 import type { Context } from "../context";
@@ -22,18 +22,32 @@ const METRICS_GROUP = "metrics.k8s.io";
 const METRICS_VERSION = "v1beta1";
 const METRICS_PLURAL = "pods";
 
+/**
+ * Read pod metrics scoped to a label selector. metrics.k8s.io supports
+ * `labelSelector` on its list endpoint just like core/v1 does — the
+ * underlying CustomObjectsApi takes selectors via `_labelSelector`.
+ */
 export async function readPodMetrics(
   ctx: Context,
   namespace: string,
-  name: string,
+  _name: string,
+  labelSelector: string,
 ): Promise<PodMetricsSummary | null> {
   let items: RawPodMetrics[];
   try {
+    // CustomObjectsApi.listNamespacedCustomObject signature:
+    //   (group, version, namespace, plural, pretty, allowWatchBookmarks,
+    //    _continue, fieldSelector, labelSelector, limit, resourceVersion, ...)
     const { body } = await ctx.k8sCustomObjects.listNamespacedCustomObject(
       METRICS_GROUP,
       METRICS_VERSION,
       namespace,
       METRICS_PLURAL,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      labelSelector,
     );
     items = (body as unknown as RawPodMetricsList).items ?? [];
   } catch (err: unknown) {
@@ -42,21 +56,17 @@ export async function readPodMetrics(
     return null;
   }
 
-  const matching = items.filter((m) => {
-    const n = m.metadata?.name ?? "";
-    return n === name || n.startsWith(`${name}-`);
-  });
-  if (matching.length === 0) return null;
+  if (items.length === 0) return null;
 
   let cpuMilli = 0;
   let memoryBytes = 0;
-  for (const pod of matching) {
+  for (const pod of items) {
     for (const c of pod.containers) {
       cpuMilli += parseCpuToMilli(c.usage?.cpu ?? "0");
       memoryBytes += parseMemoryToBytes(c.usage?.memory ?? "0");
     }
   }
-  return { cpuMilli, memoryBytes, podCount: matching.length };
+  return { cpuMilli, memoryBytes, podCount: items.length };
 }
 
 function parseCpuToMilli(value: string): number {
