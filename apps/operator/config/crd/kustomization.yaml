@@ -4,6 +4,8 @@
 resources:
 - bases/devhub.srkn.me_workspaces.yaml
 - bases/devhub.srkn.me_developerenvironments.yaml
+- bases/devhub.srkn.me_apptemplates.yaml
+- bases/devhub.srkn.me_appinstances.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

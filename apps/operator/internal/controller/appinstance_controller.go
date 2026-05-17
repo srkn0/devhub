@@ -156,12 +156,19 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	expose := effectiveExpose(tmpl)
 	if err := r.reconcileHTTPRoute(ctx, instance, tmpl, expose); err != nil {
 		log.Error(err, "HTTPRoute reconciliation failed", "name", instance.Name)
+		// Fall through and persist whatever status condition was set so the
+		// failure mode is visible via `kubectl describe` rather than only
+		// living in operator logs.
+		if updateErr := r.Status().Update(ctx, instance); updateErr != nil {
+			log.Error(updateErr, "follow-up status update failed", "name", instance.Name)
+		}
 		return ctrl.Result{}, err
 	}
-	if instance.Status.URL != "" {
-		if err := r.Status().Update(ctx, instance); err != nil {
-			return ctrl.Result{}, err
-		}
+	// reconcileHTTPRoute may have updated either Status.URL or a Status
+	// condition (RoutingDisabled / NotExposed / RouteReady). Persist both
+	// even when URL is empty so the user can see the reason.
+	if err := r.Status().Update(ctx, instance); err != nil {
+		return ctrl.Result{}, err
 	}
 
 	return ctrl.Result{RequeueAfter: 10_000_000_000}, nil

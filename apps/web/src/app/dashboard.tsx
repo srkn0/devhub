@@ -45,7 +45,7 @@ function metaFor(action: string) {
 }
 
 export function Dashboard() {
-  const { data: session } = authClient.useSession();
+  const { data: session, isPending: sessionPending } = authClient.useSession();
   const activeOrgId = session?.session?.activeOrganizationId;
   const envs = useQuery(trpc.environment.list.queryOptions());
   const activeEnv = envs.data?.find((e) => e.orgId === activeOrgId);
@@ -84,6 +84,13 @@ export function Dashboard() {
     return { total: all.length, ready, provisioning, failed };
   }, [instances.data, workspaces.data]);
 
+  // Render a small placeholder while the session is still loading rather
+  // than flashing the "no active environment" empty state on hard reload.
+  if (sessionPending) {
+    return (
+      <div style={{ minHeight: 120 }} aria-hidden="true" />
+    );
+  }
   if (!activeOrgId) {
     return (
       <NoActiveEnv

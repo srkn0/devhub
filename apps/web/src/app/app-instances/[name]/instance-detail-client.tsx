@@ -27,10 +27,18 @@ export default function InstanceDetailClient({ name }: { name: string }) {
   const inst = useQuery({
     ...trpc.appInstance.get.queryOptions({ name }),
     refetchInterval: (q) => {
-      const data = q.state.data as { phase: string } | undefined;
-      return data?.phase === "Provisioning" ? 5000 : 30000;
+      const data = q.state.data as { phase: string; url?: string } | undefined;
+      // Poll faster while provisioning AND while we expect a URL but don't
+      // have one yet — the URL is written by reconcileHTTPRoute on a later
+      // pass than the initial pod create, so the first detail page load
+      // commonly catches the instance mid-provision.
+      if (data?.phase === "Provisioning") return 5000;
+      if (data && !data.url) return 10000;
+      return 30000;
     },
   });
+  const templates = useQuery(trpc.appTemplate.list.queryOptions());
+  const exposesWebUi = !!templates.data?.find((t) => t.name === inst.data?.templateRef)?.exposesWebUi;
   const [tab, setTab] = useState<Tab>("overview");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -134,7 +142,7 @@ export default function InstanceDetailClient({ name }: { name: string }) {
             </div>
           </div>
           <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-            {i.url && (
+            {i.url ? (
               <a
                 href={i.url}
                 target="_blank"
@@ -144,7 +152,16 @@ export default function InstanceDetailClient({ name }: { name: string }) {
               >
                 <DhButton variant="primary" icon="external">Web UI</DhButton>
               </a>
-            )}
+            ) : exposesWebUi ? (
+              <DhButton
+                variant="primary"
+                icon="globe"
+                disabled
+                title="The operator hasn't finished reconciling the HTTPRoute yet. Check the AppInstance's RouteReady condition with kubectl describe if this persists."
+              >
+                Web UI · pending
+              </DhButton>
+            ) : null}
             <DhButton icon="restart" onClick={() => restartMutation.mutate({ name })}>
               Restart
             </DhButton>

@@ -1,6 +1,6 @@
 "use client";
 
-import { EmptyState, Tag } from "@devhub/ui/components/dh-atoms";
+import { DhListSkeleton, EmptyState, Tag } from "@devhub/ui/components/dh-atoms";
 import { DhButton, DhIconButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
 import { DhInput } from "@devhub/ui/components/dh-input";
@@ -27,7 +27,7 @@ const PHASE_OPTIONS: readonly PhaseFilter[] = ["All", "Ready", "Provisioning", "
 export default function WorkspacesClient() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { data: session } = authClient.useSession();
+  const { data: session, isPending: sessionPending } = authClient.useSession();
   const activeOrgId = session?.session?.activeOrganizationId;
 
   const workspaceListKey = trpc.workspace.list.queryKey();
@@ -109,6 +109,9 @@ export default function WorkspacesClient() {
     } as Record<PhaseFilter, number>;
   }, [workspaces.data]);
 
+  if (sessionPending) {
+    return <DhListSkeleton count={4} />;
+  }
   if (!activeOrgId) {
     return (
       <NoActiveEnv

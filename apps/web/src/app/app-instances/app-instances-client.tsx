@@ -38,7 +38,7 @@ const PRESET_VIS: Record<string, { icon: string; hue: number }> = {
 
 export default function AppInstancesClient() {
   const queryClient = useQueryClient();
-  const { data: session } = authClient.useSession();
+  const { data: session, isPending: sessionPending } = authClient.useSession();
   const activeOrgId = session?.session?.activeOrganizationId;
 
   const instances = useQuery({
@@ -72,6 +72,13 @@ export default function AppInstancesClient() {
     });
     return map;
   }, [templates.data]);
+  const exposesWebUiByTemplateRef = useMemo(() => {
+    const map: Record<string, boolean> = {};
+    templates.data?.forEach((t) => {
+      map[t.name] = !!t.exposesWebUi;
+    });
+    return map;
+  }, [templates.data]);
 
   const filtered = useMemo(() => {
     const data = instances.data ?? [];
@@ -94,6 +101,11 @@ export default function AppInstancesClient() {
     } as Record<PhaseFilter, number>;
   }, [instances.data]);
 
+  // Wait for the first session resolution before deciding "no env" —
+  // otherwise a hard reload flashes the empty state for a frame.
+  if (sessionPending) {
+    return <DhListSkeleton count={6} />;
+  }
   if (!activeOrgId) {
     return (
       <NoActiveEnv
@@ -155,6 +167,7 @@ export default function AppInstancesClient() {
               key={inst.name}
               inst={inst}
               preset={presetByTemplateRef[inst.templateRef]}
+              exposesWebUi={!!exposesWebUiByTemplateRef[inst.templateRef]}
               onDeleteClick={() => setConfirmDelete(inst.name)}
             />
           ))}
@@ -203,10 +216,12 @@ interface Instance {
 function InstanceTile({
   inst,
   preset,
+  exposesWebUi,
   onDeleteClick,
 }: {
   inst: Instance;
   preset?: string;
+  exposesWebUi?: boolean;
   onDeleteClick: () => void;
 }) {
   const router = useRouter();
@@ -244,29 +259,14 @@ function InstanceTile({
         <PhasePill phase={inst.phase} size="sm" showDot />
       </div>
 
+      {inst.url ? (
+        <UrlRow label="Web UI" url={inst.url} icon="globe" external />
+      ) : exposesWebUi ? (
+        <PendingUrlRow label="Web UI" />
+      ) : null}
+
       {inst.connectionURL && (
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }} onClick={(e) => e.stopPropagation()}>
-          <code
-            style={{
-              flex: 1,
-              minWidth: 0,
-              fontSize: 11,
-              fontFamily: "var(--font-mono)",
-              color: "var(--fg-muted)",
-              padding: "5px 8px",
-              background: "var(--bg-sunken)",
-              border: "1px solid var(--border)",
-              borderRadius: 5,
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}
-            title={inst.connectionURL}
-          >
-            {inst.connectionURL}
-          </code>
-          <CopyButton text={inst.connectionURL} size={13} />
-        </div>
+        <UrlRow label="Connect" url={inst.connectionURL} />
       )}
 
       <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }} onClick={(e) => e.stopPropagation()}>
@@ -279,7 +279,7 @@ function InstanceTile({
             title={`Open the auto-exposed Web UI at ${inst.url}`}
           >
             <DhButton size="sm" icon="external">
-              Web UI
+              Open
             </DhButton>
           </a>
         )}
@@ -288,5 +288,58 @@ function InstanceTile({
         </DhButton>
       </div>
     </DhCard>
+  );
+}
+
+function UrlRow({ label, url, icon, external }: { label: string; url: string; icon?: string; external?: boolean }) {
+  const body = (
+    <code
+      style={{
+        flex: 1,
+        minWidth: 0,
+        fontSize: 11,
+        fontFamily: "var(--font-mono)",
+        color: external ? "var(--accent)" : "var(--fg-muted)",
+        padding: "5px 8px",
+        background: "var(--bg-sunken)",
+        border: "1px solid var(--border)",
+        borderRadius: 5,
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+      }}
+      title={url}
+    >
+      {url}
+    </code>
+  );
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 6 }} onClick={(e) => e.stopPropagation()}>
+      {icon && <Icon name={icon} size={12} color="var(--fg-subtle)" />}
+      <span style={{ fontSize: 10, color: "var(--fg-subtle)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>
+        {label}
+      </span>
+      {external ? (
+        <a href={url} target="_blank" rel="noreferrer" style={{ flex: 1, minWidth: 0, textDecoration: "none" }}>
+          {body}
+        </a>
+      ) : (
+        body
+      )}
+      <CopyButton text={url} size={13} />
+    </div>
+  );
+}
+
+function PendingUrlRow({ label }: { label: string }) {
+  return (
+    <div
+      style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--fg-subtle)" }}
+      title="The operator is reconciling the HTTPRoute. Check the AppInstance's RouteReady condition with kubectl describe if this persists."
+    >
+      <Icon name="globe" size={12} />
+      <span style={{ fontSize: 10, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</span>
+      <span style={{ fontStyle: "italic" }}>provisioning…</span>
+    </div>
   );
 }
