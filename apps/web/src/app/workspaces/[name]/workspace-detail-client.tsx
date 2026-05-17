@@ -8,6 +8,7 @@ import { DhInput } from "@devhub/ui/components/dh-input";
 import { DhModal } from "@devhub/ui/components/dh-modal";
 import { DhTabs } from "@devhub/ui/components/dh-tabs";
 import { Icon } from "@devhub/ui/components/icon";
+import { Row, Stack } from "@devhub/ui/components/layout";
 import { PhasePill } from "@devhub/ui/components/phase-pill";
 import { CopyButton } from "@devhub/ui/components/copy-button";
 import { relTime } from "@devhub/ui/lib/time";
@@ -94,9 +95,9 @@ export default function WorkspaceDetailClient({ name }: { name: string }) {
   const w = ws.data;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <Stack gap={18}>
       <DhCard padding={0} style={{ overflow: "hidden" }}>
-        <div style={{ padding: "22px 24px", display: "flex", alignItems: "flex-start", gap: 16 }}>
+        <Row align="start" gap={16} style={{ padding: "22px 24px" }}>
           <div
             style={{
               width: 56,
@@ -112,13 +113,13 @@ export default function WorkspaceDetailClient({ name }: { name: string }) {
           >
             <Icon name="workspace" size={26} />
           </div>
-          <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 7 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <Stack gap={7} style={{ flex: 1, minWidth: 0 }}>
+            <Row gap={10} wrap>
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600, letterSpacing: "-0.02em" }}>{w.name}</h1>
               <PhasePill phase={w.phase} showDot />
               {w.ready && <Tag color="accent" icon="checkCircle">ready</Tag>}
-            </div>
-            <div style={{ fontSize: 12.5, color: "var(--fg-muted)", display: "flex", gap: 10, flexWrap: "wrap" }}>
+            </Row>
+            <Row gap={10} wrap style={{ fontSize: 12.5, color: "var(--fg-muted)" }}>
               <span style={{ fontFamily: "var(--font-mono)" }}>{w.namespace}</span>
               <span>·</span>
               <span>Created {relTime(w.createdAt)}</span>
@@ -130,9 +131,9 @@ export default function WorkspaceDetailClient({ name }: { name: string }) {
                   </span>
                 </>
               )}
-            </div>
-          </div>
-          <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+            </Row>
+          </Stack>
+          <Row gap={6} style={{ flexShrink: 0 }}>
             {w.url && (
               <a href={w.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
                 <DhButton variant="primary" icon="external" disabled={!w.ready}>
@@ -147,8 +148,8 @@ export default function WorkspaceDetailClient({ name }: { name: string }) {
               Restart
             </DhButton>
             <DhIconButton name="trash" title="Delete" onClick={() => setConfirmDelete(true)} />
-          </div>
-        </div>
+          </Row>
+        </Row>
         <DhTabs
           value={tab}
           onChange={(t) => setTab(t as Tab)}
@@ -197,7 +198,7 @@ export default function WorkspaceDetailClient({ name }: { name: string }) {
         onSave={(input) => updateMutation.mutate({ name, ...input })}
         isSaving={updateMutation.isPending}
       />
-    </div>
+    </Stack>
   );
 }
 
@@ -250,15 +251,15 @@ function EditWorkspaceModal({
         </>
       }
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <Stack gap={16}>
+        <Stack gap={6}>
           <label style={{ fontSize: 12.5, fontWeight: 600 }}>Repositories</label>
           <span style={{ fontSize: 11.5, color: "var(--fg-subtle)" }}>
             Adding a repo clones it on next pod start. Removing leaves the clone in the workspace volume.
           </span>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <Stack gap={6}>
             {repos.map((r, i) => (
-              <div key={i} style={{ display: "flex", gap: 6 }}>
+              <Row key={i} gap={6}>
                 <DhInput
                   value={r}
                   onChange={(v) => setRepos((rs) => rs.map((x, j) => (j === i ? v : x)))}
@@ -267,7 +268,7 @@ function EditWorkspaceModal({
                   containerStyle={{ flex: 1 }}
                 />
                 <DhIconButton name="trash" onClick={() => setRepos((rs) => rs.filter((_, j) => j !== i))} />
-              </div>
+              </Row>
             ))}
             <DhButton
               size="sm"
@@ -278,10 +279,10 @@ function EditWorkspaceModal({
             >
               Add repository
             </DhButton>
-          </div>
-        </div>
+          </Stack>
+        </Stack>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <Stack gap={6}>
           <label style={{ fontSize: 12.5, fontWeight: 600 }}>SSH key</label>
           <span style={{ fontSize: 11.5, color: "var(--fg-subtle)" }}>
             {workspace.sshKey
@@ -309,8 +310,8 @@ function EditWorkspaceModal({
               outline: "none",
             }}
           />
-        </div>
-      </div>
+        </Stack>
+      </Stack>
     </DhModal>
   );
 }
@@ -333,7 +334,7 @@ function OverviewTab({ ws }: { ws: Workspace }) {
       <DhCard padding={16}>
         <SectionHeader title="Open in browser" eyebrow="code-server" dense />
         {ws.url ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Row gap={8}>
             <code
               style={{
                 flex: 1,
@@ -355,7 +356,7 @@ function OverviewTab({ ws }: { ws: Workspace }) {
             <a href={ws.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
               <DhButton icon="external">Open</DhButton>
             </a>
-          </div>
+          </Row>
         ) : (
           <span style={{ fontSize: 12, color: "var(--fg-subtle)" }}>URL not yet assigned…</span>
         )}
@@ -369,14 +370,12 @@ function OverviewTab({ ws }: { ws: Workspace }) {
           {ws.repos.length === 0 ? (
             <div style={{ fontSize: 12.5, color: "var(--fg-subtle)" }}>No repos configured.</div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+            <Stack gap={7}>
               {ws.repos.map((r) => (
-                <div
+                <Row
                   key={r}
+                  gap={10}
                   style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
                     padding: "8px 10px",
                     background: "var(--bg-sunken)",
                     border: "1px solid var(--border)",
@@ -386,16 +385,16 @@ function OverviewTab({ ws }: { ws: Workspace }) {
                   <Icon name="github" size={14} color="var(--fg-muted)" />
                   <code style={{ fontSize: 12, fontFamily: "var(--font-mono)", flex: 1 }}>{r}</code>
                   <CopyButton text={r} />
-                </div>
+                </Row>
               ))}
-            </div>
+            </Stack>
           )}
         </div>
 
         {ws.conditions.length > 0 && (
           <div style={{ marginTop: 22 }}>
             <SectionHeader title="Conditions" eyebrow="Operator status" dense />
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <Stack gap={8}>
               {ws.conditions.map((c, i) => {
                 const isFail = c.status === "False" && c.type === "Available";
                 const color = isFail
@@ -404,7 +403,7 @@ function OverviewTab({ ws }: { ws: Workspace }) {
                     ? "var(--status-ready)"
                     : "var(--fg-muted)";
                 return (
-                  <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                  <Row key={i} align="start" gap={8}>
                     <Icon name={c.status === "True" ? "checkCircle" : "xCircle"} size={14} color={color} style={{ marginTop: 2 }} />
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: 12.5, fontWeight: 600 }}>
@@ -415,19 +414,19 @@ function OverviewTab({ ws }: { ws: Workspace }) {
                         <div style={{ fontSize: 12, color: "var(--fg-muted)", fontFamily: "var(--font-mono)", marginTop: 2 }}>{c.message}</div>
                       )}
                     </div>
-                  </div>
+                  </Row>
                 );
               })}
-            </div>
+            </Stack>
           </div>
         )}
       </DhCard>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+      <Stack gap={18}>
         <DhCard padding={16}>
           <SectionHeader title="SSH key" eyebrow="~/.ssh/id_ed25519" dense />
           {ws.sshKey ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <Row gap={10}>
               <span
                 style={{
                   width: 26,
@@ -444,14 +443,14 @@ function OverviewTab({ ws }: { ws: Workspace }) {
               </span>
               <span style={{ fontSize: 12, color: "var(--fg-muted)" }}>Configured</span>
               <span style={{ flex: 1 }} />
-            </div>
+            </Row>
           ) : (
             <div style={{ fontSize: 12.5, color: "var(--fg-subtle)" }}>Not configured — public repos only.</div>
           )}
         </DhCard>
 
         <MetricsCard name={ws.name} />
-      </div>
+      </Stack>
     </div>
   );
 }
@@ -484,20 +483,20 @@ function MetricsCard({ name }: { name: string }) {
   return (
     <DhCard padding={16}>
       <SectionHeader title="Pod metrics" eyebrow={`${m.podCount} pod${m.podCount === 1 ? "" : "s"}`} dense />
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <Row label="CPU">{m.cpu}</Row>
-        <Row label="Memory">{m.memory}</Row>
-      </div>
+      <Stack gap={8}>
+        <MetricRow label="CPU">{m.cpu}</MetricRow>
+        <MetricRow label="Memory">{m.memory}</MetricRow>
+      </Stack>
     </DhCard>
   );
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function MetricRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
+    <Row justify="between" style={{ fontSize: 12.5 }}>
       <span style={{ color: "var(--fg-subtle)" }}>{label}</span>
       <span style={{ color: "var(--fg)", fontFamily: "var(--font-mono)" }}>{children}</span>
-    </div>
+    </Row>
   );
 }
 
@@ -537,22 +536,21 @@ function EventsList({ isLoading, events }: { isLoading: boolean; events: EventRo
   }
   return (
     <DhCard padding={0}>
-      <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <Row justify="between" style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)" }}>
         <span style={{ fontSize: 12.5, fontWeight: 600 }}>{events.length} recent events</span>
         <span style={{ fontSize: 11, color: "var(--fg-subtle)" }}>refreshing every 8s</span>
-      </div>
+      </Row>
       <div>
         {events.map((e, i) => {
           const isWarn = e.type === "Warning";
           const color = isWarn ? "var(--status-failed)" : "var(--fg-muted)";
           const bg = isWarn ? "var(--status-failed-bg)" : "var(--bg-sunken)";
           return (
-            <div
+            <Row
               key={i}
+              align="start"
+              gap={12}
               style={{
-                display: "flex",
-                alignItems: "flex-start",
-                gap: 12,
                 padding: "12px 16px",
                 borderTop: i === 0 ? "none" : "1px solid var(--border)",
                 background: isWarn ? "color-mix(in oklch, var(--status-failed) 5%, transparent)" : "transparent",
@@ -561,8 +559,8 @@ function EventsList({ isLoading, events }: { isLoading: boolean; events: EventRo
               <Tag size="sm" style={{ background: bg, color, border: "none", flexShrink: 0 }}>
                 {e.type}
               </Tag>
-              <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
+                <Row gap={8} wrap>
                   <span style={{ fontSize: 13, fontWeight: 600 }}>{e.reason}</span>
                   <span style={{ fontSize: 11, color: "var(--fg-subtle)", fontFamily: "var(--font-mono)" }}>
                     {e.involvedKind}/{e.involvedName}
@@ -570,11 +568,11 @@ function EventsList({ isLoading, events }: { isLoading: boolean; events: EventRo
                   {e.count > 1 && (
                     <span style={{ fontSize: 11, color: "var(--fg-subtle)" }}>×{e.count}</span>
                   )}
-                </div>
+                </Row>
                 <div style={{ fontSize: 12.5, color: "var(--fg-muted)", fontFamily: "var(--font-mono)" }}>{e.message}</div>
-              </div>
+              </Stack>
               <span style={{ fontSize: 11, color: "var(--fg-subtle)", flexShrink: 0 }}>{relTime(e.lastAt)}</span>
-            </div>
+            </Row>
           );
         })}
       </div>

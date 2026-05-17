@@ -6,6 +6,7 @@ import { DhCard } from "@devhub/ui/components/dh-card";
 import { DhInput } from "@devhub/ui/components/dh-input";
 import { DhModal } from "@devhub/ui/components/dh-modal";
 import { Icon } from "@devhub/ui/components/icon";
+import { Row, Stack } from "@devhub/ui/components/layout";
 import { PhasePill } from "@devhub/ui/components/phase-pill";
 import { relTime } from "@devhub/ui/lib/time";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -130,9 +131,9 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
   const isManager = env.myRole === "owner" || env.myRole === "admin";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <Stack gap={18}>
       <DhCard padding={0} style={{ overflow: "hidden" }}>
-        <div style={{ padding: "22px 24px", display: "flex", alignItems: "flex-start", gap: 16 }}>
+        <Row align="start" gap={16} style={{ padding: "22px 24px" }}>
           <div
             style={{
               width: 56,
@@ -148,8 +149,8 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
           >
             <Icon name="layers" size={26} />
           </div>
-          <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 7 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <Stack gap={7} style={{ flex: 1, minWidth: 0 }}>
+            <Row gap={10} wrap>
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600, letterSpacing: "-0.02em" }}>{env.name}</h1>
               <PhasePill phase={env.phase} showDot />
               <Tag size="sm" color={env.myRole === "owner" ? "accent" : undefined}>
@@ -160,8 +161,8 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
                   active
                 </Tag>
               )}
-            </div>
-            <div style={{ fontSize: 12.5, color: "var(--fg-muted)", display: "flex", gap: 10, flexWrap: "wrap" }}>
+            </Row>
+            <Row gap={10} wrap style={{ fontSize: 12.5, color: "var(--fg-muted)" }}>
               <span style={{ fontFamily: "var(--font-mono)" }}>{env.namespaceName || "—"}</span>
               <span>·</span>
               <span>
@@ -169,9 +170,9 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
               </span>
               <span>·</span>
               <span>Created {relTime(env.createdAt)}</span>
-            </div>
-          </div>
-          <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+            </Row>
+          </Stack>
+          <Row gap={6} style={{ flexShrink: 0 }}>
             {!isActive && (
               <DhButton variant="primary" icon="shuffle" onClick={setActive}>
                 Set active
@@ -185,8 +186,8 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
             {env.myRole === "owner" && (
               <DhIconButton name="trash" title="Delete" onClick={() => setConfirmDelete(true)} />
             )}
-          </div>
-        </div>
+          </Row>
+        </Row>
       </DhCard>
 
       <div className="dh-2col">
@@ -218,16 +219,14 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
           ) : (members.data?.length ?? 0) === 0 ? (
             <div style={{ fontSize: 12.5, color: "var(--fg-subtle)" }}>No members yet.</div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <Stack gap={4}>
               {members.data?.map((m) => {
                 const isMe = m.userId === currentUserId;
                 return (
-                  <div
+                  <Row
                     key={m.memberId}
+                    gap={10}
                     style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 10,
                       padding: "8px 10px",
                       background: "var(--bg-sunken)",
                       border: "1px solid var(--border)",
@@ -235,13 +234,13 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
                     }}
                   >
                     <Avatar name={m.name || m.email} size={26} />
-                    <div style={{ display: "flex", flexDirection: "column", gap: 1, flex: 1, minWidth: 0 }}>
+                    <Stack gap={1} style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ fontSize: 13, fontWeight: 500 }}>
                         {m.name || m.email}
                         {isMe && <span style={{ marginLeft: 6, fontSize: 11, color: "var(--fg-subtle)" }}>(you)</span>}
                       </span>
                       <span style={{ fontSize: 11, color: "var(--fg-subtle)" }}>{m.email}</span>
-                    </div>
+                    </Stack>
                     <Tag size="sm" color={m.role === "owner" ? "accent" : undefined}>
                       {m.role}
                     </Tag>
@@ -253,10 +252,10 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
                         onClick={() => removeMutation.mutate({ name, memberId: m.memberId })}
                       />
                     )}
-                  </div>
+                  </Row>
                 );
               })}
-            </div>
+            </Stack>
           )}
         </DhCard>
 
@@ -270,7 +269,7 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
           ) : instances.isLoading || workspaces.isLoading ? (
             <div style={{ fontSize: 12.5, color: "var(--fg-subtle)" }}>Loading…</div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <Stack gap={6}>
               {(instances.data ?? []).map((i) => (
                 <Link
                   key={"i-" + i.name}
@@ -318,7 +317,7 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
               {(instances.data?.length ?? 0) + (workspaces.data?.length ?? 0) === 0 && (
                 <div style={{ fontSize: 12.5, color: "var(--fg-subtle)" }}>Nothing here yet.</div>
               )}
-            </div>
+            </Stack>
           )}
         </DhCard>
       </div>
@@ -327,13 +326,13 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
       {(status.data?.conditions?.length ?? 0) > 0 && (
         <DhCard padding={16}>
           <SectionHeader title="Conditions" eyebrow="Operator status" dense />
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <Stack gap={6}>
             {status.data?.conditions.map((c, i) => (
               <div key={i} style={{ fontSize: 12, color: "var(--fg-muted)", fontFamily: "var(--font-mono)" }}>
                 <strong style={{ color: "var(--fg)" }}>{c.type}</strong> {c.status}
               </div>
             ))}
-          </div>
+          </Stack>
         </DhCard>
       )}
 
@@ -361,6 +360,6 @@ export default function EnvironmentDetailClient({ name }: { name: string }) {
           This destroys the namespace and every resource inside it. Can&rsquo;t be undone.
         </p>
       </DhModal>
-    </div>
+    </Stack>
   );
 }

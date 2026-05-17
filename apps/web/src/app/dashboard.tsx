@@ -4,6 +4,7 @@ import { Icon, type IconName } from "@devhub/ui/components/icon";
 import { Avatar, SectionHeader, Tag } from "@devhub/ui/components/dh-atoms";
 import { DhButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
+import { Grid, Row, Stack } from "@devhub/ui/components/layout";
 import { PhasePill } from "@devhub/ui/components/phase-pill";
 import { relTime, TIME } from "@devhub/ui/lib/time";
 import { useQuery } from "@tanstack/react-query";
@@ -104,7 +105,7 @@ export function Dashboard() {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <Stack gap={18}>
       <PageHeader
         eyebrow={activeEnv?.namespaceName ?? ""}
         title="What changed"
@@ -118,33 +119,33 @@ export function Dashboard() {
         }
       />
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.45fr) minmax(0, 1fr)", gap: 18, alignItems: "start" }}>
+      <Grid cols="minmax(0, 1.45fr) minmax(0, 1fr)" gap={18} style={{ alignItems: "start" }}>
         {/* LEFT — live stream */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 10 }}>
+        <Stack gap={14}>
+          <Grid cols={4} gap={10}>
             <MiniStat label="Workloads" value={totals.total} accent />
             <MiniStat label="Ready" value={totals.ready} color="var(--status-ready)" />
             <MiniStat label="Provisioning" value={totals.provisioning} color="var(--status-prov)" />
             <MiniStat label="Failed" value={totals.failed} color="var(--status-failed)" />
-          </div>
+          </Grid>
 
           <ActivityStream
             entries={audit.data?.entries ?? []}
             isLoading={audit.isLoading}
             currentUserId={session?.user?.id}
           />
-        </div>
+        </Stack>
 
         {/* RIGHT — current state */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 18, position: "sticky", top: 0 }}>
+        <Stack gap={18} style={{ position: "sticky", top: 0 }}>
           <ActiveWorkloads
             instances={instances.data ?? []}
             workspaces={workspaces.data ?? []}
           />
           <MembersCard envName={activeEnvName ?? ""} members={members.data ?? []} />
-        </div>
-      </div>
-    </div>
+        </Stack>
+      </Grid>
+    </Stack>
   );
 }
 
@@ -162,8 +163,8 @@ function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16, marginBottom: 4 }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
+    <Row align="end" justify="between" gap={16} style={{ marginBottom: 4 }}>
+      <Stack gap={4} style={{ minWidth: 0 }}>
         {eyebrow && (
           <span
             style={{
@@ -181,9 +182,9 @@ function PageHeader({
           {title}
         </h1>
         {subtitle && <p style={{ margin: 0, fontSize: 13.5, color: "var(--fg-muted)", lineHeight: 1.45 }}>{subtitle}</p>}
-      </div>
-      {actions && <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>{actions}</div>}
-    </div>
+      </Stack>
+      {actions && <Row gap={8} style={{ flexShrink: 0 }}>{actions}</Row>}
+    </Row>
   );
 }
 
@@ -252,20 +253,12 @@ function ActivityStream({
 
   return (
     <DhCard padding={0}>
-      <div
-        style={{
-          padding: "14px 16px",
-          borderBottom: "1px solid var(--border)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+      <Row justify="between" style={{ padding: "14px 16px", borderBottom: "1px solid var(--border)" }}>
+        <Stack gap={2}>
           <span style={{ fontSize: 13.5, fontWeight: 600, letterSpacing: "-0.01em" }}>Live stream</span>
           <span style={{ fontSize: 11.5, color: "var(--fg-subtle)" }}>Audit log + Kubernetes events</span>
-        </div>
-        <div style={{ display: "flex", gap: 4, padding: 3, background: "var(--bg-sunken)", borderRadius: 6 }}>
+        </Stack>
+        <Row gap={4} style={{ padding: 3, background: "var(--bg-sunken)", borderRadius: 6 }}>
           {(["All", "Errors", "Mine"] as ActivityFilter[]).map((t) => {
             const active = filter === t;
             return (
@@ -289,8 +282,8 @@ function ActivityStream({
               </button>
             );
           })}
-        </div>
-      </div>
+        </Row>
+      </Row>
 
       <div style={{ padding: "0 16px" }}>
         {isLoading && (
@@ -352,15 +345,7 @@ function ActivityRow({ entry }: { entry: AuditEntry }) {
         ? "var(--status-failed)"
         : "var(--fg-muted)";
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: 10,
-        padding: "10px 0",
-        borderBottom: "1px solid var(--border)",
-      }}
-    >
+    <Row align="start" gap={10} style={{ padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
       <div
         style={{
           width: 26,
@@ -377,7 +362,7 @@ function ActivityRow({ entry }: { entry: AuditEntry }) {
       >
         <Icon name={meta.icon} size={13} />
       </div>
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+      <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 12.5, lineHeight: 1.45 }}>
           <span style={{ fontWeight: 600, color: "var(--fg)" }}>
             {entry.actor.isYou ? "you" : entry.actor.name.split(/\s+/)[0] || entry.actor.email}
@@ -388,8 +373,8 @@ function ActivityRow({ entry }: { entry: AuditEntry }) {
           </span>
         </div>
         <div style={{ fontSize: 11, color: "var(--fg-subtle)" }}>{relTime(entry.createdAt)}</div>
-      </div>
-    </div>
+      </Stack>
+    </Row>
   );
 }
 

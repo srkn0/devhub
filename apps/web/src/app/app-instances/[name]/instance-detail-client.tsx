@@ -7,6 +7,7 @@ import { DhCard } from "@devhub/ui/components/dh-card";
 import { DhModal } from "@devhub/ui/components/dh-modal";
 import { DhTabs } from "@devhub/ui/components/dh-tabs";
 import { Icon } from "@devhub/ui/components/icon";
+import { Row, Stack } from "@devhub/ui/components/layout";
 import { PhasePill } from "@devhub/ui/components/phase-pill";
 import { CopyButton } from "@devhub/ui/components/copy-button";
 import { relTime } from "@devhub/ui/lib/time";
@@ -95,9 +96,9 @@ export default function InstanceDetailClient({ name }: { name: string }) {
   ] as const;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <Stack gap={18}>
       <DhCard padding={0} style={{ overflow: "hidden" }}>
-        <div style={{ padding: "22px 24px", display: "flex", alignItems: "flex-start", gap: 16 }}>
+        <Row align="start" gap={16} style={{ padding: "22px 24px" }}>
           <div
             style={{
               width: 56,
@@ -113,13 +114,13 @@ export default function InstanceDetailClient({ name }: { name: string }) {
           >
             <Icon name="server" size={26} />
           </div>
-          <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 7 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <Stack gap={7} style={{ flex: 1, minWidth: 0 }}>
+            <Row gap={10} wrap>
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600, letterSpacing: "-0.02em" }}>{i.name}</h1>
               <PhasePill phase={i.phase} showDot />
               {i.ready && <Tag color="accent" icon="checkCircle">ready</Tag>}
-            </div>
-            <div style={{ fontSize: 12.5, color: "var(--fg-muted)", display: "flex", gap: 10, flexWrap: "wrap" }}>
+            </Row>
+            <Row gap={10} wrap style={{ fontSize: 12.5, color: "var(--fg-muted)" }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
                 <Icon name="template" size={12} />
                 <Link
@@ -139,9 +140,9 @@ export default function InstanceDetailClient({ name }: { name: string }) {
                   <span>{i.storage} storage</span>
                 </>
               )}
-            </div>
-          </div>
-          <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+            </Row>
+          </Stack>
+          <Row gap={6} style={{ flexShrink: 0 }}>
             {i.url ? (
               <a
                 href={i.url}
@@ -166,8 +167,8 @@ export default function InstanceDetailClient({ name }: { name: string }) {
               Restart
             </DhButton>
             <DhIconButton name="trash" title="Delete" onClick={() => setConfirmDelete(true)} />
-          </div>
-        </div>
+          </Row>
+        </Row>
         <DhTabs value={tab} onChange={(t) => setTab(t as Tab)} tabs={[...tabs]} style={{ padding: "0 24px" }} />
       </DhCard>
 
@@ -196,7 +197,7 @@ export default function InstanceDetailClient({ name }: { name: string }) {
           and its associated Deployment, Service, PVC, and credentials. This can&rsquo;t be undone.
         </p>
       </DhModal>
-    </div>
+    </Stack>
   );
 }
 
@@ -225,7 +226,7 @@ function pickConn(_inst: InstanceDetail): string {
 function OverviewTab({ inst }: { inst: InstanceDetail }) {
   return (
     <div className="dh-2col">
-      <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+      <Stack gap={18}>
         <DhCard padding={0}>
           <div style={{ padding: 16, borderBottom: "1px solid var(--border)" }}>
             <SectionHeader
@@ -233,14 +234,9 @@ function OverviewTab({ inst }: { inst: InstanceDetail }) {
               eyebrow="Operator status"
               dense
               action={
-                <span
-                  style={{
-                    fontSize: 11,
-                    color: "var(--fg-subtle)",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 5,
-                  }}
+                <Row
+                  gap={5}
+                  style={{ fontSize: 11, color: "var(--fg-subtle)", display: "inline-flex" }}
                 >
                   <span
                     style={{
@@ -252,7 +248,7 @@ function OverviewTab({ inst }: { inst: InstanceDetail }) {
                     }}
                   />
                   refreshing every 5s
-                </span>
+                </Row>
               }
             />
           </div>
@@ -270,12 +266,11 @@ function OverviewTab({ inst }: { inst: InstanceDetail }) {
                     ? "var(--status-ready)"
                     : "var(--fg-muted)";
                 return (
-                  <div
+                  <Row
                     key={i}
+                    align="start"
+                    gap={12}
                     style={{
-                      display: "flex",
-                      alignItems: "flex-start",
-                      gap: 12,
                       padding: "14px 16px",
                       borderTop: i === 0 ? "none" : "1px solid var(--border)",
                       background: isFail ? "color-mix(in oklch, var(--status-failed) 5%, transparent)" : "transparent",
@@ -287,32 +282,32 @@ function OverviewTab({ inst }: { inst: InstanceDetail }) {
                       color={color}
                       style={{ marginTop: 2, flexShrink: 0 }}
                     />
-                    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <Stack gap={3} style={{ flex: 1, minWidth: 0 }}>
+                      <Row gap={8} wrap>
                         <span style={{ fontSize: 13, fontWeight: 600 }}>{c.type}</span>
                         <Tag size="sm" style={{ color, background: isFail ? "var(--status-failed-bg)" : c.status === "True" ? "var(--status-ready-bg)" : "var(--bg-sunken)", border: "none" }}>
                           {c.status}
                         </Tag>
                         {c.reason && <Code>{c.reason}</Code>}
-                      </div>
+                      </Row>
                       {c.message && (
                         <div style={{ fontSize: 12.5, color: "var(--fg-muted)", fontFamily: "var(--font-mono)" }}>
                           {c.message}
                         </div>
                       )}
-                    </div>
-                  </div>
+                    </Stack>
+                  </Row>
                 );
               })
             )}
           </div>
         </DhCard>
-      </div>
+      </Stack>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+      <Stack gap={18}>
         <DhCard padding={16}>
           <SectionHeader title="Resources" eyebrow="Allocation" dense />
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <Stack gap={8}>
             <MetaRow label="Namespace" mono>
               {inst.namespace}
             </MetaRow>
@@ -321,10 +316,10 @@ function OverviewTab({ inst }: { inst: InstanceDetail }) {
             </MetaRow>
             <MetaRow label="Storage">{inst.storage || "—"}</MetaRow>
             <MetaRow label="Age">{relTime(inst.createdAt)}</MetaRow>
-          </div>
+          </Stack>
         </DhCard>
         <MetricsCard name={inst.name} kind="appInstance" />
-      </div>
+      </Stack>
     </div>
   );
 }
@@ -358,10 +353,10 @@ function MetricsCard({ name, kind }: { name: string; kind: "appInstance" | "work
   return (
     <DhCard padding={16}>
       <SectionHeader title="Pod metrics" eyebrow={`${m.podCount} pod${m.podCount === 1 ? "" : "s"}`} dense />
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <Stack gap={8}>
         <MetaRow label="CPU" mono>{m.cpu}</MetaRow>
         <MetaRow label="Memory" mono>{m.memory}</MetaRow>
-      </div>
+      </Stack>
     </DhCard>
   );
 }
@@ -373,14 +368,14 @@ function ConnectTab({ name, hasCredentials, connectionURL, externalUrl }: { name
   });
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <Stack gap={18}>
       {(externalUrl || connectionURL) && (
         <DhCard padding={16}>
           <SectionHeader title="URLs" dense />
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <Stack gap={12}>
             {externalUrl && <ConnectionRow label="Web UI" value={externalUrl} external />}
             {connectionURL && <ConnectionRow label="Internal URL" value={connectionURL} />}
-          </div>
+          </Stack>
         </DhCard>
       )}
 
@@ -396,11 +391,11 @@ function ConnectTab({ name, hasCredentials, connectionURL, externalUrl }: { name
         ) : creds.data ? (
           <DhCard padding={16}>
             <SectionHeader title="Credentials" eyebrow="Secret values" dense />
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <Stack gap={8}>
               {Object.entries(creds.data).map(([k, v]) => (
                 <CredentialRow key={k} keyName={k} value={v} />
               ))}
-            </div>
+            </Stack>
           </DhCard>
         ) : null
       ) : (
@@ -408,7 +403,7 @@ function ConnectTab({ name, hasCredentials, connectionURL, externalUrl }: { name
           <EmptyState icon="key" title="No credentials" body="This template doesn't ship credentials. Connect with the internal URL directly." />
         </DhCard>
       )}
-    </div>
+    </Stack>
   );
 }
 
@@ -416,8 +411,8 @@ function CredentialRow({ keyName, value }: { keyName: string; value: string }) {
   const isSecret = /pass(word)?|secret|token|key$/i.test(keyName);
   const [reveal, setReveal] = useState(!isSecret);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+    <Stack gap={5}>
+      <Row justify="between">
         <span style={{ fontSize: 11, color: "var(--fg-subtle)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", fontFamily: "var(--font-mono)" }}>
           {keyName}
         </span>
@@ -426,8 +421,8 @@ function CredentialRow({ keyName, value }: { keyName: string; value: string }) {
             {reveal ? "Hide" : "Reveal"}
           </DhButton>
         )}
-      </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      </Row>
+      <Row gap={6}>
         <code
           style={{
             flex: 1,
@@ -447,18 +442,18 @@ function CredentialRow({ keyName, value }: { keyName: string; value: string }) {
           {reveal ? value : "•".repeat(Math.min(28, value.length))}
         </code>
         <CopyButton text={value} size={14} />
-      </div>
-    </div>
+      </Row>
+    </Stack>
   );
 }
 
 function ConnectionRow({ label, value, external }: { label: string; value: string; external?: boolean }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+    <Stack gap={5}>
       <span style={{ fontSize: 11, color: "var(--fg-subtle)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>
         {label}
       </span>
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <Row gap={6}>
         <code
           style={{
             flex: 1,
@@ -483,17 +478,17 @@ function ConnectionRow({ label, value, external }: { label: string; value: strin
             <DhIconButton name="external" title="Open" />
           </a>
         )}
-      </div>
-    </div>
+      </Row>
+    </Stack>
   );
 }
 
 function MetaRow({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12.5 }}>
+    <Row justify="between" style={{ fontSize: 12.5 }}>
       <span style={{ color: "var(--fg-subtle)" }}>{label}</span>
       <span style={{ color: "var(--fg)", fontFamily: mono ? "var(--font-mono)" : undefined }}>{children}</span>
-    </div>
+    </Row>
   );
 }
 
@@ -533,22 +528,21 @@ function EventsList({ isLoading, events }: { isLoading: boolean; events: EventRo
   }
   return (
     <DhCard padding={0}>
-      <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <Row justify="between" style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)" }}>
         <span style={{ fontSize: 12.5, fontWeight: 600 }}>{events.length} recent events</span>
         <span style={{ fontSize: 11, color: "var(--fg-subtle)" }}>refreshing every 8s</span>
-      </div>
+      </Row>
       <div>
         {events.map((e, i) => {
           const isWarn = e.type === "Warning";
           const color = isWarn ? "var(--status-failed)" : "var(--fg-muted)";
           const bg = isWarn ? "var(--status-failed-bg)" : "var(--bg-sunken)";
           return (
-            <div
+            <Row
               key={i}
+              align="start"
+              gap={12}
               style={{
-                display: "flex",
-                alignItems: "flex-start",
-                gap: 12,
                 padding: "12px 16px",
                 borderTop: i === 0 ? "none" : "1px solid var(--border)",
                 background: isWarn ? "color-mix(in oklch, var(--status-failed) 5%, transparent)" : "transparent",
@@ -557,8 +551,8 @@ function EventsList({ isLoading, events }: { isLoading: boolean; events: EventRo
               <Tag size="sm" style={{ background: bg, color, border: "none", flexShrink: 0 }}>
                 {e.type}
               </Tag>
-              <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
+                <Row gap={8} wrap>
                   <span style={{ fontSize: 13, fontWeight: 600 }}>{e.reason}</span>
                   <span style={{ fontSize: 11, color: "var(--fg-subtle)", fontFamily: "var(--font-mono)" }}>
                     {e.involvedKind}/{e.involvedName}
@@ -566,11 +560,11 @@ function EventsList({ isLoading, events }: { isLoading: boolean; events: EventRo
                   {e.count > 1 && (
                     <span style={{ fontSize: 11, color: "var(--fg-subtle)" }}>×{e.count}</span>
                   )}
-                </div>
+                </Row>
                 <div style={{ fontSize: 12.5, color: "var(--fg-muted)", fontFamily: "var(--font-mono)" }}>{e.message}</div>
-              </div>
+              </Stack>
               <span style={{ fontSize: 11, color: "var(--fg-subtle)", flexShrink: 0 }}>{relTime(e.lastAt)}</span>
-            </div>
+            </Row>
           );
         })}
       </div>

@@ -6,6 +6,7 @@ import { DhCard } from "@devhub/ui/components/dh-card";
 import { DhInput } from "@devhub/ui/components/dh-input";
 import { DhModal } from "@devhub/ui/components/dh-modal";
 import { Icon } from "@devhub/ui/components/icon";
+import { KeyValueRow, Row, Stack } from "@devhub/ui/components/layout";
 import { PhasePill } from "@devhub/ui/components/phase-pill";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -98,9 +99,9 @@ export default function TemplateDetailClient({
   const canMutate = t.builtin ? isAdmin : isAdmin || t.createdBy === userId;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <Stack gap={18}>
       <DhCard padding={0} style={{ overflow: "hidden" }}>
-        <div style={{ padding: "22px 24px", display: "flex", alignItems: "flex-start", gap: 16 }}>
+        <Row align="start" gap={16} style={{ padding: "22px 24px" }}>
           <div
             style={{
               width: 56,
@@ -116,8 +117,8 @@ export default function TemplateDetailClient({
           >
             <Icon name={SOURCE_ICON[t.sourceType] ?? "template"} size={26} />
           </div>
-          <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 7 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <Stack gap={7} style={{ flex: 1, minWidth: 0 }}>
+            <Row gap={10} wrap>
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600, letterSpacing: "-0.02em" }}>
                 {t.displayName || t.name}
               </h1>
@@ -135,13 +136,13 @@ export default function TemplateDetailClient({
                   credentials
                 </Tag>
               )}
-            </div>
+            </Row>
             <div style={{ fontSize: 12.5, color: "var(--fg-muted)", fontFamily: "var(--font-mono)" }}>{t.name}</div>
             {t.description && (
               <p style={{ margin: 0, fontSize: 13, color: "var(--fg-muted)", lineHeight: 1.5 }}>{t.description}</p>
             )}
-          </div>
-          <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+          </Stack>
+          <Row gap={6} style={{ flexShrink: 0 }}>
             <Link href={href.deployFromTemplate(t.name)} style={{ textDecoration: "none" }}>
               <DhButton variant="primary" icon="plus">
                 Deploy
@@ -155,8 +156,8 @@ export default function TemplateDetailClient({
                 <DhIconButton name="trash" title="Delete" onClick={() => setConfirmDelete(true)} />
               </>
             )}
-          </div>
-        </div>
+          </Row>
+        </Row>
       </DhCard>
 
       <div className="dh-2col">
@@ -170,7 +171,7 @@ export default function TemplateDetailClient({
           {deployedInstances.length === 0 ? (
             <div style={{ fontSize: 12.5, color: "var(--fg-subtle)" }}>Nothing using this template yet.</div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <Stack gap={6}>
               {deployedInstances.map((i) => (
                 <Link
                   key={i.name}
@@ -193,7 +194,7 @@ export default function TemplateDetailClient({
                   <PhasePill phase={i.phase} size="sm" showDot />
                 </Link>
               ))}
-            </div>
+            </Stack>
           )}
         </DhCard>
       </div>
@@ -222,20 +223,20 @@ export default function TemplateDetailClient({
           </>
         }
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <Stack gap={16}>
+          <Stack gap={6}>
             <label style={{ fontSize: 12.5, fontWeight: 600 }}>Display name</label>
             <DhInput value={editDisplay} onChange={setEditDisplay} />
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          </Stack>
+          <Stack gap={6}>
             <label style={{ fontSize: 12.5, fontWeight: 600 }}>Description</label>
             <DhInput value={editDesc} onChange={setEditDesc} />
-          </div>
+          </Stack>
           <p style={{ margin: 0, fontSize: 11.5, color: "var(--fg-subtle)" }}>
             Source type, preset, and per-source-type fields stay locked — changing them would
             re-shape running instances. Delete + recreate the template for those edits.
           </p>
-        </div>
+        </Stack>
       </DhModal>
 
       <DhModal
@@ -257,7 +258,7 @@ export default function TemplateDetailClient({
           Existing instances are unaffected; no new ones can be deployed.
         </p>
       </DhModal>
-    </div>
+    </Stack>
   );
 }
 
@@ -273,68 +274,57 @@ type Template = {
 function SpecView({ t }: { t: Template }) {
   if (t.sourceType === "builtin") {
     return (
-      <div style={{ fontSize: 13, color: "var(--fg-muted)", display: "flex", flexDirection: "column", gap: 8 }}>
+      <Stack gap={8} style={{ fontSize: 13, color: "var(--fg-muted)" }}>
         <div>
           Preset: <strong style={{ color: "var(--fg)" }}>{t.preset}</strong> — the operator deploys the canonical Deployment + Service + (optionally) PVC + credentials secret for this preset.
         </div>
-      </div>
+      </Stack>
     );
   }
   if (t.sourceType === "fields" && t.fields) {
     return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 13 }}>
-        <KV label="Image" mono>{t.fields.image}</KV>
+      <Stack gap={10} style={{ fontSize: 13 }}>
+        <KeyValueRow label="Image" labelWidth={70} mono>{t.fields.image}</KeyValueRow>
         {t.fields.ports && t.fields.ports.length > 0 && (
-          <KV label="Ports">
+          <KeyValueRow label="Ports" labelWidth={70}>
             {t.fields.ports.map((p) => (
               <Tag key={p.name} size="sm">
                 {p.name}:{p.port}
               </Tag>
             ))}
-          </KV>
+          </KeyValueRow>
         )}
-        {t.fields.storage && <KV label="Storage">{t.fields.storage}</KV>}
-        {t.fields.resources?.cpu && <KV label="CPU">{t.fields.resources.cpu}</KV>}
-        {t.fields.resources?.memory && <KV label="Memory">{t.fields.resources.memory}</KV>}
+        {t.fields.storage && <KeyValueRow label="Storage" labelWidth={70}>{t.fields.storage}</KeyValueRow>}
+        {t.fields.resources?.cpu && <KeyValueRow label="CPU" labelWidth={70}>{t.fields.resources.cpu}</KeyValueRow>}
+        {t.fields.resources?.memory && <KeyValueRow label="Memory" labelWidth={70}>{t.fields.resources.memory}</KeyValueRow>}
         {t.fields.env && t.fields.env.length > 0 && (
-          <KV label="Env">
+          <KeyValueRow label="Env" labelWidth={70}>
             <Code multiline>{t.fields.env.map((e) => `${e.name}=${e.value}`).join("\n")}</Code>
-          </KV>
+          </KeyValueRow>
         )}
-      </div>
+      </Stack>
     );
   }
   if (t.sourceType === "helm" && t.helm) {
     return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 13 }}>
-        <KV label="Repo" mono>{t.helm.repo}</KV>
-        <KV label="Chart" mono>{t.helm.chart}</KV>
-        {t.helm.version && <KV label="Version" mono>{t.helm.version}</KV>}
+      <Stack gap={10} style={{ fontSize: 13 }}>
+        <KeyValueRow label="Repo" labelWidth={70} mono>{t.helm.repo}</KeyValueRow>
+        <KeyValueRow label="Chart" labelWidth={70} mono>{t.helm.chart}</KeyValueRow>
+        {t.helm.version && <KeyValueRow label="Version" labelWidth={70} mono>{t.helm.version}</KeyValueRow>}
         {t.helm.values && (
-          <KV label="Values">
+          <KeyValueRow label="Values" labelWidth={70}>
             <Code multiline>{t.helm.values}</Code>
-          </KV>
+          </KeyValueRow>
         )}
-      </div>
+      </Stack>
     );
   }
   if (t.sourceType === "manifest" && t.manifest) {
     return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <Stack gap={8}>
         <Code multiline>{t.manifest.inline}</Code>
-      </div>
+      </Stack>
     );
   }
   return <div style={{ fontSize: 13, color: "var(--fg-subtle)" }}>Spec unavailable.</div>;
-}
-
-function KV({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
-  return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
-      <span style={{ fontSize: 11, color: "var(--fg-subtle)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", minWidth: 70 }}>
-        {label}
-      </span>
-      <div style={{ flex: 1, fontFamily: mono ? "var(--font-mono)" : undefined, color: "var(--fg)" }}>{children}</div>
-    </div>
-  );
 }
