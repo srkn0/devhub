@@ -151,8 +151,17 @@ app.get("/api/logs/:pod", async (c) => {
         writable.once("close", finish);
       });
     } catch (err) {
+      // Log the full error server-side; only emit a generic event to the
+      // client. K8s apiserver errors can include internal endpoint or
+      // RBAC detail that has no business leaking to the browser.
+      console.error("[logs] sse stream failed", {
+        namespace,
+        pod,
+        container,
+        err: (err as Error).message,
+      });
       await stream.writeSSE({
-        data: `[devhub] error: ${(err as Error).message}`,
+        data: "[devhub] log stream ended unexpectedly — see server logs",
         event: "error",
       });
     }
