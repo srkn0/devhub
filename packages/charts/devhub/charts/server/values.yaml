@@ -63,4 +63,27 @@ service:
   type: ClusterIP
   port: 3000
 
-resources: {}
+# Resource defaults sized for a small dev/demo cluster. Override for prod;
+# Pod Security Standards `restricted` requires both requests and limits
+# on every container.
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+# Pod- and container-level security context. Matches the operator subchart
+# defaults so all three platform pods clear PSS `restricted` out of the box.
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
