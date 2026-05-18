@@ -28,6 +28,13 @@ spec:
               containerPort: 3000
               protocol: TCP
           env:
+            # Next.js standalone listens on $HOSTNAME, and Kubernetes sets
+            # HOSTNAME to the pod name — DNS resolves that to the pod IP, so
+            # Next narrows the bind to a single IP and `kubectl port-forward`
+            # (which dials 127.0.0.1 inside the pod netns) sees a refused
+            # connection. Force 0.0.0.0 so all interfaces are listening.
+            - name: HOSTNAME
+              value: "0.0.0.0"
             - name: SERVER_URL
               {{- if .Values.config.existingSecret.enabled }}
               valueFrom:

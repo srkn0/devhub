@@ -173,7 +173,7 @@ export const appTemplatesRouter = router({
         exposesWebUi: exposesWebUi(t),
         createdAt: t.metadata.creationTimestamp,
         available:
-          t.status?.conditions?.find((c) => c.type === "Available")?.status === "True",
+          t.status?.conditions?.find((c) => c.type === "Ready")?.status === "True",
       }));
     } catch (err) {
       throw k8sErrorToTRPC(err, { fallback: "Failed to list AppTemplates" });
@@ -289,7 +289,7 @@ export const appTemplatesRouter = router({
           createdAt: t.metadata.creationTimestamp,
           conditions: t.status?.conditions ?? [],
           available:
-            t.status?.conditions?.find((c) => c.type === "Available")?.status === "True",
+            t.status?.conditions?.find((c) => c.type === "Ready")?.status === "True",
         };
       } catch (err) {
         throw k8sErrorToTRPC(err, {
