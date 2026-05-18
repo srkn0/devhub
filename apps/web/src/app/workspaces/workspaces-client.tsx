@@ -329,6 +329,16 @@ export default function WorkspacesClient() {
               onChange={(e) => setSshKey(e.target.value)}
               placeholder="-----BEGIN OPENSSH PRIVATE KEY-----…"
               rows={4}
+              // Password managers (1Password, LastPass, Chrome autofill) will
+              // happily offer to save a private key as a "password" if we
+              // don't opt out. spellCheck off prevents the key blob from
+              // being scraped by an OS-level spellchecker.
+              autoComplete="off"
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
+              data-1p-ignore
+              data-lpignore="true"
               style={{
                 width: "100%",
                 padding: 10,

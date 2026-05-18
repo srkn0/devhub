@@ -3,9 +3,8 @@
 import { EmptyState, SectionHeader } from "@devhub/ui/components/dh-atoms";
 import { DhButton, DhIconButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
-import { Icon } from "@devhub/ui/components/icon";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { trpc } from "@/utils/trpc";
 
@@ -19,23 +18,24 @@ export function LogsViewer({ kind, name }: { kind: Kind; name: string }) {
   });
   const podList = pods.data ?? [];
 
-  const [selectedPod, setSelectedPod] = useState<string>("");
-  const [selectedContainer, setSelectedContainer] = useState<string>("");
+  // Derived state: the user can override the default selection, but if they
+  // haven't (or their override is no longer in the list), fall back to the
+  // running pod / first pod. Computing this at render avoids the two-effect
+  // round-trip the previous version did with setSelectedPod + setSelected
+  // Container, which produced a transient "empty selection" flash on every
+  // pod-list change.
+  const [userPod, setUserPod] = useState<string | null>(null);
+  const [userContainer, setUserContainer] = useState<string | null>(null);
 
-  // Pick a sensible default when the pod list resolves or changes.
-  useEffect(() => {
-    if (podList.length === 0) return;
-    if (selectedPod && podList.some((p) => p.name === selectedPod)) return;
-    const running = podList.find((p) => p.phase === "Running");
-    setSelectedPod((running ?? podList[0]).name);
-  }, [podList, selectedPod]);
-
-  useEffect(() => {
-    const pod = podList.find((p) => p.name === selectedPod);
-    if (!pod) return;
-    if (selectedContainer && pod.containers.includes(selectedContainer)) return;
-    setSelectedContainer(pod.containers[0] ?? "");
-  }, [podList, selectedPod, selectedContainer]);
+  const selectedPod =
+    (userPod && podList.some((p) => p.name === userPod) ? userPod : null) ??
+    (podList.find((p) => p.phase === "Running") ?? podList[0])?.name ??
+    "";
+  const currentPod = podList.find((p) => p.name === selectedPod);
+  const selectedContainer =
+    (userContainer && currentPod?.containers.includes(userContainer) ? userContainer : null) ??
+    currentPod?.containers[0] ??
+    "";
 
   if (pods.isLoading) {
     return (
@@ -72,22 +72,18 @@ export function LogsViewer({ kind, name }: { kind: Kind; name: string }) {
         <div style={{ flex: 1 }} />
         <Select
           value={selectedPod}
-          onChange={setSelectedPod}
+          onChange={setUserPod}
           options={podList.map((p) => ({ value: p.name, label: `${p.name} · ${p.phase}` }))}
           minWidth={220}
         />
-        {(() => {
-          const pod = podList.find((p) => p.name === selectedPod);
-          if (!pod || pod.containers.length <= 1) return null;
-          return (
-            <Select
-              value={selectedContainer}
-              onChange={setSelectedContainer}
-              options={pod.containers.map((c) => ({ value: c, label: c }))}
-              minWidth={140}
-            />
-          );
-        })()}
+        {currentPod && currentPod.containers.length > 1 && (
+          <Select
+            value={selectedContainer}
+            onChange={setUserContainer}
+            options={currentPod.containers.map((c) => ({ value: c, label: c }))}
+            minWidth={140}
+          />
+        )}
       </div>
       {selectedPod && (
         <StreamPane key={`${selectedPod}/${selectedContainer}`} pod={selectedPod} container={selectedContainer} />
@@ -108,7 +104,10 @@ function StreamPane({ pod, container }: { pod: string; container: string }) {
     setLines([]);
     setStatus("connecting");
 
-    const params = new URLSearchParams({ follow: follow ? "1" : "0", tail: "300" });
+    // Always request a live tail; the Pause button below toggles client-side
+    // auto-scroll only — tearing down the stream on every pause/resume would
+    // drop the in-flight buffer and reset the line cap.
+    const params = new URLSearchParams({ follow: "1", tail: "300" });
     if (container) params.set("container", container);
 
     // Namespace is resolved server-side from the user's active org, so the
@@ -132,7 +131,7 @@ function StreamPane({ pod, container }: { pod: string; container: string }) {
       es.close();
       setStatus("closed");
     };
-  }, [pod, container, follow]);
+  }, [pod, container]);
 
   // Auto-scroll when following.
   useEffect(() => {
@@ -245,5 +244,3 @@ function Select<T extends string>({
   );
 }
 
-// Suppress unused warning for Icon, which may be used by future enhancements.
-void Icon;

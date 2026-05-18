@@ -297,6 +297,12 @@ function EditWorkspaceModal({
             }}
             rows={4}
             placeholder={workspace.sshKey ? "Leave blank to keep current key…" : "-----BEGIN OPENSSH PRIVATE KEY-----"}
+            autoComplete="off"
+            spellCheck={false}
+            autoCorrect="off"
+            autoCapitalize="off"
+            data-1p-ignore
+            data-lpignore="true"
             style={{
               width: "100%",
               padding: 10,
