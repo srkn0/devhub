@@ -1,3 +1,4 @@
+import type { V1Secret } from "@kubernetes/client-node";
 import z from "zod";
 
 import { router } from "../index";
@@ -9,6 +10,18 @@ import { formatBytes, formatCpuMilli, readPodMetrics } from "../lib/k8s-metrics"
 import { listPodsForObject } from "../lib/k8s-pods";
 import { workspacePodSelector } from "../lib/k8s-selectors";
 import { enforceQuota, tenantProcedure } from "../lib/tenancy";
+
+// Build the SSH-key Secret used by code-server. Typed so any future drift in
+// V1Secret's shape surfaces at compile time instead of needing `as any`.
+function buildSSHKeySecret(name: string, namespace: string, sshKey: string): V1Secret {
+  return {
+    apiVersion: "v1",
+    kind: "Secret",
+    metadata: { name: `${name}-ssh-key`, namespace },
+    type: "Opaque",
+    data: { id_ed25519: Buffer.from(sshKey).toString("base64") },
+  };
+}
 
 interface WorkspaceObject {
   metadata: { name: string; namespace: string; creationTimestamp: string };
@@ -65,15 +78,8 @@ export const workspacesRouter = router({
       await enforceQuota(ctx.k8sCustomObjects, ctx.env, namespace, "workspace");
 
       if (input.sshKey) {
-        const secretBody = {
-          apiVersion: "v1",
-          kind: "Secret",
-          metadata: { name: `${input.name}-ssh-key`, namespace },
-          type: "Opaque",
-          data: { id_ed25519: Buffer.from(input.sshKey).toString("base64") },
-        };
         try {
-          await ctx.k8sCoreV1.createNamespacedSecret(namespace, secretBody as any);
+          await ctx.k8sCoreV1.createNamespacedSecret(namespace, buildSSHKeySecret(input.name, namespace, input.sshKey));
         } catch (err) {
           throw k8sErrorToTRPC(err, {
             fallback: "Failed to create SSH key secret",
@@ -102,9 +108,21 @@ export const workspacesRouter = router({
         );
       } catch (err) {
         if (input.sshKey) {
+          // Roll back the SSH-key Secret we just created. NotFound is fine
+          // (the create may have raced with something else); anything else
+          // is a real leak — log it so a stuck Secret doesn't poison the
+          // next create of the same workspace name.
           try {
             await ctx.k8sCoreV1.deleteNamespacedSecret(`${input.name}-ssh-key`, namespace);
-          } catch {}
+          } catch (cleanupErr) {
+            if (!isK8sNotFound(cleanupErr)) {
+              console.error("[workspaces] ssh key rollback failed", {
+                workspace: input.name,
+                namespace,
+                err: (cleanupErr as Error).message,
+              });
+            }
+          }
         }
         throw k8sErrorToTRPC(err, {
           fallback: "Failed to create Workspace",
@@ -143,9 +161,19 @@ export const workspacesRouter = router({
           notFoundMessage: "Workspace not found",
         });
       }
+      // SSH-key Secret cleanup. NotFound is expected (workspace may never have
+      // had a key); other errors leak a Secret across re-creates with the same name.
       try {
         await ctx.k8sCoreV1.deleteNamespacedSecret(`${input.name}-ssh-key`, namespace);
-      } catch {}
+      } catch (err) {
+        if (!isK8sNotFound(err)) {
+          console.error("[workspaces] ssh key cleanup failed on delete", {
+            workspace: input.name,
+            namespace,
+            err: (err as Error).message,
+          });
+        }
+      }
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: ctx.env.orgId,
@@ -175,27 +203,23 @@ export const workspacesRouter = router({
         if (input.sshKey === "") {
           try {
             await ctx.k8sCoreV1.deleteNamespacedSecret(secretName, namespace);
-          } catch {
-            /* secret may not exist; ignore */
+          } catch (err) {
+            // Secret may not exist (workspace never had a key) — benign.
+            // Any other error means we couldn't clear it; surface so the
+            // operator doesn't strip the SecretRef from the Workspace
+            // while the Secret is still around.
+            if (!isK8sNotFound(err)) {
+              throw k8sErrorToTRPC(err, { fallback: "Failed to delete SSH key secret" });
+            }
           }
         } else {
-          const secretBody = {
-            apiVersion: "v1",
-            kind: "Secret",
-            metadata: { name: secretName, namespace },
-            type: "Opaque",
-            data: { id_ed25519: Buffer.from(input.sshKey).toString("base64") },
-          };
+          const secretBody = buildSSHKeySecret(input.name, namespace, input.sshKey);
           try {
             // Try replace first; fall back to create.
-            await ctx.k8sCoreV1.replaceNamespacedSecret(
-              secretName,
-              namespace,
-              secretBody as any,
-            );
+            await ctx.k8sCoreV1.replaceNamespacedSecret(secretName, namespace, secretBody);
           } catch (err) {
             if (isK8sNotFound(err)) {
-              await ctx.k8sCoreV1.createNamespacedSecret(namespace, secretBody as any);
+              await ctx.k8sCoreV1.createNamespacedSecret(namespace, secretBody);
             } else {
               throw k8sErrorToTRPC(err, { fallback: "Failed to update SSH key secret" });
             }
