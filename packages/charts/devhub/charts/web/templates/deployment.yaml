@@ -27,6 +27,31 @@ spec:
             - name: http
               containerPort: 3000
               protocol: TCP
+          # /api/health is a static route handler — no middleware, no auth
+          # — so the kubelet probe doesn't pay the auth/proxy cost on each
+          # check. Probes are intentionally independent of the server pod
+          # (Next.js serves cached pages and the login screen even if the
+          # API is briefly down). Startup probe absorbs slow first boots.
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
           env:
             # Next.js standalone listens on $HOSTNAME, and Kubernetes sets
             # HOSTNAME to the pod name — DNS resolves that to the pod IP, so

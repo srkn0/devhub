@@ -45,6 +45,30 @@ spec:
             - name: http
               containerPort: 3000
               protocol: TCP
+          # /healthz is process-up only; /readyz races Prisma + the K8s
+          # apiserver with a 2s timeout (see apps/server/src/index.ts).
+          # Startup probe absorbs slow boots (TLS, Prisma client init) so
+          # liveness doesn't kill us during cold start.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
           {{- include "server.envFromSources" . | nindent 10 }}
           {{- with .Values.resources }}
           resources:
