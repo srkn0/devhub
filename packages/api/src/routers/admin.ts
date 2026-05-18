@@ -291,8 +291,12 @@ const environmentsRouter = router({
           namespace: it.status?.namespaceName,
         };
       }
-    } catch {
-      // CR list failures shouldn't block the DB-level overview.
+    } catch (err) {
+      // CR list failures shouldn't block the DB-level overview, but log
+      // so RBAC drift or apiserver hiccups surface in operator logs.
+      console.error("[admin.environments.listAll] CR list failed", {
+        err: (err as Error).message,
+      });
       crIndex = {};
     }
 
@@ -357,8 +361,15 @@ const environmentsRouter = router({
         const cr = body as { status?: { phase?: string; namespaceName?: string } };
         phase = cr.status?.phase;
         namespace = cr.status?.namespaceName;
-      } catch {
-        // ignore; phase/namespace stay undefined
+      } catch (err) {
+        // Best-effort: the env may be DB-only (CR was deleted) or apiserver
+        // hiccupped. Don't block the page, but surface the cause.
+        if (!isK8sNotFound(err)) {
+          console.error("[admin.environments.getByName] DevEnv CR get failed", {
+            envName: env.envName,
+            err: (err as Error).message,
+          });
+        }
       }
 
       interface NamespacedItem {
@@ -373,7 +384,12 @@ const environmentsRouter = router({
             DEVENV_GROUP, DEVENV_VERSION, namespace, plural,
           );
           return ((body as { items?: NamespacedItem[] }).items ?? []);
-        } catch {
+        } catch (err) {
+          console.error("[admin.environments.getByName] CR list failed", {
+            namespace,
+            plural,
+            err: (err as Error).message,
+          });
           return [];
         }
       }
@@ -520,7 +536,11 @@ const overviewRouter = router({
           DEVENV_GROUP, DEVENV_VERSION, plural,
         );
         return countCRItems(body);
-      } catch {
+      } catch (err) {
+        console.error("[admin.overview.stats] CR count failed", {
+          plural,
+          err: (err as Error).message,
+        });
         return null;
       }
     }
@@ -595,7 +615,16 @@ async function listAcrossEnvs(
         );
         const items = (body as { items?: NamespacedCR[] }).items ?? [];
         return items.map((it) => ({ ...it, envName: env.envName }));
-      } catch {
+      } catch (err) {
+        // env CR deleted but DB row lingering is benign (NotFound); anything
+        // else is RBAC drift or an apiserver hiccup worth seeing.
+        if (!isK8sNotFound(err)) {
+          console.error("[admin.listAcrossEnvs] namespaced CR list failed", {
+            envName: env.envName,
+            plural,
+            err: (err as Error).message,
+          });
+        }
         return [] as Array<NamespacedCR & { envName: string }>;
       }
     }),
