@@ -13,8 +13,21 @@ metadata:
   labels:
     {{- include "server.labels" . | nindent 4 }}
 rules:
+  # Cluster-scoped CRDs. Admin-only at the API layer (adminProcedure in
+  # packages/api/src/index.ts gates mutations), but the server pod's SA
+  # holds the union of all role grants — admin enforcement does not live
+  # here.
   - apiGroups: ["devhub.srkn.me"]
-    resources: ["*"]
+    resources: ["apptemplates", "developerenvironments"]
+    verbs: ["get", "list", "watch", "create", "delete", "patch", "update"]
+  # Namespaced CRDs. Tenant namespaces are dynamic (one per
+  # DeveloperEnvironment), which is why this is a ClusterRole rather than
+  # per-namespace Roles created by the operator — that's a future
+  # tightening that requires per-tenant RoleBinding provisioning. For now,
+  # the tenantProcedure middleware (re-verifies org membership on every
+  # request) is the enforcement boundary.
+  - apiGroups: ["devhub.srkn.me"]
+    resources: ["appinstances", "workspaces"]
     verbs: ["get", "list", "watch", "create", "delete", "patch", "update"]
   - apiGroups: [""]
     resources: ["namespaces"]
