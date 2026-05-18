@@ -4,6 +4,7 @@ import (
 	"context"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -17,7 +18,7 @@ import (
 // one; readiness here is "all objects applied" (we can't generically check
 // pod-readiness on arbitrary manifests — that's the user's responsibility
 // to express via the AppTemplate).
-func (r *AppInstanceReconciler) reconcileManifest(ctx context.Context, instance *devhubv1alpha1.AppInstance, tmpl *devhubv1alpha1.AppTemplate) error {
+func (r *AppInstanceReconciler) reconcileManifest(ctx context.Context, instance *devhubv1alpha1.AppInstance, tmpl *devhubv1alpha1.AppTemplate) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
 	log.Info("Provisioning from manifest source", "name", instance.Name)
 
@@ -27,7 +28,7 @@ func (r *AppInstanceReconciler) reconcileManifest(ctx context.Context, instance 
 		cond.Set(&instance.Status.Conditions, instance.Generation, devhubv1alpha1.ConditionReady,
 			metav1.ConditionFalse, devhubv1alpha1.ReasonManifestInvalid, err.Error())
 		instance.Status.Phase = "Failed"
-		return nil
+		return ctrl.Result{}, nil
 	}
 
 	clientObjs := make([]client.Object, len(objs))
@@ -35,7 +36,7 @@ func (r *AppInstanceReconciler) reconcileManifest(ctx context.Context, instance 
 		clientObjs[i] = &objs[i]
 	}
 
-	return r.applyObjects(ctx, instance, clientObjs, func() (bool, error) {
+	return ctrl.Result{}, r.applyObjects(ctx, instance, clientObjs, func() (bool, error) {
 		// Manifest sources are "applied = ready" — there's no canonical
 		// readiness signal we can derive from arbitrary user YAML.
 		return true, nil

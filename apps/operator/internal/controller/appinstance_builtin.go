@@ -21,7 +21,7 @@ import (
 // reconcileBuiltin handles AppInstances backed by a builtin preset (postgres,
 // redis, etc.). If the preset declares NeedsPassword, a credentials Secret is
 // created (or reused) before the workload objects.
-func (r *AppInstanceReconciler) reconcileBuiltin(ctx context.Context, instance *devhubv1alpha1.AppInstance, tmpl *devhubv1alpha1.AppTemplate) error {
+func (r *AppInstanceReconciler) reconcileBuiltin(ctx context.Context, instance *devhubv1alpha1.AppInstance, tmpl *devhubv1alpha1.AppTemplate) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
 	preset := tmpl.Spec.Source.Builtin.Preset
 	log.Info("Provisioning from preset", "name", instance.Name, "preset", preset)
@@ -32,7 +32,7 @@ func (r *AppInstanceReconciler) reconcileBuiltin(ctx context.Context, instance *
 			metav1.ConditionFalse, devhubv1alpha1.ReasonCreateFailed,
 			fmt.Sprintf("credentials secret: %v", err))
 		instance.Status.Phase = "Failed"
-		return err
+		return ctrl.Result{}, err
 	}
 
 	objs, err := templates.BuildResources(preset, instance.Namespace, instance.Name, templates.BuildOpts{
@@ -45,10 +45,10 @@ func (r *AppInstanceReconciler) reconcileBuiltin(ctx context.Context, instance *
 		cond.Set(&instance.Status.Conditions, instance.Generation, devhubv1alpha1.ConditionReady,
 			metav1.ConditionFalse, devhubv1alpha1.ReasonBuildFailed, err.Error())
 		instance.Status.Phase = "Failed"
-		return nil // build errors are terminal; don't retry
+		return ctrl.Result{}, nil // build errors are terminal; don't retry
 	}
 
-	return r.applyObjects(ctx, instance, objs, func() (bool, error) {
+	return ctrl.Result{}, r.applyObjects(ctx, instance, objs, func() (bool, error) {
 		return r.appInstanceDeploymentReady(ctx, instance.Namespace, instance.Name)
 	})
 }

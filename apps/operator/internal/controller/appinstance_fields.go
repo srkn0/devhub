@@ -4,6 +4,7 @@ import (
 	"context"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	ctrl "sigs.k8s.io/controller-runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
@@ -15,7 +16,7 @@ import (
 // declared inline in the AppTemplate (no Helm chart, no kubectl manifest).
 // The fields-source defines image / ports / env / storage / resources; the
 // template package builds the corresponding Deployment + Service + (optional) PVC.
-func (r *AppInstanceReconciler) reconcileFields(ctx context.Context, instance *devhubv1alpha1.AppInstance, tmpl *devhubv1alpha1.AppTemplate) error {
+func (r *AppInstanceReconciler) reconcileFields(ctx context.Context, instance *devhubv1alpha1.AppInstance, tmpl *devhubv1alpha1.AppTemplate) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
 	log.Info("Provisioning from fields source", "name", instance.Name)
 
@@ -33,10 +34,10 @@ func (r *AppInstanceReconciler) reconcileFields(ctx context.Context, instance *d
 		cond.Set(&instance.Status.Conditions, instance.Generation, devhubv1alpha1.ConditionReady,
 			metav1.ConditionFalse, devhubv1alpha1.ReasonBuildFailed, err.Error())
 		instance.Status.Phase = "Failed"
-		return nil
+		return ctrl.Result{}, nil
 	}
 
-	return r.applyObjects(ctx, instance, objs, func() (bool, error) {
+	return ctrl.Result{}, r.applyObjects(ctx, instance, objs, func() (bool, error) {
 		return r.appInstanceDeploymentReady(ctx, instance.Namespace, instance.Name)
 	})
 }

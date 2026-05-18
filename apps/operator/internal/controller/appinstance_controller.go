@@ -3,7 +3,6 @@ package controller
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -116,16 +115,17 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	condition.Set(&instance.Status.Conditions, instance.Generation, devhubv1alpha1.ConditionTemplateValid,
 		metav1.ConditionTrue, devhubv1alpha1.ReasonProvisioned, "AppTemplate found and source resolved")
 
-	if err := r.dispatchSource(ctx, instance, tmpl); err != nil {
-		return ctrl.Result{}, err
+	result, err := r.dispatchSource(ctx, instance, tmpl)
+	if err != nil {
+		return result, err
 	}
 
 	expose := effectiveExpose(tmpl)
 	if err := r.reconcileHTTPRoute(ctx, instance, tmpl, expose); err != nil {
 		// Route failure shouldn't mask deployment readiness — the condition is
 		// already set inside reconcileHTTPRoute. Return the error so the manager
-		// retries with backoff.
-		return ctrl.Result{}, err
+		// retries with backoff. Preserve any pending requeue (e.g. Helm pending).
+		return result, err
 	}
 
 	if !wasReady && instance.Status.Ready && r.Recorder != nil {
@@ -134,13 +134,15 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	}
 
 	instance.Status.ObservedGeneration = instance.Generation
-	return ctrl.Result{}, nil
+	return result, nil
 }
 
 // dispatchSource routes to the source-type handler. CEL admission validation
 // guarantees exactly one source is set, so the default branch is defensive
-// only.
-func (r *AppInstanceReconciler) dispatchSource(ctx context.Context, instance *devhubv1alpha1.AppInstance, tmpl *devhubv1alpha1.AppTemplate) error {
+// only. Returns a ctrl.Result so source handlers can request a requeue
+// (Helm in particular re-checks release status on a 15s timer because its
+// chart resources aren't covered by an Owns watch).
+func (r *AppInstanceReconciler) dispatchSource(ctx context.Context, instance *devhubv1alpha1.AppInstance, tmpl *devhubv1alpha1.AppTemplate) (ctrl.Result, error) {
 	switch {
 	case tmpl.Spec.Source.Builtin != nil:
 		return r.reconcileBuiltin(ctx, instance, tmpl)
@@ -154,7 +156,7 @@ func (r *AppInstanceReconciler) dispatchSource(ctx context.Context, instance *de
 		condition.Set(&instance.Status.Conditions, instance.Generation, devhubv1alpha1.ConditionReady,
 			metav1.ConditionFalse, devhubv1alpha1.ReasonNoSource, "AppTemplate has no source type configured")
 		instance.Status.Phase = "Failed"
-		return nil
+		return ctrl.Result{}, nil
 	}
 }
 
@@ -179,7 +181,7 @@ func (r *AppInstanceReconciler) finalize(ctx context.Context, instance *devhubv1
 		uctx, cancel := context.WithTimeout(ctx, helmOpTimeout)
 		defer cancel()
 		if err := templates.HelmUninstall(uctx, r.RestConfig, instance.Namespace, instance.Name); err != nil {
-			if !isHelmReleaseNotFound(err) {
+			if !templates.IsReleaseNotFound(err) {
 				log.Error(err, "Helm uninstall failed; will retry", "name", instance.Name)
 				return ctrl.Result{}, fmt.Errorf("helm uninstall: %w", err)
 			}
@@ -193,17 +195,6 @@ func (r *AppInstanceReconciler) finalize(ctx context.Context, instance *devhubv1
 			fmt.Sprintf("AppInstance %s finalized", instance.Name))
 	}
 	return ctrl.Result{}, r.Update(ctx, instance)
-}
-
-// isHelmReleaseNotFound matches the helm SDK's release-not-found sentinel
-// without dragging the SDK error type up here. String match is brittle but
-// the SDK does not expose a stable typed error for this case.
-func isHelmReleaseNotFound(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
-	return strings.Contains(msg, "release: not found") || strings.Contains(msg, "release not found")
 }
 
 func (r *AppInstanceReconciler) SetupWithManager(mgr ctrl.Manager) error {

@@ -2,6 +2,7 @@ package templates
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/chartutil"
 	helmcli "helm.sh/helm/v3/pkg/cli"
+	"helm.sh/helm/v3/pkg/storage/driver"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/discovery/cached/memory"
@@ -18,6 +20,13 @@ import (
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 )
+
+// IsReleaseNotFound reports whether err signals a missing Helm release. Used
+// to make uninstall idempotent — re-running uninstall on a release that's
+// already gone is benign and must not block finalizer removal.
+func IsReleaseNotFound(err error) bool {
+	return errors.Is(err, driver.ErrReleaseNotFound)
+}
 
 // boundedConfig returns a shallow copy of restCfg whose per-call Timeout is
 // bounded by ctx's deadline (if any). This is the only mechanism by which we
