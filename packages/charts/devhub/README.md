@@ -43,6 +43,23 @@ The chart is deliberately **BYO** ("bring your own") for cluster networking:
 This keeps the chart minimal and works with any TLS strategy your team already
 has — no required cert-manager dependency, no DNS provider lock-in.
 
+### Operator RBAC scope
+
+The operator's `ClusterRole` grants cluster-wide `get/list/watch/create/
+update/patch/delete` on `Secrets`. This is wider than ideal — the operator
+only needs to write SSH-key secrets and workspace credential secrets inside
+dev-environment namespaces — but Kubernetes RBAC has no built-in way to
+say "all `Secrets` in namespaces matching label `devhub.srkn.me/managed=true`".
+
+If the blast radius matters for your cluster, the recommended hardening is
+a `ValidatingAdmissionPolicy` (K8s 1.30+) that rejects operator Secret
+writes to namespaces it didn't provision. Out of scope for this chart —
+file an issue if you want a sample policy.
+
+For low-trust clusters, also enable the optional `NetworkPolicy` set
+(`networkPolicy.enabled=true`, default on) so a compromised platform pod
+can't pivot to scan the cluster on the side.
+
 ## Prerequisites
 
 1. Kubernetes ≥ 1.29 with the Gateway API `v1` CRDs installed.
