@@ -26,6 +26,23 @@ function trpcCode(error: unknown): string | null {
 }
 
 export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // 30s of grace before a cached query is considered stale. Most
+      // pages keep the same data resident across navigation (sidebar
+      // env list, dashboard, CmdK, etc.) and several lists already
+      // poll on their own refetchInterval. Without a staleTime, every
+      // remount re-fires the query on top of the polling.
+      staleTime: 30_000,
+      // Keep cache warm for 5 minutes after the last subscriber
+      // unmounts so back-navigation feels instant.
+      gcTime: 5 * 60_000,
+      // We rely on per-list refetchInterval; focus-refetch on top of
+      // that is noise (and breaks the "stable URL → same data" model
+      // when the user tabs back to the page).
+      refetchOnWindowFocus: false,
+    },
+  },
   queryCache: new QueryCache({
     onError: (error, query) => {
       const code = trpcCode(error);
