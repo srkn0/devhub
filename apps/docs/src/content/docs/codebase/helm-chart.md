@@ -1,0 +1,107 @@
+---
+title: Helm chart (packages/charts/devhub)
+description: Umbrella + three subcharts, CRD sync verification, what's templated where.
+sidebar:
+  order: 5
+---
+
+`packages/charts/devhub/` ships as an OCI Helm chart at `oci://ghcr.io/srkn0/charts/devhub:<version>` (published by `.github/workflows/docker-build.yaml` on tag push). It's an umbrella with three subcharts under `charts/` and a small set of umbrella-level templates that wire shared infra (bundled Postgres, NetworkPolicies).
+
+```
+packages/charts/devhub/
+├── Chart.yaml                       umbrella; declares dependencies on each subchart
+├── values.yaml                      umbrella defaults; merged into subchart values
+├── README.md                        prerequisites, TLS strategies, install patterns
+├── crds/                            CRD YAML, kept in sync with apps/operator/config/crd/bases
+│   └── devhub.srkn.me_*.yaml
+├── templates/                       umbrella-only resources
+│   ├── postgres-deployment.yaml     bundled Postgres (gated on global.postgres.bundled.enabled)
+│   ├── postgres-service.yaml
+│   ├── postgres-pvc.yaml
+│   ├── postgres-secret.yaml         lookup-and-preserve password across upgrades
+│   ├── networkpolicy.yaml           web → server → postgres default-deny + allow
+│   └── NOTES.txt                    post-install verification + smoke-test commands
+└── charts/
+    ├── operator/                    Go controller manager
+    ├── server/                      Hono + tRPC API
+    └── web/                         Next.js UI
+```
+
+## Three subcharts, one toggle each
+
+Every subchart has `enabled: true/false` at the top of its values. Disable any to run only part of the stack (e.g. point at an external operator while iterating on the web).
+
+| Subchart | Renders | Notable values |
+|---|---|---|
+| `operator` | Deployment + ServiceAccount + ClusterRole + ClusterRoleBinding + optional ServiceMonitor | `routing.baseDomain`, `routing.http.parentRefs[]`, `metrics.secure` |
+| `server` | Deployment (with `prisma migrate deploy` initContainer) + Service + Secret + RBAC | `config.databaseUrl` (empty → bundled), `config.betterAuthUrl`, `smtp.*`, `config.existingSecret.enabled` |
+| `web` | Deployment + Service + optional Ingress + Secret | `config.serverUrl` (empty → derived), `ingress.{enabled,host,className,tls}` |
+
+The chart is strictly **BYO** for cluster networking. It does NOT create a Gateway, a Certificate, a TLS Secret, or a cert-manager Issuer. The README walks through the three TLS patterns (pre-provisioned wildcard / cert-manager DNS-01 / upstream termination).
+
+## Shared config: the existingSecret pattern
+
+Each subchart can read its env from either inline values or a pre-created Secret:
+
+```yaml
+server:
+  config:
+    databaseUrl: "postgresql://..."     # inline path
+    existingSecret:
+      enabled: true                      # OR: bring your own
+      secretName: my-platform-secrets
+      databaseUrlKey: DATABASE_URL
+      betterAuthSecretKey: BETTER_AUTH_SECRET
+      betterAuthUrlKey: BETTER_AUTH_URL
+```
+
+When `existingSecret.enabled=true`, the deployment wires each env var via `valueFrom.secretKeyRef` into the named Secret using the per-key names you provide. The chart never creates its own Secret in this mode — useful for sealed-secrets, ESO, or just standardising on one secrets-management tool.
+
+For the inline path, the chart generates `<release>-server-config` from the values, with a Helm `lookup` that **preserves** an auto-generated `BETTER_AUTH_SECRET` across upgrades. Many charts get this wrong and rotate the secret on every `helm upgrade`, invalidating all sessions.
+
+## Bundled Postgres
+
+`global.postgres.bundled.enabled: true` (the default) provisions a single-replica Postgres Deployment + RWO PVC + auto-generated password Secret + ClusterIP Service. `strategy: Recreate` prevents two Postgres pods from racing for the same PVC during a rolling update. The NOTES.txt warns explicitly that this is a demo path — single replica, no automated backups, downtime on every upgrade. For production: external Postgres (RDS, Cloud SQL) or CloudNativePG in the cluster.
+
+## CRD sync verification
+
+The CRD YAML in `crds/` must match `apps/operator/config/crd/bases/` byte-for-byte. CI runs `diff -r` between them and fails the build on drift:
+
+```
+- name: Verify CRD sync
+  run: |
+    diff -r apps/operator/config/crd/bases packages/charts/devhub/crds || {
+      echo "::error::CRDs out of sync. Run 'make manifests' in apps/operator and copy."
+      exit 1
+    }
+```
+
+So the local workflow is: edit `*_types.go` → `make manifests` → `cp apps/operator/config/crd/bases/* packages/charts/devhub/crds/`. CI catches the case where someone forgot the copy.
+
+## NetworkPolicies
+
+`templates/networkpolicy.yaml` renders three NetworkPolicies (one per platform pod) gated on `networkPolicy.enabled` (default true). The rules mirror the actual call graph:
+
+```
+                         (front door)
+            web   ─── from: any in-cluster source (or just the ingress
+            ▲           namespace, if networkPolicy.ingressControllerNamespace
+            │           is set)
+            │
+            │ /trpc, /api
+            ▼
+            server ── from: web (3000) + kubelet probe
+                       to:   postgres (5432), K8s apiserver (443/6443),
+                             DNS, outbound 443/587/465 (OAuth + SMTP)
+                       │
+                       │ DATABASE_URL
+                       ▼
+                       postgres ─ from: server (5432) + kubelet probe
+                                  to:   DNS only
+```
+
+Clusters without a NetworkPolicy controller (kindnet, flannel without `--network-policy`) silently ignore these resources, so the toggle is safe to leave on by default.
+
+## CI version sync
+
+On tag push (`refs/tags/v*`), the workflow patches **both** `appVersion` and `version` on every subchart's `Chart.yaml`, and the umbrella's `dependencies[].version` block. Previously only `appVersion` was patched on subcharts and the umbrella resolved against stale subchart versions from the Helm dep cache. The fix is in `.github/workflows/docker-build.yaml` — a small `python3 -c` block updates the umbrella's dependency list to match.

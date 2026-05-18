@@ -1,39 +1,60 @@
 ---
-title: Welcome to Starlight
-description: Get started building your docs site with Starlight.
-template: splash # Remove or comment out this line to display the site sidebar on this page.
+title: devhub
+description: Kubernetes developer self-service platform. Go operator + tRPC API + Next.js UI.
+template: splash
 hero:
-  tagline: Congrats on setting up a new Starlight project!
-  image:
-    file: ../../assets/houston.webp
+  tagline: Self-service developer environments on Kubernetes. Tenant-isolated namespaces, deployable backing services, vscode-server workspaces — through a UI, no kubeconfig handed out.
   actions:
-    - text: Example Guide
-      link: /guides/example/
+    - text: Architecture
+      link: /architecture/overview/
       icon: right-arrow
-    - text: Read the Starlight docs
-      link: https://starlight.astro.build
-      icon: external
-      variant: minimal
+      variant: primary
+    - text: Codebase
+      link: /codebase/monorepo-layout/
+      icon: open-book
+    - text: Run it locally
+      link: /developing/local-cluster/
+      icon: rocket
 ---
 
 import { Card, CardGrid } from "@astrojs/starlight/components";
 
-## Next steps
+## What it is
 
-<CardGrid stagger>
-  <Card title="Update content" icon="pencil">
-    Edit `src/content/docs/index.mdx` to see this page change.
+A platform an organisation can self-host to give developers their own Kubernetes namespace, deploy backing services (Postgres, Redis, NATS, …) and vscode-server workspaces, and route HTTP services through an admin-managed Gateway — with everything driven from a web UI gated on Better-Auth sessions.
+
+Three layers, one direction:
+
+```
+Web (Next.js)  ──tRPC──►  API (Hono)  ──K8s API──►  Operator (Go / kubebuilder)
+   │                         │                          │
+   └─ Better-Auth session    └─ in-cluster SA            └─ reconciles CRDs into
+      cookies                   on every request           Deployment / Service /
+                                                           PVC / HTTPRoute
+```
+
+## Four CRDs (group `devhub.srkn.me/v1alpha1`)
+
+| CRD | Scope | Purpose |
+|---|---|---|
+| `DeveloperEnvironment` | cluster | One per tenant. Provisions Namespace + NetworkPolicy + ResourceQuota. |
+| `AppTemplate` | cluster | Blueprint. Source = builtin preset / fields / Helm chart / raw manifest. |
+| `AppInstance` | namespaced | Materialised AppTemplate in a tenant namespace. Owns Deployment / Service / PVC / Secret. |
+| `Workspace` | namespaced | vscode-server with attached git repos + SSH key. Auto-exposed via HTTPRoute. |
+
+## What's here
+
+<CardGrid>
+  <Card title="Architecture" icon="puzzle">
+    [Overview](/architecture/overview/) of the three layers and the call graph, [CRD reference](/architecture/crds/) with lifecycle, the [routing model](/architecture/routing/), [multi-tenancy](/architecture/multi-tenancy/), and the [reconciliation patterns](/architecture/reconciliation-model/) used in the operator.
   </Card>
-  <Card title="Change page layout" icon="document">
-    Delete `template: splash` in `src/content/docs/index.mdx` to display a sidebar on this page.
+  <Card title="Codebase tour" icon="document">
+    The [monorepo layout](/codebase/monorepo-layout/) plus per-component deep dives: [operator](/codebase/operator/), [api](/codebase/api/), [web](/codebase/web/), [helm chart](/codebase/helm-chart/).
   </Card>
-  <Card title="Add new content" icon="add-document">
-    Add Markdown or MDX files to `src/content/docs` to create new pages.
+  <Card title="Run it locally" icon="rocket">
+    The [local-cluster](/developing/local-cluster/) page walks the kind + Gateway API + Helm install path end-to-end with a one-script bootstrap. [Live development](/developing/live-development/) covers the devspace hot-reload flow.
   </Card>
-  <Card title="Configure your site" icon="setting">
-    Edit your `sidebar` and other config in `astro.config.mjs`.
-  </Card>
-  <Card title="Read the docs" icon="open-book">
-    Learn more in [the Starlight Docs](https://starlight.astro.build/).
+  <Card title="Deploy" icon="seti:helm">
+    The [deploying](/deploying/) page covers the Helm chart's required prerequisites (Gateway, TLS, DNS), the values that matter, and the bundled-Postgres vs external-Postgres tradeoff.
   </Card>
 </CardGrid>
