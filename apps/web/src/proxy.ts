@@ -16,6 +16,13 @@ export async function proxy(req: NextRequest) {
   if (!serverUrl) return evlogResp;
 
   const url = new URL(req.url);
+
+  // SSE endpoints can't go through NextResponse.rewrite — it buffers the
+  // response body, defeating the whole point of streaming. The /api/logs
+  // path is served by a dedicated route handler at app/api/logs/[pod]
+  // that pipes the upstream ReadableStream straight through.
+  if (url.pathname.startsWith("/api/logs/")) return evlogResp;
+
   const target = new URL(url.pathname + url.search, serverUrl);
   return NextResponse.rewrite(target);
 }
