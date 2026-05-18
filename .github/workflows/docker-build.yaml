@@ -1,16 +1,23 @@
-name: Docker Build
+name: Build
 
-# Trigger model:
-#   - pull_request to main  → build affected apps, DO NOT push (verification only)
-#   - push to main          → build + push affected apps as :edge + :main-<sha>
-#   - push tag v*           → build + push ALL apps with semver tags + :latest
-#   - workflow_dispatch     → manual override (pick app, or force-all)
+# Builds two things from one workflow:
 #
-# Tagging strategy (computed by docker/metadata-action):
+#   1) Docker images (per-app, with affected detection)
+#      - PR to main      → build affected apps, DO NOT push (verification only)
+#      - push to main    → build + push affected apps as :edge + :main-<sha>
+#      - push tag v*     → build + push ALL apps with semver tags + :latest
+#      - workflow_dispatch override available
+#
+#   2) Helm chart (packages/charts/devhub)
+#      - Every trigger lints, renders, verifies CRD sync, and packages
+#      - PR / main push: chart .tgz uploaded as workflow artifact
+#      - (OCI publish to ghcr.io on tag pushes is a follow-up slice)
+#
+# Image tagging (docker/metadata-action):
 #   PR builds          → :pr-<num>            (computed but never pushed)
 #   main branch        → :edge, :main-<sha>   (mutable tip, immutable sha)
 #   tag v1.4.2         → :1.4.2, :1.4, :1, :latest
-#   tag v1.4.2-rc.1    → :1.4.2-rc.1                       (no :latest on prereleases)
+#   tag v1.4.2-rc.1    → :1.4.2-rc.1          (no :latest on prereleases)
 on:
   pull_request:
     branches:
@@ -247,24 +254,122 @@ jobs:
             done <<< "${{ steps.meta.outputs.tags }}"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Chart build runs independently of image detection — chart-only commits
+  # still need lint + render verification, and image-only commits still need
+  # the chart packaged for end-to-end testing alongside the images.
+  chart-build:
+    name: Build Helm Chart
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6.0.2
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+
+      # Catches the "regen CRDs and forgot to copy them" footgun. The chart
+      # CRD dir is the source of truth at install time, the operator's
+      # config/crd/bases/ dir is the source of truth at generate time.
+      - name: Verify CRD sync
+        run: |
+          set -e
+          SRC=apps/operator/config/crd/bases
+          DST=packages/charts/devhub/crds
+          echo "Diffing $SRC vs $DST:"
+          if ! diff -r "$SRC" "$DST"; then
+            echo ""
+            echo "::error::CRDs out of sync. Run 'make manifests' in apps/operator and copy the output to $DST."
+            exit 1
+          fi
+          echo "CRDs in sync."
+
+      - name: Lint chart
+        run: |
+          helm lint packages/charts/devhub \
+            --set operator.routing.baseDomain=apps.example.com
+
+      # Render under a couple of realistic value combinations so a templating
+      # bug fails CI rather than the user's first `helm install`.
+      - name: Render chart (defaults + ingress on)
+        run: |
+          set -e
+          helm template devhub packages/charts/devhub \
+            --set operator.routing.baseDomain=apps.example.com \
+            > /tmp/render-default.yaml
+          helm template devhub packages/charts/devhub \
+            --set operator.routing.baseDomain=apps.example.com \
+            --set web.ingress.enabled=true \
+            --set web.ingress.host=devhub.example.com \
+            --set web.ingress.className=nginx \
+            > /tmp/render-ingress.yaml
+          # Both must contain at least the web Deployment + Secret + Service.
+          for f in /tmp/render-default.yaml /tmp/render-ingress.yaml; do
+            grep -q 'kind: Deployment' "$f" || { echo "$f missing Deployment"; exit 1; }
+            grep -q 'kind: Secret' "$f"     || { echo "$f missing Secret";     exit 1; }
+            grep -q 'kind: Service' "$f"    || { echo "$f missing Service";    exit 1; }
+          done
+          grep -q 'kind: Ingress' /tmp/render-ingress.yaml || {
+            echo "ingress-on render missing Ingress"; exit 1; }
+          ! grep -q 'kind: Ingress' /tmp/render-default.yaml || {
+            echo "default render unexpectedly contains Ingress"; exit 1; }
+          echo "Renders OK."
+
+      - name: Package chart
+        id: package
+        run: |
+          mkdir -p dist
+          helm package packages/charts/devhub --destination dist
+          CHART_TGZ=$(ls dist/devhub-*.tgz | head -1)
+          echo "chart-tgz=${CHART_TGZ}" >> "$GITHUB_OUTPUT"
+          echo "Packaged: ${CHART_TGZ}"
+
+      - name: Upload chart artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: devhub-chart
+          path: dist/devhub-*.tgz
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Chart summary
+        run: |
+          {
+            echo "## Helm Chart Packaged"
+            echo ""
+            echo "**Artifact:** \`$(basename ${{ steps.package.outputs.chart-tgz }})\` (available in workflow artifacts for 14 days)"
+            echo ""
+            echo "**Install from this run:**"
+            echo '```bash'
+            echo "gh run download ${{ github.run_id }} --name devhub-chart"
+            echo "helm install devhub ./devhub-*.tgz \\"
+            echo "  --set operator.routing.baseDomain=apps.example.com \\"
+            echo "  --set web.ingress.enabled=true --set web.ingress.host=devhub.example.com"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   summary:
     name: Build Summary
-    needs: [detect-affected, build-and-push]
+    needs: [detect-affected, build-and-push, chart-build]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Generate summary
         run: |
-          if [ "${{ needs.detect-affected.outputs.has-affected }}" == "false" ]; then
-            echo "## No Affected Apps" >> "$GITHUB_STEP_SUMMARY"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "No apps were affected by this change. Docker builds were skipped." >> "$GITHUB_STEP_SUMMARY"
-          elif [ "${{ needs.build-and-push.result }}" == "success" ]; then
-            echo "## All Affected Apps Built Successfully" >> "$GITHUB_STEP_SUMMARY"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "Affected apps: ${{ needs.detect-affected.outputs.affected-apps }}" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "## Build Failed" >> "$GITHUB_STEP_SUMMARY"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "Some Docker builds failed. Check the logs above for details." >> "$GITHUB_STEP_SUMMARY"
+          IMAGES="${{ needs.build-and-push.result }}"
+          CHART="${{ needs.chart-build.result }}"
+          {
+            echo "## Build Results"
+            echo ""
+            if [ "${{ needs.detect-affected.outputs.has-affected }}" == "false" ]; then
+              echo "- Images: skipped (no affected apps)"
+            else
+              echo "- Images: ${IMAGES} (apps: ${{ needs.detect-affected.outputs.affected-apps }})"
+            fi
+            echo "- Chart: ${CHART}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Fail summary job if any component failed (cancelled/skipped is OK).
+          if [ "${IMAGES}" == "failure" ] || [ "${CHART}" == "failure" ]; then
+            exit 1
           fi
