@@ -15,9 +15,8 @@ interface WriteAuditOpts {
  * the same code path:
  *
  *   - Wraps the Prisma insert in a try/catch so a DB blip never fails the
- *     surrounding request (audit is best-effort, not transactional with the
- *     K8s API call — the agent flagged this as a known gap; a proper outbox
- *     pattern would land in a separate change).
+ *     surrounding request. Audit is best-effort, not transactional with the
+ *     K8s API call; a proper outbox pattern is the right long-term fix.
  *   - Always records organizationId when available, so per-env audit
  *     filtering doesn't have to parse `envName` back out of metadata.
  *   - Logs failures to stderr so we at least notice in the operator logs.

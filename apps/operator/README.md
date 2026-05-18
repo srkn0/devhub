@@ -1,166 +1,86 @@
 # operator
-// TODO(user): Add simple overview of use/purpose
 
-## Description
-// TODO(user): An in-depth paragraph about your project and overview of use
+Kubernetes operator that reconciles the devhub platform's CRDs. Built with [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) (Kubebuilder layout). Part of the [devhub monorepo](../../README.md); ships as a subchart under `packages/charts/devhub/charts/operator`.
 
-## Dev Workflow (DevSpace)
+## What it manages
 
-Live development against a real cluster with hot reload. Run from the **monorepo root**.
+API group: `devhub.srkn.me/v1alpha1`. Four CRDs, two controllers per resource scope:
 
-**Start dev session:**
-```sh
-devspace run up
+| CRD | Scope | What the reconciler does |
+|---|---|---|
+| `DeveloperEnvironment` | cluster | Provisions a per-tenant Namespace with a `NetworkPolicy` (egress-only) and a `ResourceQuota`. No ServiceAccount/RBAC in the tenant namespace — all writes go through the platform API. |
+| `AppTemplate` | cluster | Validates one of four source types (`builtin`, `fields`, `helm`, `manifest`) and surfaces a `Ready` condition with a typed reason. Reconciliation is intentionally validation-only; deployment lives in `AppInstance`. Built-in templates are seeded at startup by a leader-gated runnable (`cmd/seed.go`). |
+| `AppInstance` | namespaced | Materialises an `AppTemplate` into the tenant namespace: dispatches per source type to `appinstance_{builtin,fields,helm,manifest}.go`, owns the resulting Deployment / Service / PVC / Secret, optionally attaches an `HTTPRoute` to an admin-provided Gateway when `spec.expose` is set. |
+| `Workspace` | namespaced | A vscode-server pod with attached git repos and an SSH key. Owns Deployment / Service / PVC / Secret + an auto-exposed `HTTPRoute`. |
+
+Routing is BYO: the operator creates `HTTPRoute` resources that attach cross-namespace via `parentRefs` to one or more admin-managed Gateways. See `internal/routing/` and the chart README at `../../packages/charts/devhub/README.md` for the full model.
+
+## Layout
+
 ```
-This suspends Flux (prevents GitOps from overwriting the pod), applies CRDs and RBAC into the `devhub` namespace, then starts DevSpace. The operator pod is swapped with a `golang:1.24` dev container, source files are synced in, and `air` watches for `.go` changes — rebuilding and restarting the manager automatically on every save.
-
-**When you add or change a CRD type** (`*_types.go`):
-```sh
-devspace run regen-crds
-```
-Runs `make generate manifests install` in sequence: regenerates deepcopy functions, regenerates CRD YAML, and applies the updated CRD to the cluster. `air` then picks up the Go file changes and rebuilds.
-
-**Re-apply RBAC outside a dev session:**
-```sh
-devspace run apply-manifests
-```
-
-**Stop dev session:**
-```sh
-devspace run down
-```
-Resets pods (restores original containers) and resumes Flux.
-
-> **Note:** The operator Deployment must specify `serviceAccountName: controller-manager` so the pod gets the RBAC permissions applied by `config/dev/`.
-
----
-
-## Getting Started
-
-### Prerequisites
-- go version v1.24.0+
-- docker version 17.03+.
-- kubectl version v1.11.3+.
-- Access to a Kubernetes v1.11.3+ cluster.
-
-### To Deploy on the cluster
-**Build and push your image to the location specified by `IMG`:**
-
-```sh
-make docker-build docker-push IMG=<some-registry>/operator:tag
+apps/operator/
+├── api/v1alpha1/                 — CRD type definitions + CEL XValidation
+├── cmd/
+│   ├── main.go                   — manager wiring, controller registration
+│   ├── options.go                — flag parsing, routing config load
+│   └── seed.go                   — leader-gated builtin-template seeder
+├── internal/
+│   ├── condition/                — status-condition helpers + tests
+│   ├── controller/               — the 4 reconcilers + per-source dispatchers
+│   ├── patcher/                  — DeferStatus helper (avoids multi-update races)
+│   ├── routing/                  — hostname template + HTTPRoute builder
+│   ├── seed/                     — builtin AppTemplate definitions
+│   └── templates/                — preset builders (postgres, redis, …) + manifest allow-list
+├── config/                       — kustomize bases (CRDs, RBAC, manager, samples)
+└── test/e2e/                     — kubebuilder e2e scaffold
 ```
 
-**NOTE:** This image ought to be published in the personal registry you specified.
-And it is required to have access to pull the image from the working environment.
-Make sure you have the proper permission to the registry if the above commands don’t work.
+## Build, test, run
 
-**Install the CRDs into the cluster:**
+All commands run from `apps/operator/`. The Makefile pins tool versions via `bin/`.
 
 ```sh
-make install
+make build           # compile the manager binary
+make test            # unit + envtest (downloads kubebuilder envtest binaries on first run)
+make lint            # golangci-lint
+make manifests       # regenerate CRD YAML from *_types.go (run after editing API types)
+make generate        # regenerate DeepCopy implementations
+make install         # apply CRDs to the cluster in ~/.kube/config
+make run             # run the manager from your host (uses ~/.kube/config)
 ```
 
-**Deploy the Manager to the cluster with the image specified by `IMG`:**
+End-to-end tests spin up a dedicated kind cluster:
 
 ```sh
-make deploy IMG=<some-registry>/operator:tag
+make test-e2e        # creates kind cluster `operator-test-e2e`, runs ginkgo specs, tears down
 ```
 
-> **NOTE**: If you encounter RBAC errors, you may need to grant yourself cluster-admin
-privileges or be logged in as admin.
+## Live development against a cluster (DevSpace)
 
-**Create instances of your solution**
-You can apply the samples (examples) from the config/sample:
+For iterative work against an existing cluster, run from the **monorepo root** (not from this directory):
 
 ```sh
-kubectl apply -k config/samples/
+devspace dev                  # swap operator pod for golang:1.25 + air hot-reload
 ```
 
->**NOTE**: Ensure that the samples has default values to test it out.
+The `operator` dev profile in `devspace.yaml` mirrors source into the pod and runs [`air`](https://github.com/air-verse/air), which rebuilds and restarts the manager on every `.go` save.
 
-### To Uninstall
-**Delete the instances (CRs) from the cluster:**
+If you change a CRD type, regenerate manifests and re-apply them:
 
 ```sh
-kubectl delete -k config/samples/
+cd apps/operator && make generate manifests install
 ```
 
-**Delete the APIs(CRDs) from the cluster:**
+`air` then picks up the Go changes automatically.
 
-```sh
-make uninstall
-```
+> The repo also ships a `devspace.yaml` `up` command that wraps the above with a Flux-suspend step for the author's specific GitOps setup. New contributors should use `devspace dev` directly.
 
-**UnDeploy the controller from the cluster:**
+## Distribution
 
-```sh
-make undeploy
-```
+The operator is packaged as a Helm subchart at `../../packages/charts/devhub/charts/operator/` and is installed via the umbrella chart `devhub`. CRDs are kept in sync between `config/crd/bases/` and the chart's `crds/` directory; CI fails if they drift (see `.github/workflows/docker-build.yaml`).
 
-## Project Distribution
-
-Following the options to release and provide this solution to the users.
-
-### By providing a bundle with all YAML files
-
-1. Build the installer for the image built and published in the registry:
-
-```sh
-make build-installer IMG=<some-registry>/operator:tag
-```
-
-**NOTE:** The makefile target mentioned above generates an 'install.yaml'
-file in the dist directory. This file contains all the resources built
-with Kustomize, which are necessary to install this project without its
-dependencies.
-
-2. Using the installer
-
-Users can just run 'kubectl apply -f <URL for YAML BUNDLE>' to install
-the project, i.e.:
-
-```sh
-kubectl apply -f https://raw.githubusercontent.com/<org>/operator/<tag or branch>/dist/install.yaml
-```
-
-### By providing a Helm Chart
-
-1. Build the chart using the optional helm plugin
-
-```sh
-operator-sdk edit --plugins=helm/v1-alpha
-```
-
-2. See that a chart was generated under 'dist/chart', and users
-can obtain this solution from there.
-
-**NOTE:** If you change the project, you need to update the Helm Chart
-using the same command above to sync the latest changes. Furthermore,
-if you create webhooks, you need to use the above command with
-the '--force' flag and manually ensure that any custom configuration
-previously added to 'dist/chart/values.yaml' or 'dist/chart/manager/manager.yaml'
-is manually re-applied afterwards.
-
-## Contributing
-// TODO(user): Add detailed information on how you would like others to contribute to this project
-
-**NOTE:** Run `make help` for more information on all potential `make` targets
-
-More information can be found via the [Kubebuilder Documentation](https://book.kubebuilder.io/introduction.html)
+The kubebuilder Makefile also retains `make build-installer` (produces `dist/install.yaml` via kustomize) and the OLM bundle targets (`make bundle`), but neither is the supported distribution path — they're kept for local debugging only.
 
 ## License
 
-Copyright 2026.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-
+Apache License 2.0. See [LICENSE](../../LICENSE) at the repo root.

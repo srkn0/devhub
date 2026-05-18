@@ -1,7 +1,6 @@
 "use client";
 
-// Small primitives ported from docs/design/devhub-dashboard/src/primitives.jsx:
-// Tag, Avatar, Tip, SectionHeader, EmptyState, Code, Kbd, DevhubMark, DhSkeleton, Divider.
+// Small primitives: Tag, Avatar, Tip, SectionHeader, EmptyState, Code, Kbd, DevhubMark, DhSkeleton, Divider.
 
 import type { CSSProperties, HTMLAttributes, ReactNode } from "react";
 import { useState } from "react";

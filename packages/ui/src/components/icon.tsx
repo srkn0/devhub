@@ -1,6 +1,4 @@
-// Icons — line icons, 24x24 viewBox, 1.75 stroke.
-// Ported from docs/design/devhub-dashboard/src/icons.jsx.
-// Usage: <Icon name="server" size={16} />
+// Line icons, 24x24 viewBox, 1.75 stroke. Usage: <Icon name="server" size={16} />
 
 import type { CSSProperties, ReactNode } from "react";
 

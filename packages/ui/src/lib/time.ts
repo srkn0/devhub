@@ -1,5 +1,3 @@
-// Time formatters ported from docs/design/devhub-dashboard/src/data.jsx.
-
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;

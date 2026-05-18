@@ -2,7 +2,7 @@ import "@devhub/env/web";
 import type { NextConfig } from "next";
 
 // The browser hits the web origin for /api/* and /trpc/*; the proxy is
-// done by src/middleware.ts at request time (not by next.config.ts's
+// done by src/proxy.ts at request time (not by next.config.ts's
 // `rewrites`, whose destinations are frozen at build time and would
 // bake in whatever SERVER_URL value happened to be set during `next
 // build`).
