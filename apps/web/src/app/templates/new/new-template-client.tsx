@@ -1,6 +1,6 @@
 "use client";
 
-import { Code } from "@devhub/ui/components/dh-atoms";
+import type { RouterInputs } from "@devhub/api/routers/index";
 import { DhButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
 import { DhInput } from "@devhub/ui/components/dh-input";
@@ -17,6 +17,7 @@ import { slugify } from "@/lib/slug";
 import { trpc } from "@/utils/trpc";
 
 type SourceType = "fields" | "helm" | "manifest";
+type CreateInput = RouterInputs["appTemplate"]["create"];
 
 export default function NewTemplateClient() {
   const router = useRouter();
@@ -50,7 +51,7 @@ export default function NewTemplateClient() {
     }),
   );
 
-  function buildInput() {
+  function buildInput(): CreateInput {
     const common = { name, displayName, description: description || undefined, needsPassword };
     if (sourceType === "fields") {
       const ports = portsStr
@@ -205,7 +206,7 @@ export default function NewTemplateClient() {
           variant="primary"
           icon="plus"
           disabled={!canSubmit || createMutation.isPending}
-          onClick={() => createMutation.mutate(buildInput() as never)}
+          onClick={() => createMutation.mutate(buildInput())}
         >
           {createMutation.isPending ? "Creating…" : "Create template"}
         </DhButton>
@@ -215,10 +216,6 @@ export default function NewTemplateClient() {
         Tip: a template's spec is immutable for most fields — edit lands next milestone. For now, you can delete + recreate.
       </p>
 
-      {/* Suppress unused */}
-      <div style={{ display: "none" }}>
-        <Code>{""}</Code>
-      </div>
     </div>
   );
 }

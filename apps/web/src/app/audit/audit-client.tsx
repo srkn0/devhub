@@ -12,6 +12,11 @@ import { useMemo, useState } from "react";
 
 import { trpc } from "@/utils/trpc";
 
+// Local row shape. Threading the proper RouterOutputs<"audit"]["list"]
+// through TanStack's InfiniteData type union triggers TS2589 ("Type
+// instantiation is excessively deep") — TS gives up trying to combine
+// the two generics. Keep this in sync with packages/api/src/routers/audit.ts
+// (the list procedure's entries shape).
 interface AuditRow {
   id: string;
   action: string;
@@ -19,6 +24,10 @@ interface AuditRow {
   metadata: unknown;
   createdAt: string;
   actor: { id: string; name: string; email: string; isYou: boolean };
+}
+interface AuditPage {
+  entries: AuditRow[];
+  nextCursor: string | null;
 }
 
 const ACTION_META: Record<string, { icon: IconName; label: string }> = {
@@ -52,9 +61,9 @@ export default function AuditClient() {
   });
   const [q, setQ] = useState("");
 
-  // The discriminated-union inference on TanStack's InfiniteData with tRPC's
-  // procedure-return shapes blows TS's type budget; cast the page shape once.
-  const pages = (audit.data?.pages ?? []) as Array<{ entries: AuditRow[] }>;
+  // See AuditPage type comment above for why this needs an unknown-cast
+  // instead of being inferred from the InfiniteData type union.
+  const pages = (audit.data?.pages ?? []) as unknown as AuditPage[];
   const rows: AuditRow[] = useMemo(() => pages.flatMap((p) => p.entries), [pages]);
   const filtered = useMemo<AuditRow[]>(() => {
     if (!q.trim()) return rows;
@@ -165,8 +174,13 @@ export default function AuditClient() {
         </DhCard>
       )}
 
-      {audit.hasNextPage && !q && (
-        <div style={{ display: "flex", justifyContent: "center", paddingTop: 4 }}>
+      {audit.hasNextPage && (
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, paddingTop: 4 }}>
+          {q && (
+            <span style={{ fontSize: 11.5, color: "var(--fg-subtle)" }}>
+              Search applies to the {rows.length} loaded entries — fetch more to extend it.
+            </span>
+          )}
           <DhButton
             onClick={() => audit.fetchNextPage()}
             disabled={audit.isFetchingNextPage}
