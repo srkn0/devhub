@@ -26,10 +26,26 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/component: database
     spec:
+      # postgres:16 already runs the server under uid/gid 999. Asserting it
+      # here lets PSS `restricted` admit the pod without a per-namespace
+      # exception. fsGroup ensures the PVC mount is chown'd so the
+      # non-root entrypoint can write PGDATA.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: postgres
           image: "{{ .Values.global.postgres.bundled.image.repository }}:{{ .Values.global.postgres.bundled.image.tag }}"
           imagePullPolicy: {{ .Values.global.postgres.bundled.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           ports:
             - name: postgres
               containerPort: 5432

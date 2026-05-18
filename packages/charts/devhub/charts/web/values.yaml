@@ -52,4 +52,25 @@ ingress:
     #     - devhub.example.com
     #   secretName: devhub-web-tls
 
-resources: {}
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+# Pod- and container-level security context. Next.js standalone needs a
+# writable filesystem (`.next/cache`, on-demand revalidation, etc.) so
+# readOnlyRootFilesystem is off by default; everything else clears Pod
+# Security Standards `restricted`.
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL

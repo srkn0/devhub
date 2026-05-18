@@ -20,6 +20,10 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- if .Values.migrations.enabled }}
       initContainers:
         - name: migrate
@@ -32,6 +36,10 @@ spec:
             - migrate
             - deploy
           {{- include "server.envFromSources" . | nindent 10 }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           {{- with .Values.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
@@ -45,6 +53,10 @@ spec:
             - name: http
               containerPort: 3000
               protocol: TCP
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           # /healthz is process-up only; /readyz races Prisma + the K8s
           # apiserver with a 2s timeout (see apps/server/src/index.ts).
           # Startup probe absorbs slow boots (TLS, Prisma client init) so
