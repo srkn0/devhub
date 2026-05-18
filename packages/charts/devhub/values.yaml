@@ -184,18 +184,18 @@ web:
     pullPolicy: IfNotPresent
   imagePullSecrets: []
 
-  # Default targets the out-of-the-box port-forward flow:
-  #   server on http://localhost:3000
-  #   web    on http://localhost:3001
-  # Override for any real Gateway / Ingress deploy.
+  # SERVER_URL is in-cluster only. The web pod's Next.js rewrites proxy
+  # /api/* and /trpc/* to the server Service. Leave empty to derive the
+  # default `http://<release>-server:3000`; only override if you've
+  # disabled the server subchart and point at your own API.
   config:
-    nextPublicServerUrl: "http://localhost:3000"
+    serverUrl: ""
 
     ## Use an existing Secret instead of the inline value above.
     existingSecret:
       enabled: false
       # secretName: devhub-config
-      nextPublicServerUrlKey: NEXT_PUBLIC_SERVER_URL
+      serverUrlKey: SERVER_URL
 
   # Optional extra env vars (e.g. ALLOWED_DEV_ORIGIN).
   extraEnv: []
@@ -204,6 +204,22 @@ web:
   service:
     type: ClusterIP
     port: 3000
+
+  # The only externally-exposed surface of this chart. Server stays
+  # ClusterIP-only — web proxies API traffic in-cluster, so nothing else
+  # needs an external front door.
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+      # cert-manager.io/cluster-issuer: letsencrypt-prod
+    host: ""  # e.g. devhub.example.com
+    pathType: Prefix
+    path: /
+    tls: []
+      # - hosts: [devhub.example.com]
+      #   secretName: devhub-web-tls
+
   resources: {}
 
 # umbrella-level overrides

@@ -28,17 +28,17 @@ spec:
               containerPort: 3000
               protocol: TCP
           env:
-            - name: NEXT_PUBLIC_SERVER_URL
+            - name: SERVER_URL
               {{- if .Values.config.existingSecret.enabled }}
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.config.existingSecret.secretName }}
-                  key: {{ .Values.config.existingSecret.nextPublicServerUrlKey }}
+                  key: {{ .Values.config.existingSecret.serverUrlKey }}
               {{- else }}
               valueFrom:
                 secretKeyRef:
                   name: {{ include "web.fullname" . }}-config
-                  key: NEXT_PUBLIC_SERVER_URL
+                  key: SERVER_URL
               {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}

@@ -24,14 +24,28 @@ disable and bring your own DB via `server.config.databaseUrl` or
   Migrations: run by the server Deployment's init container on every rollout.
 {{- end }}
 
-Open the web UI (two port-forwards — web calls the API in your browser):
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-server 3000:{{ .Values.server.service.port }}
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-web    3001:{{ .Values.web.service.port }}
-  open http://localhost:3001
+Web is the ONLY component you need to expose externally. The server stays
+ClusterIP-only — web's Next.js layer proxies /api/* and /trpc/* to the
+server in-cluster, so the browser sees a single origin and there is no
+CORS surface to configure.
 
-(server.config.betterAuthUrl defaults to http://localhost:3000 and corsOrigin
-defaults to http://localhost:3001 — override both when you wire up a real
-Gateway/Ingress.)
+To reach the UI, either:
+
+  (a) Enable the built-in Ingress:
+        --set web.ingress.enabled=true \
+        --set web.ingress.host=devhub.example.com \
+        --set web.ingress.className=nginx
+      (add `web.ingress.tls` for HTTPS; cert-manager annotation is a common
+      one-liner — see web.ingress.annotations in values.yaml)
+
+  (b) Port-forward for a quick smoke test:
+        kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-web 3001:{{ .Values.web.service.port }}
+        open http://localhost:3001
+
+(server.config.betterAuthUrl should reflect the user-facing URL of the web
+app — that's what BetterAuth uses for OAuth callbacks and password-reset
+links. server.config.corsOrigin is unused in the default same-origin setup
+but stays in place so direct API consumers, if any, can be allow-listed.)
 
 {{- if .Values.operator.enabled }}
 
@@ -77,11 +91,20 @@ SERVER
 WEB
   ClusterIP Service: {{ .Release.Name }}-web:{{ .Values.web.service.port }}
 {{- if .Values.web.config.existingSecret.enabled }}
-  NEXT_PUBLIC_SERVER_URL from existing Secret: {{ .Values.web.config.existingSecret.secretName }}/{{ .Values.web.config.existingSecret.nextPublicServerUrlKey }}
+  SERVER_URL from existing Secret: {{ .Values.web.config.existingSecret.secretName }}/{{ .Values.web.config.existingSecret.serverUrlKey }}
 {{- else }}
-  NEXT_PUBLIC_SERVER_URL from chart-managed Secret: {{ .Release.Name }}-web-config
+  SERVER_URL from chart-managed Secret: {{ .Release.Name }}-web-config
+{{- if .Values.web.config.serverUrl }}
+    Value: {{ .Values.web.config.serverUrl }}
+{{- else }}
+    Value: http://{{ .Release.Name }}-server:{{ .Values.server.service.port }} (derived default)
 {{- end }}
-  Routing (Ingress / HTTPRoute / IngressRoute) is BYO.
+{{- end }}
+{{- if .Values.web.ingress.enabled }}
+  Ingress: {{ .Values.web.ingress.host }}{{ if .Values.web.ingress.className }} (class: {{ .Values.web.ingress.className }}){{ end }}
+{{- else }}
+  Ingress: disabled (set web.ingress.enabled=true to publish web externally)
+{{- end }}
 {{- end }}
 
 Create a DeveloperEnvironment to provision a developer namespace:
