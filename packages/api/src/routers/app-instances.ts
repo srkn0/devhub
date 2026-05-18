@@ -14,6 +14,7 @@ import { writeAudit } from "../lib/audit";
 import { readObjectEvents } from "../lib/k8s-events";
 import { k8sErrorToTRPC } from "../lib/k8s-errors";
 import { formatBytes, formatCpuMilli, readPodMetrics } from "../lib/k8s-metrics";
+import { k8sName } from "../lib/k8s-names";
 import { listPodsForObject } from "../lib/k8s-pods";
 import { appInstancePodSelector } from "../lib/k8s-selectors";
 import { enforceQuota, tenantProcedure } from "../lib/tenancy";
@@ -100,9 +101,15 @@ export const appInstancesRouter = router({
         const preset = t.spec.source.builtin?.preset;
         if (preset) templatePreset.set(t.metadata.name, preset);
       }
-    } catch {
+    } catch (err) {
       // If we can't list templates, fall through with an empty map —
-      // connectionURL will still resolve from credentials secrets.
+      // connectionURL will still resolve from credentials secrets. Log
+      // so an underlying RBAC drift surfaces in operator logs instead
+      // of just becoming silently degraded UX.
+      console.error("[app-instances] list AppTemplates failed", {
+        namespace,
+        err: (err as Error).message,
+      });
     }
 
     // Read credentials secrets in parallel for instances that have one.
@@ -153,9 +160,9 @@ export const appInstancesRouter = router({
   create: tenantProcedure
     .input(
       z.object({
-        name: z.string().regex(/^[a-z0-9-]+$/, "lowercase alphanumeric and hyphens only"),
-        templateRef: z.string(),
-        storage: z.string().optional(),
+        name: k8sName(),
+        templateRef: k8sName("templateRef"),
+        storage: z.string().max(32).optional(),
         envOverrides: z
           .array(
             z.object({
@@ -214,7 +221,7 @@ export const appInstancesRouter = router({
     }),
 
   delete: tenantProcedure
-    .input(z.object({ name: z.string() }))
+    .input(z.object({ name: k8sName() }))
     .mutation(async ({ ctx, input }) => {
       const namespace = ctx.namespace;
       try {
@@ -242,7 +249,7 @@ export const appInstancesRouter = router({
     }),
 
   getCredentials: tenantProcedure
-    .input(z.object({ name: z.string() }))
+    .input(z.object({ name: k8sName() }))
     .query(async ({ ctx, input }) => {
       const namespace = ctx.namespace;
       const secretName = `${input.name}-credentials`;
@@ -258,9 +265,19 @@ export const appInstancesRouter = router({
             message: "Credentials secret has no data",
           });
         }
+        // Only decode keys that match the connection-string conventions used
+        // by the builtin presets (UPPER_SNAKE_CASE). A user-defined secret
+        // could contain binary blobs (TLS certs, gRPC tokens) — base64 →
+        // utf8 of those produces garbage that breaks the UI's "copy" button.
+        // Anything not matching this shape is surfaced as base64 so the
+        // user can choose how to decode it.
         const decoded: Record<string, string> = {};
         for (const [k, v] of Object.entries(secret.data)) {
-          decoded[k] = Buffer.from(v, "base64").toString("utf8");
+          if (/^[A-Z][A-Z0-9_]*$/.test(k)) {
+            decoded[k] = Buffer.from(v, "base64").toString("utf8");
+          } else {
+            decoded[k] = v; // pass through raw base64
+          }
         }
         return decoded;
       } catch (err) {
@@ -273,7 +290,7 @@ export const appInstancesRouter = router({
     }),
 
   get: tenantProcedure
-    .input(z.object({ name: z.string() }))
+    .input(z.object({ name: k8sName() }))
     .query(async ({ ctx, input }) => {
       const namespace = ctx.namespace;
       try {
@@ -307,19 +324,19 @@ export const appInstancesRouter = router({
     }),
 
   events: tenantProcedure
-    .input(z.object({ name: z.string() }))
+    .input(z.object({ name: k8sName() }))
     .query(async ({ ctx, input }) => {
       return readObjectEvents(ctx, ctx.namespace, input.name, appInstancePodSelector(input.name));
     }),
 
   pods: tenantProcedure
-    .input(z.object({ name: z.string() }))
+    .input(z.object({ name: k8sName() }))
     .query(async ({ ctx, input }) => {
       return listPodsForObject(ctx, ctx.namespace, input.name, appInstancePodSelector(input.name));
     }),
 
   metrics: tenantProcedure
-    .input(z.object({ name: z.string() }))
+    .input(z.object({ name: k8sName() }))
     .query(async ({ ctx, input }) => {
       const summary = await readPodMetrics(ctx, ctx.namespace, input.name, appInstancePodSelector(input.name));
       if (!summary) return null;
@@ -333,9 +350,14 @@ export const appInstancesRouter = router({
     }),
 
   restart: tenantProcedure
-    .input(z.object({ name: z.string() }))
+    .input(z.object({ name: k8sName() }))
     .mutation(async ({ ctx, input }) => {
       const namespace = ctx.namespace;
+      // builtin / fields instances ship a Deployment named exactly after the
+      // AppInstance (see internal/templates/{builtin,fields}.go). Helm and
+      // manifest instances can pick arbitrary workload names; the operator
+      // doesn't bookkeep them, so we can't restart those generically.
+      // Surface the NotFound with a hint instead of a generic 500.
       const patch = {
         spec: {
           template: {
@@ -362,7 +384,9 @@ export const appInstancesRouter = router({
       } catch (err) {
         throw k8sErrorToTRPC(err, {
           fallback: "Failed to restart instance",
-          notFoundMessage: `Deployment "${input.name}" not found in this environment`,
+          notFoundMessage:
+            `No Deployment named "${input.name}" in this environment. ` +
+            "Helm / manifest templates aren't supported by restart — recreate the instance instead.",
         });
       }
       await writeAudit({

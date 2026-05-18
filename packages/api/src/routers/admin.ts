@@ -12,6 +12,7 @@ import {
 } from "../k8s-constants";
 import { writeAudit } from "../lib/audit";
 import { isK8sNotFound, k8sErrorToTRPC } from "../lib/k8s-errors";
+import { cuid, k8sName } from "../lib/k8s-names";
 
 const ROLE_VALUES = ["admin", "user"] as const;
 
@@ -75,7 +76,7 @@ const usersRouter = router({
     }),
 
   setRole: adminProcedure
-    .input(z.object({ userId: z.string(), role: z.enum(ROLE_VALUES) }))
+    .input(z.object({ userId: cuid("userId"), role: z.enum(ROLE_VALUES) }))
     .mutation(async ({ ctx, input }) => {
       // Admins can't change their own role. The intended workflow is "ask
       // another admin to demote you" — that way the platform can't end up
@@ -117,7 +118,7 @@ const usersRouter = router({
   setBan: adminProcedure
     .input(
       z.object({
-        userId: z.string(),
+        userId: cuid("userId"),
         banned: z.boolean(),
         reason: z.string().max(500).optional(),
       }),
@@ -148,7 +149,7 @@ const usersRouter = router({
     }),
 
   delete: adminProcedure
-    .input(z.object({ userId: z.string() }))
+    .input(z.object({ userId: cuid("userId") }))
     .mutation(async ({ ctx, input }) => {
       if (input.userId === ctx.session.user.id) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Cannot delete yourself" });
@@ -171,7 +172,7 @@ const usersRouter = router({
   // is fetched in a second query (limited to the most recent N actions to
   // keep the response bounded).
   getById: adminProcedure
-    .input(z.object({ userId: z.string() }))
+    .input(z.object({ userId: cuid("userId") }))
     .query(async ({ input }) => {
       const user = await prisma.user.findUnique({
         where: { id: input.userId },
@@ -312,7 +313,7 @@ const environmentsRouter = router({
   // AppInstance + Workspace CR in the env's namespace, recent audit
   // filtered to the org.
   getByName: adminProcedure
-    .input(z.object({ envName: z.string() }))
+    .input(z.object({ envName: k8sName("envName") }))
     .query(async ({ ctx, input }) => {
       const env = await prisma.environment.findUnique({
         where: { envName: input.envName },
@@ -432,7 +433,7 @@ const environmentsRouter = router({
   // NotFound abort the run (so a permissions issue is visible instead of
   // silently dropping the DB row while the CR + its namespace stick around).
   delete: adminProcedure
-    .input(z.object({ envName: z.string() }))
+    .input(z.object({ envName: k8sName("envName") }))
     .mutation(async ({ ctx, input }) => {
       // 1. Fetch env first (we may need orgId for the DB cleanup).
       const env = await prisma.environment.findUnique({
@@ -477,7 +478,7 @@ const environmentsRouter = router({
   setQuota: adminProcedure
     .input(
       z.object({
-        envName: z.string(),
+        envName: k8sName("envName"),
         // 0 or negative disables the cap (unlimited). The enforceQuota helper
         // already treats `cap <= 0` as unlimited.
         maxAppInstances: z.number().int().min(0),
@@ -624,7 +625,7 @@ const instancesRouter = router({
   // resource. Env name is required so admin doesn't need to know the
   // namespace; we map it via namespaceForEnv internally.
   getByEnv: adminProcedure
-    .input(z.object({ envName: z.string(), name: z.string() }))
+    .input(z.object({ envName: k8sName("envName"), name: k8sName() }))
     .query(async ({ ctx, input }) => {
       const ns = namespaceForEnv(input.envName);
       let cr: NamespacedCR;
@@ -684,7 +685,7 @@ const instancesRouter = router({
     }),
 
   delete: adminProcedure
-    .input(z.object({ envName: z.string(), name: z.string() }))
+    .input(z.object({ envName: k8sName("envName"), name: k8sName() }))
     .mutation(async ({ ctx, input }) => {
       const ns = namespaceForEnv(input.envName);
       try {
@@ -721,7 +722,7 @@ const workspacesRouter = router({
   }),
 
   getByEnv: adminProcedure
-    .input(z.object({ envName: z.string(), name: z.string() }))
+    .input(z.object({ envName: k8sName("envName"), name: k8sName() }))
     .query(async ({ ctx, input }) => {
       const ns = namespaceForEnv(input.envName);
       let cr: NamespacedCR;
@@ -779,7 +780,7 @@ const workspacesRouter = router({
     }),
 
   delete: adminProcedure
-    .input(z.object({ envName: z.string(), name: z.string() }))
+    .input(z.object({ envName: k8sName("envName"), name: k8sName() }))
     .mutation(async ({ ctx, input }) => {
       const ns = namespaceForEnv(input.envName);
       try {
