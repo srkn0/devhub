@@ -316,11 +316,23 @@ jobs:
             echo "default render unexpectedly contains Ingress"; exit 1; }
           echo "Renders OK."
 
+      # On tag pushes, override Chart.yaml's version + appVersion to match
+      # the git tag — that's the source of truth for releases, and image
+      # tags in deployment templates default to .Chart.AppVersion. On every
+      # other event the version stays at whatever Chart.yaml currently
+      # carries (so the artifact tracks development state).
       - name: Package chart
         id: package
         run: |
           mkdir -p dist
-          helm package packages/charts/devhub --destination dist
+          PACKAGE_FLAGS=""
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            VERSION="${{ github.ref_name }}"
+            VERSION="${VERSION#v}"
+            PACKAGE_FLAGS="--version ${VERSION} --app-version ${VERSION}"
+            echo "Tag release: setting chart version + appVersion to ${VERSION}"
+          fi
+          helm package packages/charts/devhub --destination dist ${PACKAGE_FLAGS}
           CHART_TGZ=$(ls dist/devhub-*.tgz | head -1)
           echo "chart-tgz=${CHART_TGZ}" >> "$GITHUB_OUTPUT"
           echo "Packaged: ${CHART_TGZ}"
@@ -349,9 +361,67 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Tag-gated chart publish. Pushes the packaged .tgz to GHCR as an OCI
+  # artifact at oci://ghcr.io/<owner>/charts/devhub:<version>. Image build
+  # AND chart build must both succeed first — a release with broken images
+  # but a "successful" chart push would be worse than no release at all.
+  chart-publish:
+    name: Publish Helm Chart (OCI)
+    needs: [build-and-push, chart-build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+
+      - name: Download chart artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: devhub-chart
+          path: dist
+
+      - name: Log in to GHCR as Helm registry
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ${{ env.REGISTRY }} \
+            --username "${{ github.actor }}" \
+            --password-stdin
+
+      - name: Push chart
+        id: push
+        run: |
+          CHART_TGZ=$(ls dist/devhub-*.tgz | head -1)
+          REGISTRY_PATH="oci://${{ env.REGISTRY }}/${{ env.REGISTRY_NAMESPACE }}/charts"
+          echo "Pushing ${CHART_TGZ} → ${REGISTRY_PATH}"
+          helm push "${CHART_TGZ}" "${REGISTRY_PATH}"
+          # Extract version from the filename (devhub-1.4.2.tgz → 1.4.2)
+          VERSION=$(basename "${CHART_TGZ}" .tgz | sed 's/^devhub-//')
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "chart-ref=${REGISTRY_PATH}/devhub:${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish summary
+        run: |
+          {
+            echo "## Helm Chart Published"
+            echo ""
+            echo "**OCI ref:** \`${{ steps.push.outputs.chart-ref }}\`"
+            echo ""
+            echo "**Install:**"
+            echo '```bash'
+            echo "helm install devhub ${{ steps.push.outputs.chart-ref }} \\"
+            echo "  --version ${{ steps.push.outputs.version }} \\"
+            echo "  --set operator.routing.baseDomain=apps.example.com \\"
+            echo "  --set web.ingress.enabled=true --set web.ingress.host=devhub.example.com"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   summary:
     name: Build Summary
-    needs: [detect-affected, build-and-push, chart-build]
+    needs: [detect-affected, build-and-push, chart-build, chart-publish]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -359,6 +429,7 @@ jobs:
         run: |
           IMAGES="${{ needs.build-and-push.result }}"
           CHART="${{ needs.chart-build.result }}"
+          PUBLISH="${{ needs.chart-publish.result }}"
           {
             echo "## Build Results"
             echo ""
@@ -367,9 +438,10 @@ jobs:
             else
               echo "- Images: ${IMAGES} (apps: ${{ needs.detect-affected.outputs.affected-apps }})"
             fi
-            echo "- Chart: ${CHART}"
+            echo "- Chart build: ${CHART}"
+            echo "- Chart publish: ${PUBLISH}"
           } >> "$GITHUB_STEP_SUMMARY"
-          # Fail summary job if any component failed (cancelled/skipped is OK).
-          if [ "${IMAGES}" == "failure" ] || [ "${CHART}" == "failure" ]; then
+          # Fail summary job if any non-skipped component failed.
+          if [ "${IMAGES}" == "failure" ] || [ "${CHART}" == "failure" ] || [ "${PUBLISH}" == "failure" ]; then
             exit 1
           fi
