@@ -9,7 +9,10 @@
       "default": "./src/*.ts"
     }
   },
-  "scripts": {},
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
   "dependencies": {
     "@devhub/auth": "workspace:*",
     "@devhub/db": "workspace:*",
@@ -25,6 +28,7 @@
     "@devhub/config": "workspace:*",
     "@kubernetes/client-node": "^0.21.0",
     "hono": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "^4.1.6"
   }
 }
