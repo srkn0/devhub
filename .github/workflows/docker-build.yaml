@@ -334,8 +334,26 @@ jobs:
             echo "Tag release: setting chart version + appVersion to ${VERSION}"
             for subchart in packages/charts/devhub/charts/*/Chart.yaml; do
               echo "  Patching ${subchart}"
+              # appVersion controls image tags; version controls chart-dep
+              # resolution in the umbrella. Bumping appVersion alone would
+              # leave subchart `version:` stale, so Helm dep-cache would
+              # serve a previous build's subchart against the new umbrella.
               sed -i -E "s/^appVersion: .*/appVersion: \"${VERSION}\"/" "${subchart}"
+              sed -i -E "s/^version: .*/version: ${VERSION}/" "${subchart}"
             done
+            # Umbrella declares each subchart by version in Chart.yaml's
+            # dependencies — sync those too so `helm dependency build`
+            # picks up the just-patched local subchart instead of falling
+            # back to the cached previous version.
+            UMBRELLA=packages/charts/devhub/Chart.yaml
+            python3 - <<PY "${UMBRELLA}" "${VERSION}"
+import re, sys
+path, version = sys.argv[1], sys.argv[2]
+with open(path) as f: data = f.read()
+data = re.sub(r"^(\s+-\s+name:.*\n\s+version:\s+).*$", r"\g<1>" + version,
+              data, flags=re.MULTILINE)
+with open(path, "w") as f: f.write(data)
+PY
           fi
           helm package packages/charts/devhub --destination dist ${PACKAGE_FLAGS}
           CHART_TGZ=$(ls dist/devhub-*.tgz | head -1)

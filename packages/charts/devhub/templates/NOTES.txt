@@ -11,10 +11,7 @@ Enabled components:
 Verify the pods are running:
   kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
 
-{{- $g := default (dict) .Values.global }}
-{{- $pg := default (dict) (index $g "postgres") }}
-{{- $bundled := default (dict) (index $pg "bundled") }}
-{{- if index $bundled "enabled" }}
+{{- if .Values.global.postgres.bundled.enabled }}
 
 Bundled Postgres is enabled (set `global.postgres.bundled.enabled=false` to
 disable and bring your own DB via `server.config.databaseUrl` or
@@ -22,6 +19,14 @@ disable and bring your own DB via `server.config.databaseUrl` or
   Service:    {{ .Release.Name }}-postgres.{{ .Release.Namespace }}:5432
   Secret:     {{ .Release.Name }}-postgres   (POSTGRES_USER / POSTGRES_PASSWORD / DATABASE_URL)
   Migrations: run by the server Deployment's init container on every rollout.
+
+  ⚠  WARNING: the bundled Postgres is a single replica with a Recreate
+  rolling-update strategy, suitable for demos and dev clusters only. Every
+  `helm upgrade` causes brief downtime; the data lives on a single RWO PVC
+  with no automated backups. For production:
+    - point server.config.databaseUrl at a managed Postgres (RDS, Cloud SQL,
+      CloudNativePG), or
+    - run CloudNativePG / Crunchy in the cluster and disable bundled.
 {{- end }}
 
 Web is the ONLY component you need to expose externally. The server stays
@@ -44,6 +49,14 @@ To reach the UI, either:
 
 (server.config.betterAuthUrl must be the user-facing URL of the web app —
 BetterAuth uses it for OAuth callbacks and password-reset links.)
+{{- if and .Values.web.ingress.enabled (eq .Values.server.config.betterAuthUrl "http://localhost:3000") }}
+
+⚠  WARNING: web.ingress.enabled=true but server.config.betterAuthUrl is
+still the localhost smoke-test default. Cookies and password-reset URLs
+will point at http://localhost:3000 — broken for real users. Override:
+
+  --set server.config.betterAuthUrl=https://{{ .Values.web.ingress.host | default "<your-host>" }}
+{{- end }}
 
 {{- if .Values.operator.enabled }}
 
