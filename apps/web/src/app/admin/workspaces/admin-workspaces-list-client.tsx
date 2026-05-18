@@ -24,6 +24,7 @@ export default function AdminWorkspacesListClient() {
             {q.data?.map((w) => (
               <div
                 key={`${w.envName}/${w.name}`}
+                className="dh-row-hover-accent"
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -31,15 +32,6 @@ export default function AdminWorkspacesListClient() {
                   padding: "10px 14px",
                   borderBottom: "1px solid var(--border)",
                   borderLeft: "2px solid transparent",
-                  transition: "background 120ms ease, border-left-color 120ms ease",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "var(--bg-hover)";
-                  e.currentTarget.style.borderLeftColor = "var(--accent)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "";
-                  e.currentTarget.style.borderLeftColor = "transparent";
                 }}
               >
                 <div style={{ flex: 1, minWidth: 0 }}>

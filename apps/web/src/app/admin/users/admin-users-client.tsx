@@ -82,6 +82,7 @@ export default function AdminUsersClient() {
                 // working because they sit on top.
                 <div
                   key={u.id}
+                  className="dh-row-hover-accent"
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -89,15 +90,6 @@ export default function AdminUsersClient() {
                     padding: "10px 14px",
                     borderBottom: "1px solid var(--border)",
                     borderLeft: "2px solid transparent",
-                    transition: "background 120ms ease, border-left-color 120ms ease",
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = "var(--bg-hover)";
-                    e.currentTarget.style.borderLeftColor = "var(--accent)";
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = "";
-                    e.currentTarget.style.borderLeftColor = "transparent";
                   }}
                 >
                   <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>

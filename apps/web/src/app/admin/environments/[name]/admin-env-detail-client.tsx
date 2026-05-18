@@ -210,24 +210,8 @@ function ResourceList({
             borderRadius: 6,
             fontSize: 13,
             borderLeft: "2px solid transparent",
-            transition: "background 120ms ease, border-left-color 120ms ease",
           }}
-          onMouseEnter={
-            it.href
-              ? (e) => {
-                  e.currentTarget.style.background = "var(--bg-hover)";
-                  e.currentTarget.style.borderLeftColor = "var(--accent)";
-                }
-              : undefined
-          }
-          onMouseLeave={
-            it.href
-              ? (e) => {
-                  e.currentTarget.style.background = "var(--bg-sunken)";
-                  e.currentTarget.style.borderLeftColor = "transparent";
-                }
-              : undefined
-          }
+          className={it.href ? "dh-row-hover-accent" : undefined}
         >
           <span style={{ flex: 1, minWidth: 0 }}>
             {it.href ? (

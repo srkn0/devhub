@@ -15,6 +15,7 @@ import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
+import { onActivateKey } from "@/lib/a11y";
 import { href } from "@/lib/href";
 import { slugify } from "@/lib/slug";
 import { trpc } from "@/utils/trpc";
@@ -118,17 +119,18 @@ export default function EnvironmentsClient() {
                 return (
                   <Fragment key={env.name}>
                     <tr
+                      // dh-row-hover handles the :hover background swap; skip
+                      // it on the active row (which already paints itself
+                      // accent-soft and would otherwise flicker on mouseover).
+                      className={isActive ? undefined : "dh-row-hover"}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => setExpandedEnv(expanded ? null : env.name)}
+                      onKeyDown={onActivateKey(() => setExpandedEnv(expanded ? null : env.name))}
                       style={{
                         borderBottom: "1px solid var(--border)",
                         cursor: "pointer",
-                        background: isActive ? "var(--accent-soft)" : "transparent",
-                      }}
-                      onMouseEnter={(e) => {
-                        if (!isActive) e.currentTarget.style.background = "var(--bg-hover)";
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.background = isActive ? "var(--accent-soft)" : "transparent";
+                        background: isActive ? "var(--accent-soft)" : undefined,
                       }}
                     >
                       <td style={{ padding: "12px 14px", color: "var(--fg-subtle)" }}>

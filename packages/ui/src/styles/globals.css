@@ -205,6 +205,53 @@ button:focus-visible,
   outline-offset: 2px;
 }
 
+/* Replaces inline onMouseEnter/onMouseLeave that toggled `background` on
+ * hover. CSS :hover gives the same effect for free + works on touch + lets
+ * :focus-visible (keyboard tab-through on role="button" rows) highlight
+ * the same way. */
+.dh-row-hover {
+  transition: background 100ms ease;
+}
+.dh-row-hover:hover,
+.dh-row-hover:focus-visible {
+  background: var(--bg-hover);
+}
+
+/* Same idea for elements that toggled border-color on hover. */
+.dh-border-hover {
+  transition: border-color 100ms ease;
+}
+.dh-border-hover:hover,
+.dh-border-hover:focus-visible {
+  border-color: var(--border-strong);
+}
+
+/* Admin list rows: same background-on-hover as dh-row-hover plus an accent
+ * border-left that lights up. Base state still needs `border-left: 2px
+ * solid transparent` set inline (it's part of the layout) — the class
+ * only handles the hover transition. */
+.dh-row-hover-accent {
+  transition: background 120ms ease, border-left-color 120ms ease;
+}
+.dh-row-hover-accent:hover,
+.dh-row-hover-accent:focus-visible {
+  background: var(--bg-hover);
+  border-left-color: var(--accent);
+}
+
+/* Clickable stat cards in /admin: border-color + shadow + translate-y on
+ * hover so they read as interactive. DhCard's default `interactive` hover
+ * is just a border tint, which is too subtle for these. */
+.dh-card-lift {
+  transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+}
+.dh-card-lift:hover,
+.dh-card-lift:focus-visible {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-1);
+  transform: translateY(-1px);
+}
+
 @theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;

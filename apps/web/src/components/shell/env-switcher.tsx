@@ -155,6 +155,9 @@ export function EnvSwitcher() {
                 key={env.name}
                 type="button"
                 onClick={() => env.orgId && switchTo(env.orgId, env.name)}
+                // Hover tint only for non-active rows; active sits at
+                // bg-active and would flicker on mouseover.
+                className={isActive ? undefined : "dh-row-hover"}
                 style={{
                   width: "100%",
                   display: "flex",
@@ -163,15 +166,9 @@ export function EnvSwitcher() {
                   padding: "8px 10px",
                   borderRadius: 6,
                   textAlign: "left",
-                  background: isActive ? "var(--bg-active)" : "transparent",
+                  background: isActive ? "var(--bg-active)" : undefined,
                   border: 0,
                   cursor: "pointer",
-                }}
-                onMouseEnter={(e) => {
-                  if (!isActive) e.currentTarget.style.background = "var(--bg-hover)";
-                }}
-                onMouseLeave={(e) => {
-                  if (!isActive) e.currentTarget.style.background = "transparent";
                 }}
               >
                 <span style={{ width: 8, height: 8, borderRadius: 999, background: phaseColor, flexShrink: 0 }} />

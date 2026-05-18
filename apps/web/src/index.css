@@ -1,1 +1,14 @@
 @import "@devhub/ui/globals.css";
+
+/* Web-specific hover treatments not generic enough to live in the UI
+ * package's globals (which is also consumed by the docs site). */
+
+/* User-menu items: tint background + lift fg colour on hover or focus. */
+.dh-menu-item {
+  transition: background 120ms ease, color 120ms ease;
+}
+.dh-menu-item:hover,
+.dh-menu-item:focus-visible {
+  background: var(--bg-hover);
+  color: var(--fg);
+}

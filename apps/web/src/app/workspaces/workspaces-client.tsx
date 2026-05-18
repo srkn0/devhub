@@ -17,6 +17,7 @@ import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
 import { NoActiveEnv } from "@/components/no-active-env";
+import { onActivateKey } from "@/lib/a11y";
 import { href } from "@/lib/href";
 import { slugify } from "@/lib/slug";
 import { trpc } from "@/utils/trpc";
@@ -188,10 +189,12 @@ export default function WorkspacesClient() {
               {filtered.map((w) => (
                 <tr
                   key={w.name}
+                  className="dh-row-hover"
                   style={{ borderBottom: "1px solid var(--border)", cursor: "pointer" }}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => router.push(href.workspace(w.name))}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                  onKeyDown={onActivateKey(() => router.push(href.workspace(w.name)))}
                 >
                   <td style={{ padding: "12px 14px", fontWeight: 600 }}>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>

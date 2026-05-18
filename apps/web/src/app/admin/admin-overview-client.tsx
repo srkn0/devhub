@@ -101,31 +101,11 @@ function StatCard({
   const body = (
     <DhCard
       padding={16}
+      className={href ? "dh-card-lift" : undefined}
       style={{
         height: "100%",
         cursor: href ? "pointer" : "default",
-        transition: "border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease",
       }}
-      onMouseEnter={
-        href
-          ? (e) => {
-              const el = e.currentTarget;
-              el.style.borderColor = "var(--accent)";
-              el.style.boxShadow = "var(--shadow-1)";
-              el.style.transform = "translateY(-1px)";
-            }
-          : undefined
-      }
-      onMouseLeave={
-        href
-          ? (e) => {
-              const el = e.currentTarget;
-              el.style.borderColor = "";
-              el.style.boxShadow = "";
-              el.style.transform = "";
-            }
-          : undefined
-      }
     >
       <div style={{ fontSize: 11, color: "var(--fg-subtle)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>
         {label}

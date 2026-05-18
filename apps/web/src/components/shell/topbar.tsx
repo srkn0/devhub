@@ -146,8 +146,7 @@ export function Topbar({
           minWidth: 280,
           cursor: "pointer",
         }}
-        onMouseEnter={(e) => (e.currentTarget.style.borderColor = "var(--border-strong)")}
-        onMouseLeave={(e) => (e.currentTarget.style.borderColor = "var(--border)")}
+        className="dh-border-hover"
       >
         <Icon name="search" size={14} />
         <span style={{ flex: 1, textAlign: "left" }}>Search · jump to · deploy</span>

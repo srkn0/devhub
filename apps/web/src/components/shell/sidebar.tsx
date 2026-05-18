@@ -119,6 +119,10 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
               key={it.id}
               href={it.href}
               onClick={() => onNavigate?.()}
+              // Hover/focus tint only applies to non-active items; active
+              // already paints itself bg-elev and would otherwise flicker
+              // on mouseover.
+              className={active ? undefined : "dh-row-hover"}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -128,17 +132,10 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
                 fontSize: 13.5,
                 fontWeight: active ? 600 : 500,
                 color: active ? "var(--fg)" : "var(--fg-muted)",
-                background: active ? "var(--bg-elev)" : "transparent",
+                background: active ? "var(--bg-elev)" : undefined,
                 border: active ? "1px solid var(--border)" : "1px solid transparent",
                 boxShadow: active ? "var(--shadow-1)" : "none",
                 textDecoration: "none",
-                transition: "background 100ms ease, color 100ms ease",
-              }}
-              onMouseEnter={(e) => {
-                if (!active) e.currentTarget.style.background = "var(--bg-hover)";
-              }}
-              onMouseLeave={(e) => {
-                if (!active) e.currentTarget.style.background = "transparent";
               }}
             >
               <Icon name={it.icon} size={16} color={active ? "var(--accent)" : undefined} />

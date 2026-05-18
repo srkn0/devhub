@@ -38,6 +38,7 @@ export function UserMenu({ user }: { user: { name: string; email: string } }) {
     <div ref={ref} style={{ position: "relative" }}>
       <button
         type="button"
+        className="dh-row-hover"
         onClick={() => setOpen((o) => !o)}
         style={{
           display: "flex",
@@ -49,8 +50,6 @@ export function UserMenu({ user }: { user: { name: string; email: string } }) {
           border: 0,
           cursor: "pointer",
         }}
-        onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
-        onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
       >
         <Avatar name={user.name} size={26} />
         <span style={{ fontSize: 12.5, fontWeight: 500 }}>{user.name.split(" ")[0]}</span>
@@ -79,13 +78,12 @@ export function UserMenu({ user }: { user: { name: string; email: string } }) {
             <Link
               href="/settings"
               onClick={() => setOpen(false)}
+              className="dh-menu-item"
               style={menuItemStyle}
-              onMouseEnter={menuHoverIn}
-              onMouseLeave={menuHoverOut}
             >
               <Icon name="user" size={14} /> Account settings
             </Link>
-            <button type="button" onClick={signOut} style={menuItemStyle} onMouseEnter={menuHoverIn} onMouseLeave={menuHoverOut}>
+            <button type="button" onClick={signOut} className="dh-menu-item" style={menuItemStyle}>
               <Icon name="arrowRight" size={14} /> Sign out
             </button>
           </div>
@@ -110,11 +108,8 @@ const menuItemStyle: React.CSSProperties = {
   cursor: "pointer",
   textDecoration: "none",
 };
-function menuHoverIn(e: React.MouseEvent<HTMLElement>) {
-  e.currentTarget.style.background = "var(--bg-hover)";
-  e.currentTarget.style.color = "var(--fg)";
-}
-function menuHoverOut(e: React.MouseEvent<HTMLElement>) {
-  e.currentTarget.style.background = "transparent";
-  e.currentTarget.style.color = "var(--fg-muted)";
-}
+
+// `.dh-menu-item` lives in the per-app CSS — see apps/web/src/index.css.
+// It picks up the menu-item hover treatment (background tint + accent fg
+// shift) on :hover AND :focus-visible so keyboard tab-through highlights
+// the same way mouse hover does.
