@@ -58,13 +58,36 @@ export function createAuth() {
       },
     },
     user: {
-      // Internal-tool tradeoff: email changes don't require verification of
-      // the new address. BetterAuth's guard predicates this on the user's
-      // current emailVerified flag being false, and nothing in this app
-      // flips that flag to true — so changeEmail always lands directly.
+      // Email changes require verification of the new address. Without
+      // this, an attacker with a stolen session can swap the email then
+      // request a password reset — turning session theft into permanent
+      // account takeover. The verification link is signed by BetterAuth
+      // and expires per its default policy.
       changeEmail: {
         enabled: true,
-        updateEmailWithoutVerification: true,
+        sendChangeEmailVerification: async ({
+          user,
+          newEmail,
+          url,
+        }: {
+          user: { name?: string | null; email: string };
+          newEmail: string;
+          url: string;
+        }) => {
+          await sendMail({
+            to: newEmail,
+            subject: "Confirm your new devhub email",
+            text: [
+              `Hi ${user.name ?? "there"},`,
+              "",
+              `Someone (likely you) asked to change the devhub address on ${user.email} to this one.`,
+              "Confirm the change with this link:",
+              url,
+              "",
+              "If you weren't expecting this, ignore the email — the change won't apply.",
+            ].join("\n"),
+          });
+        },
       },
     },
     databaseHooks: {
@@ -88,14 +111,17 @@ export function createAuth() {
       user: {
         create: {
           before: async (user) => {
-            // First registered user gets platform-admin. Counted BEFORE the
-            // insert because we're in the before-hook; once the row is in,
-            // the count is 1 — but we're computing the post-insert ordinal,
-            // not the current state, so we check for "no existing users".
-            const existing = await prisma.user.count();
-            if (existing === 0) {
-              return { data: { ...user, role: "admin" } };
-            }
+            // First registered user gets platform-admin. Wrap the count +
+            // decision in a transaction with a Postgres advisory lock so two
+            // concurrent first-signups can't both observe "0 admins" and
+            // both self-promote. Lock key is an arbitrary fixed integer —
+            // every concurrent first-user attempt serialises on it.
+            const role = await prisma.$transaction(async (tx) => {
+              await tx.$queryRaw`SELECT pg_advisory_xact_lock(4815162342)`;
+              const existing = await tx.user.count({ where: { role: "admin" } });
+              return existing === 0 ? "admin" : null;
+            });
+            if (role) return { data: { ...user, role } };
             return { data: user };
           },
         },
@@ -118,7 +144,11 @@ export function createAuth() {
       : {
           defaultCookieAttributes: {
             sameSite: "lax",
-            secure: env.NODE_ENV === "production",
+            // Derive `secure` from the public URL's protocol rather than
+            // NODE_ENV — a staging deployment running NODE_ENV=production
+            // behind HTTP (e.g. internal cluster URL during a migration)
+            // would otherwise issue cookies the browser drops silently.
+            secure: env.BETTER_AUTH_URL.startsWith("https://"),
             httpOnly: true,
           },
         },

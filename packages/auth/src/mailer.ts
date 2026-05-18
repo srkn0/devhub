@@ -53,6 +53,16 @@ export async function sendMail(msg: MailMessage): Promise<void> {
   const from = env.SMTP_FROM ?? "devhub <noreply@localhost>";
 
   if (!transport) {
+    // In production, refuse to log secrets-bearing bodies (password reset
+    // URLs etc.) to stdout. A misconfigured SMTP_HOST in prod should fail
+    // loud rather than silently leak the reset token to whatever scrapes
+    // container logs.
+    if (env.NODE_ENV === "production") {
+      throw new Error(
+        "[mailer] cannot deliver mail in production — SMTP_HOST is not configured. " +
+          "Set SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS or this message will be dropped.",
+      );
+    }
     // Dev fallback: pretty-print so a developer scanning logs can find it.
     console.log("");
     console.log("[mailer] (no SMTP configured — logging instead)");

@@ -2,8 +2,13 @@ import "dotenv/config";
 import { createEnv } from "@t3-oss/env-core";
 import { z } from "zod";
 
-export const env = createEnv({
-  server: {
+// Server-side env validation. Most fields are independent; SMTP_* has a
+// cross-field constraint that's enforced after individual fields parse:
+// if SMTP_HOST is set, SMTP_FROM must also be set (otherwise the mailer
+// would silently fall back to noreply@localhost and emails would either
+// bounce or land in spam).
+const serverSchema = z
+  .object({
     DATABASE_URL: z.string().min(1),
     BETTER_AUTH_SECRET: z.string().min(32),
     BETTER_AUTH_URL: z.url(),
@@ -16,8 +21,7 @@ export const env = createEnv({
 
     // SMTP for transactional email (password resets, admin notifications).
     // All fields optional — when SMTP_HOST is unset, the mailer logs the
-    // rendered message to stdout instead of sending. That's the dev-mode
-    // path; production must set at least SMTP_HOST + SMTP_FROM.
+    // rendered message to stdout instead of sending (dev-mode path).
     SMTP_HOST: z.string().min(1).optional(),
     SMTP_PORT: z.coerce.number().int().positive().default(587),
     SMTP_USER: z.string().optional(),
@@ -27,7 +31,14 @@ export const env = createEnv({
     SMTP_SECURE: z
       .union([z.boolean(), z.enum(["true", "false"]).transform((v) => v === "true")])
       .default(false),
-  },
+  })
+  .refine((env) => !env.SMTP_HOST || !!env.SMTP_FROM, {
+    message: "SMTP_FROM is required when SMTP_HOST is set",
+    path: ["SMTP_FROM"],
+  });
+
+export const env = createEnv({
+  server: serverSchema.shape,
   runtimeEnv: process.env,
   emptyStringAsUndefined: true,
 });
