@@ -141,8 +141,9 @@ server:
     # betterAuthUrl is the user-facing URL of the WEB app — BetterAuth uses
     # it for OAuth callback URLs and password-reset links. Same-origin
     # rewrites mean the server never serves users directly; only web does.
-    # Default is the port-forward URL (kubectl port-forward svc/<release>-web 3001:3000).
-    betterAuthUrl: "http://localhost:3001"
+    # Default matches the smoke-test port-forward in NOTES:
+    #   kubectl port-forward svc/<release>-web 3000:3000
+    betterAuthUrl: "http://localhost:3000"
 
     ## Use an existing Secret instead of the inline values above.
     existingSecret:

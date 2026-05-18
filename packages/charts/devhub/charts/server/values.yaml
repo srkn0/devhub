@@ -30,8 +30,9 @@ config:
   # betterAuthUrl is the user-facing URL of the WEB app (used by BetterAuth
   # for OAuth callbacks and password-reset links). With the same-origin
   # architecture (web rewrites /api/* and /trpc/* to server in-cluster),
-  # the server itself never serves users directly.
-  betterAuthUrl: "http://localhost:3001"
+  # the server itself never serves users directly. Default matches the
+  # NOTES port-forward example: kubectl port-forward svc/<release>-web 3000:3000.
+  betterAuthUrl: "http://localhost:3000"
 
   existingSecret:
     enabled: false
