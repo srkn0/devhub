@@ -74,11 +74,6 @@ interface AppTemplateList {
   items: AppTemplateObject[];
 }
 
-const VALID_PRESETS = [
-  "postgres", "redis", "mongodb", "mysql",
-  "nats", "rabbitmq", "elasticsearch", "minio",
-] as const;
-
 const commonFields = {
   name: z.string().regex(/^[a-z0-9-]+$/, "lowercase alphanumeric and hyphens only"),
   displayName: z.string().min(1),
@@ -108,12 +103,10 @@ function validateHelmValues(values: string): void {
   }
 }
 
+// Built-in templates are seeded by the operator on startup
+// (apps/operator/cmd/seed.go) and intentionally not exposed as a manual
+// create option — there is no use case for duplicating a seeded one.
 const createInput = z.discriminatedUnion("sourceType", [
-  z.object({
-    ...commonFields,
-    sourceType: z.literal("builtin"),
-    preset: z.enum(VALID_PRESETS),
-  }),
   z.object({
     ...commonFields,
     sourceType: z.literal("fields"),
@@ -146,11 +139,6 @@ function sourceTypeOf(src: AppTemplateObject["spec"]["source"]): string {
   return "unknown";
 }
 
-const presetDefaults: Record<string, boolean> = {
-  postgres: true, mysql: true, mongodb: true, redis: false,
-  nats: false, rabbitmq: true, elasticsearch: false, minio: true,
-};
-
 export const appTemplatesRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
     try {
@@ -182,12 +170,8 @@ export const appTemplatesRouter = router({
 
   create: adminProcedure.input(createInput).mutation(async ({ ctx, input }) => {
     let source: Record<string, unknown>;
-    let needsPassword = input.needsPassword;
 
-    if (input.sourceType === "builtin") {
-      source = { builtin: { preset: input.preset } };
-      needsPassword = input.needsPassword ?? (presetDefaults[input.preset] ?? false);
-    } else if (input.sourceType === "fields") {
+    if (input.sourceType === "fields") {
       source = {
         fields: {
           image: input.image,
@@ -221,7 +205,7 @@ export const appTemplatesRouter = router({
       spec: {
         displayName: input.displayName,
         description: input.description,
-        needsPassword: needsPassword ?? false,
+        needsPassword: input.needsPassword ?? false,
         source,
       },
     };

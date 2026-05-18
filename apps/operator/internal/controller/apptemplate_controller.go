@@ -7,18 +7,27 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 	"github.com/srkn0/devhub-operator/internal/condition"
 	"github.com/srkn0/devhub-operator/internal/patcher"
 	"github.com/srkn0/devhub-operator/internal/templates"
 )
+
+// appInstanceTemplateRefIndex indexes AppInstance objects by spec.templateRef
+// so AppTemplate reconciliation can list referencing instances without scanning
+// the cache. Registered once on the manager from this controller's
+// SetupWithManager.
+const appInstanceTemplateRefIndex = ".spec.templateRef"
 
 type AppTemplateReconciler struct {
 	client.Client
@@ -28,6 +37,7 @@ type AppTemplateReconciler struct {
 
 // +kubebuilder:rbac:groups=devhub.srkn.me,resources=apptemplates,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=devhub.srkn.me,resources=apptemplates/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=devhub.srkn.me,resources=appinstances,verbs=get;list;watch
 // +kubebuilder:rbac:groups=core,resources=events,verbs=create;patch
 
 // Reconcile validates an AppTemplate's source. CEL enforces "exactly one
@@ -48,6 +58,16 @@ func (r *AppTemplateReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 	status, reason, msg := validateAppTemplateSource(tmpl)
 	condition.Set(&tmpl.Status.Conditions, tmpl.Generation, devhubv1alpha1.ConditionReady, status, reason, msg)
+
+	// Count AppInstances referencing this template, across all namespaces.
+	// Uses the field index registered in SetupWithManager — falling back to a
+	// full list would be O(instances) per reconcile.
+	var instances devhubv1alpha1.AppInstanceList
+	if err := r.List(ctx, &instances, client.MatchingFields{appInstanceTemplateRefIndex: tmpl.Name}); err != nil {
+		log.Error(err, "list AppInstances for template", "template", tmpl.Name)
+		return ctrl.Result{}, err
+	}
+	tmpl.Status.InstanceCount = int32(len(instances.Items))
 	tmpl.Status.ObservedGeneration = tmpl.Generation
 	return ctrl.Result{}, nil
 }
@@ -110,8 +130,41 @@ func validateResourceQuantities(rs *devhubv1alpha1.ResourceSpec) string {
 }
 
 func (r *AppTemplateReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	// Index AppInstance objects by spec.templateRef so the reconcile loop can
+	// list referencing instances cheaply. Idempotent across replicas because
+	// IndexField stores the function in the manager's cache.
+	if err := mgr.GetFieldIndexer().IndexField(
+		context.Background(),
+		&devhubv1alpha1.AppInstance{},
+		appInstanceTemplateRefIndex,
+		func(obj client.Object) []string {
+			inst, ok := obj.(*devhubv1alpha1.AppInstance)
+			if !ok || inst.Spec.TemplateRef == "" {
+				return nil
+			}
+			return []string{inst.Spec.TemplateRef}
+		},
+	); err != nil {
+		return fmt.Errorf("index AppInstance.spec.templateRef: %w", err)
+	}
+
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("apptemplate").
 		For(&devhubv1alpha1.AppTemplate{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		// Re-reconcile the AppTemplate whenever a referencing AppInstance is
+		// created or deleted so status.instanceCount tracks reality. Updates
+		// without spec churn are filtered by ResourceVersionChangedPredicate's
+		// default behavior — InstanceCount only flips on create/delete, never
+		// on instance status churn.
+		Watches(
+			&devhubv1alpha1.AppInstance{},
+			handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []reconcile.Request {
+				inst, ok := obj.(*devhubv1alpha1.AppInstance)
+				if !ok || inst.Spec.TemplateRef == "" {
+					return nil
+				}
+				return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: inst.Spec.TemplateRef}}}
+			}),
+		).
 		Complete(r)
 }

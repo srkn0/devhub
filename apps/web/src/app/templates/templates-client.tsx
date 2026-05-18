@@ -120,7 +120,7 @@ export default function TemplatesClient({
           <EmptyState
             icon="template"
             title="No templates"
-            body="Admins can create the first template from a preset, custom image, Helm chart, or raw YAML."
+            body="Admins can create a custom template from an image, Helm chart, or raw YAML. Built-in services are seeded by the operator."
             action={
               <Link href="/templates/new" style={{ textDecoration: "none" }}>
                 <DhButton icon="plus">New template</DhButton>

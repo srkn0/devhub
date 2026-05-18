@@ -16,14 +16,7 @@ import { href } from "@/lib/href";
 import { slugify } from "@/lib/slug";
 import { trpc } from "@/utils/trpc";
 
-type SourceType = "builtin" | "fields" | "helm" | "manifest";
-
-const PRESETS = ["postgres", "redis", "mongodb", "mysql", "nats", "rabbitmq", "elasticsearch", "minio"] as const;
-
-const PRESET_NEEDS_PASSWORD: Record<string, boolean> = {
-  postgres: true, mysql: true, mongodb: true, redis: false,
-  nats: false, rabbitmq: true, elasticsearch: false, minio: true,
-};
+type SourceType = "fields" | "helm" | "manifest";
 
 export default function NewTemplateClient() {
   const router = useRouter();
@@ -31,9 +24,7 @@ export default function NewTemplateClient() {
   const [displayName, setDisplayName] = useState("");
   const [description, setDescription] = useState("");
   const [needsPassword, setNeedsPassword] = useState(false);
-  const [sourceType, setSourceType] = useState<SourceType>("builtin");
-
-  const [preset, setPreset] = useState<typeof PRESETS[number]>("postgres");
+  const [sourceType, setSourceType] = useState<SourceType>("fields");
 
   const [image, setImage] = useState("");
   const [portsStr, setPortsStr] = useState("");
@@ -61,14 +52,6 @@ export default function NewTemplateClient() {
 
   function buildInput() {
     const common = { name, displayName, description: description || undefined, needsPassword };
-    if (sourceType === "builtin") {
-      return {
-        ...common,
-        sourceType: "builtin" as const,
-        preset,
-        needsPassword: needsPassword || (PRESET_NEEDS_PASSWORD[preset] ?? false),
-      };
-    }
     if (sourceType === "fields") {
       const ports = portsStr
         .split(",")
@@ -112,19 +95,17 @@ export default function NewTemplateClient() {
   const canSubmit =
     !!name &&
     !!displayName &&
-    (sourceType === "builtin"
-      ? !!preset
-      : sourceType === "fields"
-        ? !!image
-        : sourceType === "helm"
-          ? !!(helmRepo && helmChart)
-          : !!manifestInline);
+    (sourceType === "fields"
+      ? !!image
+      : sourceType === "helm"
+        ? !!(helmRepo && helmChart)
+        : !!manifestInline);
 
   return (
     <div style={{ maxWidth: 780, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
       <PageHeader
         title="New template"
-        subtitle="Curated services any developer can deploy. Choose a source type below."
+        subtitle="Define a service developers can deploy. Choose a source type below."
         actions={
           <Link href="/templates" style={{ textDecoration: "none" }}>
             <DhButton>Cancel</DhButton>
@@ -151,7 +132,6 @@ export default function NewTemplateClient() {
           value={sourceType}
           onChange={(v) => setSourceType(v as SourceType)}
           tabs={[
-            { value: "builtin", label: "Builtin preset", icon: "cube" },
             { value: "fields", label: "Custom image", icon: "server" },
             { value: "helm", label: "Helm chart", icon: "globe" },
             { value: "manifest", label: "Raw manifest", icon: "code" },
@@ -159,36 +139,6 @@ export default function NewTemplateClient() {
           style={{ padding: "0 18px" }}
         />
         <div style={{ padding: 18, display: "flex", flexDirection: "column", gap: 14 }}>
-          {sourceType === "builtin" && (
-            <>
-              <Field label="Preset">
-                <select
-                  value={preset}
-                  onChange={(e) => setPreset(e.target.value as typeof PRESETS[number])}
-                  style={{
-                    height: 36,
-                    padding: "0 11px",
-                    fontSize: 13,
-                    background: "var(--bg-elev)",
-                    border: "1px solid var(--border)",
-                    borderRadius: "var(--r-2)",
-                    color: "var(--fg)",
-                    fontFamily: "var(--font-mono)",
-                  }}
-                >
-                  {PRESETS.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="" hint="">
-                <Checkbox checked={needsPassword} onChange={setNeedsPassword} label="Needs password (auto-generate credentials secret)" />
-              </Field>
-            </>
-          )}
-
           {sourceType === "fields" && (
             <>
               <Field label="Image *">

@@ -85,6 +85,10 @@ type AppTemplateStatus struct {
 	// controller last reconciled.
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 
+	// InstanceCount is the number of AppInstance resources currently
+	// referencing this template (across all namespaces).
+	InstanceCount int32 `json:"instanceCount,omitempty"`
+
 	// +patchMergeKey=type
 	// +patchStrategy=merge
 	// +listType=map
@@ -100,6 +104,7 @@ type AppTemplateStatus struct {
 // +kubebuilder:resource:scope=Cluster,shortName=apptmpl
 // +kubebuilder:printcolumn:name="Display",type=string,JSONPath=`.spec.displayName`
 // +kubebuilder:printcolumn:name="Preset",type=string,JSONPath=`.spec.source.builtin.preset`
+// +kubebuilder:printcolumn:name="Instances",type=integer,JSONPath=`.status.instanceCount`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
 type AppTemplate struct {
