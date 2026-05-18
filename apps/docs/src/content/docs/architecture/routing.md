@@ -20,6 +20,18 @@ This is encoded in `internal/templates/builtin.go`'s `Presets` map: each preset 
 
 For Postgres etc. there's no good external exposure story without a per-instance LB or a protocol-aware proxy. Dev environments live **in** the cluster — the workspace pod talks to `postgres.devhub-alice.svc.cluster.local:5432` directly, and the UI shows that connection string. For developers running an IDE off-cluster, `kubectl port-forward` covers the gap.
 
+## Creator-defined exposure (fields / helm / manifest)
+
+Custom AppTemplates can opt their own services into the same HTTPRoute mechanism by setting `spec.expose` at create time. The form on `/templates/new` surfaces a checkbox per source type:
+
+| Source | `spec.expose` shape | Notes |
+|---|---|---|
+| `fields` | `{ httpPort, path? }` | `backendServiceName` defaults to the AppInstance name — the operator creates exactly one Service of that name. |
+| `helm` | `{ httpPort, path?, backendServiceName }` | The Service the chart renders is named by the chart's own conventions (release fullname, etc.). The creator names which Service to route to. |
+| `manifest` | `{ httpPort, path?, backendServiceName }` | Same as helm — raw YAML may declare several Services. |
+
+The `backendServiceName` field is rejected by Zod at the API boundary if absent on a helm/manifest create, and `effectiveExpose()` returns nil at reconcile time if a hand-written CR slips past the API. End-to-end: the same hostname pattern (`<instance>-<env>.<baseDomain>`) applies, so a custom template gets the wildcard cert + Gateway listener for free.
+
 ## How HTTPRoute attaches cross-namespace
 
 ```
@@ -67,7 +79,7 @@ The template is a `text/template`, so the BYO config can change the layout — e
 
 - **Provision Gateways.** That's an admin / cluster-platform concern. The chart README has examples of how to set one up with Traefik (k3s default) and with Envoy Gateway.
 - **Provision TLS.** Use whatever cert-manager / external-secrets / pre-provisioned-Secret flow you already have. Wherever the Gateway terminates TLS, that's what users get.
-- **Auto-expose Helm / manifest templates.** Those bring their own routes (or none) — the operator can't infer the backend Service name from arbitrary YAML, so it stays out of the way even if `spec.expose` is set. This is enforced in `effectiveExpose()` (one place).
+- **Auto-route helm / manifest templates without an explicit backend.** Charts and raw YAML can declare any number of Services with arbitrary names — the operator can't infer which one to route to. The template creator must name it via `spec.expose.backendServiceName`. If that's missing on a helm or manifest template, `effectiveExpose()` returns nil and no route is provisioned (defence in depth against hand-written kubectl YAML that bypasses the API form's required-field check).
 - **Route raw TCP.** See above — workspace ↔ backing-service traffic stays in-cluster.
 
 The chart README covers three TLS strategies (pre-provisioned wildcard, cert-manager DNS-01, upstream TLS termination) end-to-end.

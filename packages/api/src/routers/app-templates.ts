@@ -9,6 +9,7 @@ import {
 } from "../k8s-constants";
 import { writeAudit } from "../lib/audit";
 import { k8sErrorToTRPC } from "../lib/k8s-errors";
+import { k8sName } from "../lib/k8s-names";
 
 interface AppTemplateObject {
   metadata: {
@@ -21,7 +22,7 @@ interface AppTemplateObject {
     displayName: string;
     description?: string;
     needsPassword?: boolean;
-    expose?: { httpPort?: number; path?: string };
+    expose?: { httpPort?: number; path?: string; backendServiceName?: string };
     source: {
       builtin?: { preset: string };
       fields?: {
@@ -103,6 +104,27 @@ function validateHelmValues(values: string): void {
   }
 }
 
+// Auto-exposure declared by the template creator. The CRD's ExposeSpec
+// allows backendServiceName at the type level; here we split it by source
+// type because builtin + fields create exactly one Service named after
+// the AppInstance (backendServiceName defaults to that), while helm /
+// manifest may create Services with arbitrary names — so the field is
+// required to disambiguate which one to route to.
+const exposeFieldsLike = z
+  .object({
+    httpPort: z.number().int().min(1).max(65535),
+    path: z.string().max(2048).optional(),
+  })
+  .optional();
+
+const exposeArbitraryBackend = z
+  .object({
+    httpPort: z.number().int().min(1).max(65535),
+    path: z.string().max(2048).optional(),
+    backendServiceName: k8sName("backendServiceName"),
+  })
+  .optional();
+
 // Built-in templates are seeded by the operator on startup
 // (apps/operator/cmd/seed.go) and intentionally not exposed as a manual
 // create option — there is no use case for duplicating a seeded one.
@@ -115,6 +137,7 @@ const createInput = z.discriminatedUnion("sourceType", [
     env: z.array(z.object({ name: z.string().max(256), value: z.string().max(8192) })).max(64).optional(),
     storage: z.string().max(32).optional(),
     resources: z.object({ cpu: z.string().max(32).optional(), memory: z.string().max(32).optional() }).optional(),
+    expose: exposeFieldsLike,
   }),
   z.object({
     ...commonFields,
@@ -123,11 +146,13 @@ const createInput = z.discriminatedUnion("sourceType", [
     chart: z.string().min(1, "Chart name is required").max(256),
     version: z.string().max(64).optional(),
     values: z.string().max(64 * 1024).optional(),
+    expose: exposeArbitraryBackend,
   }),
   z.object({
     ...commonFields,
     sourceType: z.literal("manifest"),
     inline: z.string().min(1, "Manifest YAML is required").max(256 * 1024),
+    expose: exposeArbitraryBackend,
   }),
 ]);
 
@@ -195,7 +220,18 @@ export const appTemplatesRouter = router({
       source = { manifest: { inline: input.inline } };
     }
 
-    const body = {
+    const body: {
+      apiVersion: string;
+      kind: string;
+      metadata: { name: string; annotations: Record<string, string> };
+      spec: {
+        displayName: string;
+        description?: string;
+        needsPassword: boolean;
+        source: Record<string, unknown>;
+        expose?: { httpPort: number; path?: string; backendServiceName?: string };
+      };
+    } = {
       apiVersion: `${APPTEMPLATE_GROUP}/${APPTEMPLATE_VERSION}`,
       kind: "AppTemplate",
       metadata: {
@@ -209,6 +245,15 @@ export const appTemplatesRouter = router({
         source,
       },
     };
+    if (input.expose) {
+      body.spec.expose = {
+        httpPort: input.expose.httpPort,
+        ...(input.expose.path ? { path: input.expose.path } : {}),
+        ...("backendServiceName" in input.expose && input.expose.backendServiceName
+          ? { backendServiceName: input.expose.backendServiceName }
+          : {}),
+      };
+    }
 
     try {
       await ctx.k8sCustomObjects.createClusterCustomObject(
@@ -224,7 +269,10 @@ export const appTemplatesRouter = router({
       userId: ctx.session.user.id,
       action: "template.create",
       resourceId: input.name,
-      metadata: { sourceType: input.sourceType },
+      metadata: {
+        sourceType: input.sourceType,
+        ...(input.expose ? { exposed: true, httpPort: input.expose.httpPort } : {}),
+      },
     });
     return { name: input.name };
   }),
@@ -267,6 +315,7 @@ export const appTemplatesRouter = router({
           fields: t.spec.source.fields ?? null,
           helm: t.spec.source.helm ?? null,
           manifest: t.spec.source.manifest ?? null,
+          expose: t.spec.expose ?? null,
           builtin: isBuiltin(t),
           createdBy: createdBy(t),
           exposesWebUi: exposesWebUi(t),

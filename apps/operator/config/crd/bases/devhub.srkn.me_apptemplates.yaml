@@ -64,6 +64,15 @@ spec:
                   reached from workspaces via in-cluster Service DNS.
                   When nil and source is builtin, the preset's default Expose applies.
                 properties:
+                  backendServiceName:
+                    description: |-
+                      BackendServiceName names the Service the HTTPRoute should forward to.
+                      For builtin and fields sources, leave empty — the operator creates
+                      exactly one Service named after the AppInstance and uses that by
+                      default. For helm and manifest sources this MUST be set, because the
+                      chart or YAML may create multiple Services with arbitrary names; the
+                      API enforces "set when source is helm/manifest" at create time.
+                    type: string
                   httpPort:
                     description: HttpPort is the Service port to route HTTP traffic
                       to.

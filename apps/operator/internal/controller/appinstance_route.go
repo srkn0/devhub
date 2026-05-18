@@ -19,17 +19,19 @@ import (
 // templates that shouldn't be auto-exposed:
 //   - TCP backing services stay ClusterIP-only by design (no expose declared
 //     and no preset default).
-//   - Helm and manifest templates bring their own routes (or none) — the
-//     operator can't infer the backend Service shape from arbitrary YAML, so
-//     it stays out of the way even if the template happens to set spec.expose.
+//   - Helm and manifest templates that declared spec.expose but didn't name
+//     a backendServiceName — without a concrete Service to point at, we
+//     can't build an HTTPRoute. The API rejects this combination at create
+//     time; defending again here keeps a hand-written kubectl YAML from
+//     wedging the reconcile.
 //
 // All "should we route?" logic lives here so reconcileHTTPRoute can rely on
 // a single nil-check.
 func effectiveExpose(tmpl *devhubv1alpha1.AppTemplate) *devhubv1alpha1.ExposeSpec {
-	if tmpl.Spec.Source.Helm != nil || tmpl.Spec.Source.Manifest != nil {
-		return nil
-	}
 	if tmpl.Spec.Expose != nil {
+		if (tmpl.Spec.Source.Helm != nil || tmpl.Spec.Source.Manifest != nil) && tmpl.Spec.Expose.BackendServiceName == "" {
+			return nil
+		}
 		return tmpl.Spec.Expose
 	}
 	if tmpl.Spec.Source.Builtin == nil {
@@ -78,12 +80,21 @@ func (r *AppInstanceReconciler) reconcileHTTPRoute(
 	// AppInstance keeps the bare instance name for both the K8s HTTPRoute
 	// metadata.name and the hostname-template key — users depend on the
 	// Service DNS shorthand (`psql -h postgres`), so we don't prefix here.
+	// The backend Service name defaults to the AppInstance name (builtin
+	// and fields sources create exactly one Service of that name); helm
+	// and manifest templates must override via spec.expose.backendServiceName
+	// because their charts/manifests may create Services with arbitrary
+	// names.
+	backendServiceName := expose.BackendServiceName
+	if backendServiceName == "" {
+		backendServiceName = instance.Name
+	}
 	desired, err := routing.BuildHTTPRoute(
 		r.Routing,
 		instance.Name, // routeName
 		instance.Name, // hostnameKey
 		instance.Namespace,
-		instance.Name, // backendRef Service name (matches the preset's Service)
+		backendServiceName,
 		*expose.HttpPort,
 		expose.Path,
 	)

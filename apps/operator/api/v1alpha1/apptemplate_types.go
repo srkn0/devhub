@@ -23,6 +23,13 @@ type ExposeSpec struct {
 	HttpPort *int32 `json:"httpPort"`
 	// Path is the optional HTTP path prefix (default "/").
 	Path string `json:"path,omitempty"`
+	// BackendServiceName names the Service the HTTPRoute should forward to.
+	// For builtin and fields sources, leave empty — the operator creates
+	// exactly one Service named after the AppInstance and uses that by
+	// default. For helm and manifest sources this MUST be set, because the
+	// chart or YAML may create multiple Services with arbitrary names; the
+	// API enforces "set when source is helm/manifest" at create time.
+	BackendServiceName string `json:"backendServiceName,omitempty"`
 }
 
 // AppTemplateSource is a tagged union: exactly one of the four source kinds

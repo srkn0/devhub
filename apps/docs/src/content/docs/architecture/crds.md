@@ -52,7 +52,12 @@ spec:
   displayName: "PostgreSQL"
   description: "Stable Postgres with persistent storage…"
   needsPassword: true
-  expose: { httpPort: 8222 }      # optional auto-exposure
+  expose:                          # optional auto-exposure via HTTPRoute
+    httpPort: 8222
+    path: /                        # optional, defaults to "/"
+    backendServiceName: my-app     # REQUIRED for helm + manifest;
+                                   # optional for builtin + fields (defaults
+                                   # to the AppInstance name)
   source:
     builtin:  { preset: postgres }   # OR
     fields:   { image, ports, env, storage, resources }   # OR

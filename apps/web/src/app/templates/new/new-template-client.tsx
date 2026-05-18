@@ -41,6 +41,16 @@ export default function NewTemplateClient() {
 
   const [manifestInline, setManifestInline] = useState("");
 
+  // Auto-exposure (HTTPRoute) opt-in. Two flavours:
+  //   - fields source: backend Service name defaults to the AppInstance name
+  //     (the operator creates exactly one Service of that name).
+  //   - helm / manifest sources: the chart or YAML may create Services with
+  //     arbitrary names, so the creator must name which one.
+  const [exposeEnabled, setExposeEnabled] = useState(false);
+  const [exposePort, setExposePort] = useState("");
+  const [exposePath, setExposePath] = useState("");
+  const [exposeBackend, setExposeBackend] = useState("");
+
   const createMutation = useMutation(
     trpc.appTemplate.create.mutationOptions({
       onSuccess: (r) => {
@@ -53,6 +63,14 @@ export default function NewTemplateClient() {
 
   function buildInput(): CreateInput {
     const common = { name, displayName, description: description || undefined, needsPassword };
+    const port = parseInt(exposePort, 10);
+    const exposeFields = exposeEnabled && port > 0
+      ? { httpPort: port, ...(exposePath ? { path: exposePath } : {}) }
+      : undefined;
+    const exposeBackended = exposeEnabled && port > 0 && exposeBackend
+      ? { httpPort: port, ...(exposePath ? { path: exposePath } : {}), backendServiceName: exposeBackend }
+      : undefined;
+
     if (sourceType === "fields") {
       const ports = portsStr
         .split(",")
@@ -78,6 +96,7 @@ export default function NewTemplateClient() {
         env: env.length ? env : undefined,
         storage: storage || undefined,
         resources: cpu || memory ? { cpu: cpu || undefined, memory: memory || undefined } : undefined,
+        expose: exposeFields,
       };
     }
     if (sourceType === "helm") {
@@ -88,14 +107,30 @@ export default function NewTemplateClient() {
         chart: helmChart,
         version: helmVersion || undefined,
         values: helmValues || undefined,
+        expose: exposeBackended,
       };
     }
-    return { ...common, sourceType: "manifest" as const, inline: manifestInline };
+    return {
+      ...common,
+      sourceType: "manifest" as const,
+      inline: manifestInline,
+      expose: exposeBackended,
+    };
   }
+
+  const exposePortNum = parseInt(exposePort, 10);
+  const exposeValid =
+    !exposeEnabled ||
+    (exposePortNum > 0 &&
+      exposePortNum <= 65535 &&
+      // backendServiceName is required for helm + manifest (the chart or YAML
+      // may create multiple Services; the operator needs to know which one).
+      (sourceType === "fields" || !!exposeBackend));
 
   const canSubmit =
     !!name &&
     !!displayName &&
+    exposeValid &&
     (sourceType === "fields"
       ? !!image
       : sourceType === "helm"
@@ -194,6 +229,56 @@ export default function NewTemplateClient() {
                 placeholder={"apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: my-app\n..."}
               />
             </Field>
+          )}
+        </div>
+      </DhCard>
+
+      <DhCard padding={18}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <Checkbox
+            checked={exposeEnabled}
+            onChange={setExposeEnabled}
+            label="Auto-expose via HTTPRoute"
+          />
+          <span style={{ fontSize: 11.5, color: "var(--fg-subtle)", marginTop: -4 }}>
+            Generates a Gateway-attached <code style={{ fontFamily: "var(--font-mono)" }}>HTTPRoute</code> for every
+            AppInstance created from this template. Uses the cluster's wildcard
+            hostname pattern (<code style={{ fontFamily: "var(--font-mono)" }}>{"<instance>-<env>.<baseDomain>"}</code>).
+            Leave off for TCP-only services that should stay in-cluster.
+          </span>
+          {exposeEnabled && (
+            <>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <Field label="HTTP port *" hint="The Service port to route traffic to.">
+                  <DhInput
+                    value={exposePort}
+                    onChange={setExposePort}
+                    placeholder="8080"
+                    mono
+                  />
+                </Field>
+                <Field label="Path" hint="Optional URL path prefix (default /).">
+                  <DhInput value={exposePath} onChange={setExposePath} placeholder="/" mono />
+                </Field>
+              </div>
+              {sourceType !== "fields" && (
+                <Field
+                  label="Backend Service name *"
+                  hint={
+                    sourceType === "helm"
+                      ? "Name of the Service the chart creates (e.g. release fullname). Required because Helm charts may render several Services."
+                      : "Name of the Service in your YAML to route to. Required because the raw manifest may declare several Services."
+                  }
+                >
+                  <DhInput
+                    value={exposeBackend}
+                    onChange={setExposeBackend}
+                    placeholder={sourceType === "helm" ? "my-release-kafka" : "my-app"}
+                    mono
+                  />
+                </Field>
+              )}
+            </>
           )}
         </div>
       </DhCard>
