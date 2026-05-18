@@ -7,7 +7,6 @@ import { Icon } from "@devhub/ui/components/icon";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { env } from "@devhub/env/web";
 import { trpc } from "@/utils/trpc";
 
 type Kind = "appInstance" | "workspace";
@@ -114,7 +113,7 @@ function StreamPane({ pod, container }: { pod: string; container: string }) {
 
     // Namespace is resolved server-side from the user's active org, so the
     // client only needs to identify the pod.
-    const url = `${env.NEXT_PUBLIC_SERVER_URL}/api/logs/${encodeURIComponent(pod)}?${params.toString()}`;
+    const url = `/api/logs/${encodeURIComponent(pod)}?${params.toString()}`;
 
     const es = new EventSource(url, { withCredentials: true });
     es.addEventListener("open", () => setStatus("streaming"));

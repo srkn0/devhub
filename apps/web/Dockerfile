@@ -14,8 +14,6 @@ RUN turbo prune --scope=web --docker
 FROM base AS installer
 WORKDIR /app
 
-ARG NEXT_PUBLIC_SERVER_URL
-
 COPY --from=builder /app/.gitignore .gitignore
 COPY --from=builder /app/out/json/ .
 COPY --from=builder /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
@@ -28,7 +26,6 @@ RUN pnpm install --frozen-lockfile
 COPY --from=builder /app/out/full/ .
 COPY --from=builder /app/turbo.json turbo.json
 
-RUN mkdir -p apps/web && echo "NEXT_PUBLIC_SERVER_URL=${NEXT_PUBLIC_SERVER_URL}" > apps/web/.env
 RUN turbo run build --filter=web...
  
 FROM base AS runner
