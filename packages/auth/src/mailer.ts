@@ -4,11 +4,14 @@
 // (and later by admin-triggered notifications). Singleton transport so we
 // don't open a new SMTP connection per send.
 //
-// Dev-mode contract: when SMTP_HOST is unset, `sendMail` logs the message to
-// stdout instead of opening a connection. That keeps `helm install` working
-// out of the box without forcing every demo'er to spin up a Mailpit. The
-// log line is structured enough that you can pipe it through any log tool
-// to grab e.g. password-reset tokens during local testing.
+// Dev/demo contract: when SMTP_HOST is unset, `sendMail` logs the message
+// (including any reset-URL with token) to stdout instead of opening a
+// connection. This is intentional and works in every NODE_ENV — devhub is
+// shipped as a portfolio + demo platform, and reviewers should be able to
+// exercise password-reset / email-change without standing up a Mailpit
+// or paying for an SMTP relay. The Helm chart NOTES surface this for
+// operators who do want real delivery: set SMTP_HOST + SMTP_FROM and the
+// fallback path is bypassed.
 
 import { env } from "@devhub/env/server";
 import nodemailer, { type Transporter } from "nodemailer";
@@ -53,17 +56,10 @@ export async function sendMail(msg: MailMessage): Promise<void> {
   const from = env.SMTP_FROM ?? "devhub <noreply@localhost>";
 
   if (!transport) {
-    // In production, refuse to log secrets-bearing bodies (password reset
-    // URLs etc.) to stdout. A misconfigured SMTP_HOST in prod should fail
-    // loud rather than silently leak the reset token to whatever scrapes
-    // container logs.
-    if (env.NODE_ENV === "production") {
-      throw new Error(
-        "[mailer] cannot deliver mail in production — SMTP_HOST is not configured. " +
-          "Set SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS or this message will be dropped.",
-      );
-    }
-    // Dev fallback: pretty-print so a developer scanning logs can find it.
+    // Demo fallback (see header comment): pretty-print so a reviewer poking
+    // at the deployed instance can grab password-reset URLs from container
+    // logs without setting up SMTP. Operators running real workloads should
+    // configure SMTP_HOST — the chart NOTES point at this.
     console.log("");
     console.log("[mailer] (no SMTP configured — logging instead)");
     console.log(`  from:    ${from}`);
