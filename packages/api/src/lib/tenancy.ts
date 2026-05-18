@@ -129,14 +129,27 @@ export async function enforceQuota(
   const version = isInstance ? APPINSTANCE_VERSION : WORKSPACE_VERSION;
   const plural = isInstance ? APPINSTANCE_PLURAL : WORKSPACE_PLURAL;
 
+  // Retry the LIST once on transient failure. A genuinely-flaky apiserver
+  // shouldn't block a legit create, but we won't silently let a denial of
+  // service against the LIST endpoint become a quota bypass either.
   let count = 0;
-  try {
-    const { body } = await k8s.listNamespacedCustomObject(group, version, namespace, plural);
-    count = ((body as { items?: unknown[] }).items ?? []).length;
-  } catch {
-    // If listing fails, fall through and let the create attempt surface the
-    // real error. We don't want a flaky list to block legitimate writes.
-    return;
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { body } = await k8s.listNamespacedCustomObject(group, version, namespace, plural);
+      count = ((body as { items?: unknown[] }).items ?? []).length;
+      lastErr = undefined;
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (lastErr !== undefined) {
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: `Failed to verify ${kind} quota for "${env.envName}" — refusing to create.`,
+      cause: lastErr,
+    });
   }
 
   if (count >= cap) {
