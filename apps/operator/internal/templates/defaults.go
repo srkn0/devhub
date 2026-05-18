@@ -124,10 +124,18 @@ func ApplyPresetHardening(objs []client.Object, preset string) {
 	}
 }
 
-// ApplyBaselineHardening applies only the safe-everywhere container/pod
-// security context (no resource requests, no probes). Used for the `fields`
-// source (custom user image) and workspace deployments where we can't safely
-// assume health endpoints or memory profile.
+// ApplyBaselineHardening applies the safe-everywhere container/pod
+// security context AND per-container fallback Resources (small profile)
+// for any cpu/memory not already set by the caller.
+//
+// The Resources fallback is load-bearing for DeveloperEnvironment tenants:
+// the per-namespace ResourceQuota declares Hard caps on limits.cpu /
+// limits.memory, so every container admitted into a tenant namespace must
+// have both limits set. Without these defaults a `fields` AppTemplate that
+// omits Resources (or only sets CPU) silently fails admission.
+//
+// applyResources is per-resource-type: a caller that set CPU but not
+// memory still gets the memory default filled in.
 func ApplyBaselineHardening(objs []client.Object) {
 	for _, obj := range objs {
 		dep, ok := obj.(*appsv1.Deployment)
@@ -135,6 +143,9 @@ func ApplyBaselineHardening(objs []client.Object) {
 			continue
 		}
 		hardenPodSpec(&dep.Spec.Template.Spec)
+		for i := range dep.Spec.Template.Spec.Containers {
+			applyResources(&dep.Spec.Template.Spec.Containers[i], smallResources)
+		}
 	}
 }
 
@@ -172,12 +183,26 @@ func hardenContainer(c *corev1.Container) {
 	}
 }
 
+// applyResources fills in per-resource-type defaults: any ResourceName
+// (cpu, memory, ...) already present on the container is left untouched.
+// This preserves explicit user values while ensuring the quota-required
+// fields (limits.cpu, limits.memory) are always set.
 func applyResources(c *corev1.Container, r corev1.ResourceRequirements) {
-	if len(c.Resources.Requests) == 0 && len(r.Requests) > 0 {
-		c.Resources.Requests = r.Requests.DeepCopy()
+	if len(r.Requests) > 0 && c.Resources.Requests == nil {
+		c.Resources.Requests = corev1.ResourceList{}
 	}
-	if len(c.Resources.Limits) == 0 && len(r.Limits) > 0 {
-		c.Resources.Limits = r.Limits.DeepCopy()
+	for k, v := range r.Requests {
+		if _, exists := c.Resources.Requests[k]; !exists {
+			c.Resources.Requests[k] = v.DeepCopy()
+		}
+	}
+	if len(r.Limits) > 0 && c.Resources.Limits == nil {
+		c.Resources.Limits = corev1.ResourceList{}
+	}
+	for k, v := range r.Limits {
+		if _, exists := c.Resources.Limits[k]; !exists {
+			c.Resources.Limits[k] = v.DeepCopy()
+		}
 	}
 }
 
