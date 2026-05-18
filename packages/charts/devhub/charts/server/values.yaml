@@ -27,14 +27,11 @@ config:
   # Leave betterAuthSecret empty to auto-generate a 48-char random value.
   # The generated value is preserved across `helm upgrade` via lookup.
   betterAuthSecret: ""
-  # Defaults assume the out-of-the-box port-forward setup:
-  #   server (this) on http://localhost:3000
-  #   web         on http://localhost:3001
-  # betterAuthUrl is the server's public URL (used in auth callback URLs);
-  # corsOrigin is the web origin the server accepts requests from.
-  # Override both for any real Gateway / Ingress deploy.
-  betterAuthUrl: "http://localhost:3000"
-  corsOrigin: "http://localhost:3001"
+  # betterAuthUrl is the user-facing URL of the WEB app (used by BetterAuth
+  # for OAuth callbacks and password-reset links). With the same-origin
+  # architecture (web rewrites /api/* and /trpc/* to server in-cluster),
+  # the server itself never serves users directly.
+  betterAuthUrl: "http://localhost:3001"
 
   existingSecret:
     enabled: false
@@ -42,7 +39,6 @@ config:
     databaseUrlKey: DATABASE_URL
     betterAuthSecretKey: BETTER_AUTH_SECRET
     betterAuthUrlKey: BETTER_AUTH_URL
-    corsOriginKey: CORS_ORIGIN
 
 # SMTP for transactional email (password reset, future admin notifications).
 # Leave smtp.host empty and the server logs every outbound message to stdout

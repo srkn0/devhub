@@ -42,10 +42,8 @@ To reach the UI, either:
         kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-web 3001:{{ .Values.web.service.port }}
         open http://localhost:3001
 
-(server.config.betterAuthUrl should reflect the user-facing URL of the web
-app — that's what BetterAuth uses for OAuth callbacks and password-reset
-links. server.config.corsOrigin is unused in the default same-origin setup
-but stays in place so direct API consumers, if any, can be allow-listed.)
+(server.config.betterAuthUrl must be the user-facing URL of the web app —
+BetterAuth uses it for OAuth callbacks and password-reset links.)
 
 {{- if .Values.operator.enabled }}
 
@@ -78,7 +76,6 @@ SERVER
       {{ .Values.server.config.existingSecret.databaseUrlKey }}
       {{ .Values.server.config.existingSecret.betterAuthSecretKey }}
       {{ .Values.server.config.existingSecret.betterAuthUrlKey }}
-      {{ .Values.server.config.existingSecret.corsOriginKey }}
 {{- else }}
   Env loaded from chart-managed Secret: {{ .Release.Name }}-server-config
     (populated from server.config.* inline values)

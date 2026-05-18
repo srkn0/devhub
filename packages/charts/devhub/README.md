@@ -134,8 +134,7 @@ helm upgrade --install devhub packages/charts/devhub \
   --set 'operator.routing.http.parentRefs[0].name=traefik-gateway' \
   --set 'operator.routing.http.parentRefs[0].namespace=traefik' \
   --set 'operator.routing.http.parentRefs[0].sectionName=https' \
-  --set server.config.betterAuthUrl=https://devhub.apps.example.com \
-  --set server.config.corsOrigin=https://devhub.apps.example.com
+  --set server.config.betterAuthUrl=https://devhub.apps.example.com
 ```
 
 ### Database

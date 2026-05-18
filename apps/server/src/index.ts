@@ -6,13 +6,11 @@ import { resolveTenant, TenantError } from "@devhub/api/lib/tenancy";
 import { k8sAppsV1, k8sCustomObjects, k8sCoreV1, k8sLog } from "./k8s";
 import { auth } from "@devhub/auth";
 import { getActiveOrgId } from "@devhub/auth/types";
-import { env } from "@devhub/env/server";
 import { trpcServer } from "@hono/trpc-server";
 import { initLogger } from "evlog";
 import { createAuthMiddleware, type BetterAuthInstance } from "evlog/better-auth";
 import { evlog, type EvlogVariables } from "evlog/hono";
 import { Hono } from "hono";
-import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { serve } from "@hono/node-server";
 import { Writable } from "node:stream";
@@ -33,16 +31,6 @@ app.use("*", async (c, next) => {
   await identifyUser(c.get("log"), c.req.raw.headers, c.req.path);
   await next();
 });
-
-app.use(
-  "/*",
-  cors({
-    origin: env.CORS_ORIGIN,
-    allowMethods: ["GET", "POST", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization"],
-    credentials: true,
-  }),
-);
 
 app.on(["POST", "GET"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 

@@ -138,12 +138,11 @@ server:
     databaseUrl: ""
     # Leave empty to auto-generate (preserved across upgrades via lookup).
     betterAuthSecret: ""
-    # Defaults assume the out-of-the-box port-forward setup:
-    #   server on http://localhost:3000  (port-forward svc/<release>-server 3000:3000)
-    #   web    on http://localhost:3001  (port-forward svc/<release>-web    3001:3000)
-    # Override both for any real Gateway / Ingress deploy.
-    betterAuthUrl: "http://localhost:3000"
-    corsOrigin: "http://localhost:3001"
+    # betterAuthUrl is the user-facing URL of the WEB app — BetterAuth uses
+    # it for OAuth callback URLs and password-reset links. Same-origin
+    # rewrites mean the server never serves users directly; only web does.
+    # Default is the port-forward URL (kubectl port-forward svc/<release>-web 3001:3000).
+    betterAuthUrl: "http://localhost:3001"
 
     ## Use an existing Secret instead of the inline values above.
     existingSecret:
@@ -152,7 +151,6 @@ server:
       databaseUrlKey: DATABASE_URL
       betterAuthSecretKey: BETTER_AUTH_SECRET
       betterAuthUrlKey: BETTER_AUTH_URL
-      corsOriginKey: CORS_ORIGIN
 
   # SMTP for transactional email (password reset, future admin notifications).
   # Leave smtp.host empty and the server logs every outbound message to stdout

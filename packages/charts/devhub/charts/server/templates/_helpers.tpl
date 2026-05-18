@@ -58,7 +58,7 @@ initContainer and the main server container.
 
 Three branches:
   • existingSecret.enabled  — slurp the user's Secret (every env from there)
-  • bundled DB              — slurp BETTER_AUTH_* / CORS_ORIGIN from
+  • bundled DB              — slurp BETTER_AUTH_* from
                               chart-managed <release>-server-config AND
                               slurp DATABASE_URL from the umbrella's
                               <release>-postgres Secret

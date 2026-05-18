@@ -37,7 +37,7 @@ export function createAuth() {
     database: prismaAdapter(prisma, {
       provider: "postgresql",
     }),
-    trustedOrigins: [env.CORS_ORIGIN, env.BETTER_AUTH_URL],
+    trustedOrigins: [env.BETTER_AUTH_URL],
     emailAndPassword: {
       enabled: true,
       // BetterAuth invokes this when authClient.requestPasswordReset() is
