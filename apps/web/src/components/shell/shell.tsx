@@ -13,15 +13,32 @@ import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 
 // Routes rendered without the app shell.
-const BARE_ROUTES = ["/login"];
+const BARE_ROUTES = ["/login", "/forgot-password", "/reset-password"];
 
+// Shell wraps every page (it's mounted in app/layout.tsx). Split into an
+// outer gate (cheap: just usePathname + useSession to decide whether to
+// render the chrome) and an inner ShelledLayout that owns the env list +
+// drawer state. The inner only mounts on authenticated, non-bare routes,
+// so /login + /forgot-password don't pay for environment.list, useIsNarrow,
+// useEffect-on-path-change, or any of the shell layout work.
 export function Shell({ children }: { children: ReactNode }) {
+  const pathname = usePathname() || "/";
+  const { data: session } = authClient.useSession();
+
+  const isBare = BARE_ROUTES.some((r) => pathname === r || pathname.startsWith(`${r}/`));
+  if (isBare || !session?.user) {
+    return <>{children}</>;
+  }
+
+  return <ShelledLayout>{children}</ShelledLayout>;
+}
+
+function ShelledLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname() || "/";
   const { data: session } = authClient.useSession();
   const activeOrgId = session?.session?.activeOrganizationId;
   const { data: envs } = useQuery({
     ...trpc.environment.list.queryOptions(),
-    enabled: !!session?.user,
   });
   const activeEnvName = envs?.find((e) => e.orgId === activeOrgId)?.name ?? null;
   const isNarrow = useIsNarrow();
@@ -31,12 +48,6 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     setDrawerOpen(false);
   }, [pathname]);
-
-  const isBare = BARE_ROUTES.some((r) => pathname === r || pathname.startsWith(`${r}/`));
-
-  if (isBare || !session?.user) {
-    return <>{children}</>;
-  }
 
   const sidebarVisible = !isNarrow || drawerOpen;
 
