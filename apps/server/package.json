@@ -22,6 +22,7 @@
     "dotenv": "catalog:",
     "evlog": "catalog:",
     "hono": "catalog:",
+    "prisma": "^7.7.0",
     "zod": "catalog:"
   },
   "devDependencies": {

@@ -316,11 +316,12 @@ jobs:
             echo "default render unexpectedly contains Ingress"; exit 1; }
           echo "Renders OK."
 
-      # On tag pushes, override Chart.yaml's version + appVersion to match
-      # the git tag — that's the source of truth for releases, and image
-      # tags in deployment templates default to .Chart.AppVersion. On every
-      # other event the version stays at whatever Chart.yaml currently
-      # carries (so the artifact tracks development state).
+      # On tag pushes, override every chart's version + appVersion to match
+      # the git tag — both the umbrella AND each subchart. Image tags in
+      # the deployment templates default to .Chart.AppVersion, and inside
+      # a subchart context that resolves to the subchart's own Chart.yaml.
+      # `helm package --app-version` only edits the umbrella, so subcharts
+      # have to be patched in place before packaging.
       - name: Package chart
         id: package
         run: |
@@ -331,6 +332,10 @@ jobs:
             VERSION="${VERSION#v}"
             PACKAGE_FLAGS="--version ${VERSION} --app-version ${VERSION}"
             echo "Tag release: setting chart version + appVersion to ${VERSION}"
+            for subchart in packages/charts/devhub/charts/*/Chart.yaml; do
+              echo "  Patching ${subchart}"
+              sed -i -E "s/^appVersion: .*/appVersion: \"${VERSION}\"/" "${subchart}"
+            done
           fi
           helm package packages/charts/devhub --destination dist ${PACKAGE_FLAGS}
           CHART_TGZ=$(ls dist/devhub-*.tgz | head -1)
