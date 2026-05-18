@@ -3,6 +3,7 @@ package routing
 import (
 	"fmt"
 	"os"
+	"text/template"
 
 	"sigs.k8s.io/yaml"
 )
@@ -13,6 +14,10 @@ type Config struct {
 	BaseDomain       string      `json:"baseDomain"`
 	HostnameTemplate string      `json:"hostnameTemplate"`
 	HTTP             *HTTPConfig `json:"http,omitempty"`
+
+	// hostnameTmpl is parsed once at Load() time. RenderHostname uses it for
+	// every call so we don't re-parse the same template per reconcile.
+	hostnameTmpl *template.Template
 }
 
 type HTTPConfig struct {
@@ -41,6 +46,11 @@ func Load(path string) (*Config, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
+	tmpl, err := template.New("hostname").Option("missingkey=error").Parse(cfg.HostnameTemplate)
+	if err != nil {
+		return nil, fmt.Errorf("parse hostname template: %w", err)
+	}
+	cfg.hostnameTmpl = tmpl
 	return &cfg, nil
 }
 

@@ -3,7 +3,6 @@ package routing
 import (
 	"fmt"
 	"strings"
-	"text/template"
 )
 
 type hostnameVars struct {
@@ -12,14 +11,15 @@ type hostnameVars struct {
 	BaseDomain string
 }
 
-// RenderHostname evaluates Config.HostnameTemplate with the given name and namespace.
+// RenderHostname evaluates Config.HostnameTemplate with the given name and
+// namespace. Uses the *template.Template parsed once in Load() — re-parsing
+// per reconcile is unnecessary work given templates never change at runtime.
 func (c *Config) RenderHostname(name, namespace string) (string, error) {
-	tmpl, err := template.New("hostname").Option("missingkey=error").Parse(c.HostnameTemplate)
-	if err != nil {
-		return "", fmt.Errorf("parse hostname template: %w", err)
+	if c.hostnameTmpl == nil {
+		return "", fmt.Errorf("hostname template not parsed; was the Config built via routing.Load?")
 	}
 	var sb strings.Builder
-	if err := tmpl.Execute(&sb, hostnameVars{
+	if err := c.hostnameTmpl.Execute(&sb, hostnameVars{
 		Name:       name,
 		Namespace:  namespace,
 		BaseDomain: c.BaseDomain,
