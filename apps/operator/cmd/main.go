@@ -17,6 +17,7 @@ limitations under the License.
 package main
 
 import (
+	"flag"
 	"os"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
@@ -49,7 +50,11 @@ func init() {
 }
 
 func main() {
-	opts, zapOpts := parseFlags()
+	opts, zapOpts, err := parseFlags(flag.CommandLine, os.Args[1:])
+	if err != nil {
+		// flag.ContinueOnError prints the error itself; just bail.
+		os.Exit(2)
+	}
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(zapOpts)))
 
 	routingCfg, err := loadRoutingConfig(opts.routingConfigPath)

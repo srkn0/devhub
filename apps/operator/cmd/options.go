@@ -32,41 +32,45 @@ type runtimeOpts struct {
 	webhookCertPath, webhookCertName, webhookCertKey string
 }
 
-// parseFlags wires up flags, binds zap options, and parses. Returns the
-// parsed opts plus the zap options (which the caller passes to zap.New).
-func parseFlags() (runtimeOpts, *zap.Options) {
+// parseFlags wires up flags, binds zap options, and parses. Takes the
+// FlagSet + args explicitly (rather than touching the package-level
+// flag.CommandLine + os.Args) so a unit test can drive a fresh FlagSet
+// without inheriting state from other tests.
+func parseFlags(fs *flag.FlagSet, args []string) (runtimeOpts, *zap.Options, error) {
 	var o runtimeOpts
-	flag.StringVar(&o.metricsAddr, "metrics-bind-address", "0",
+	fs.StringVar(&o.metricsAddr, "metrics-bind-address", "0",
 		"The address the metrics endpoint binds to. "+
 			"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
-	flag.StringVar(&o.probeAddr, "health-probe-bind-address", ":8081",
+	fs.StringVar(&o.probeAddr, "health-probe-bind-address", ":8081",
 		"The address the probe endpoint binds to.")
-	flag.StringVar(&o.routingConfigPath, "routing-config", "",
+	fs.StringVar(&o.routingConfigPath, "routing-config", "",
 		"Path to the routing config YAML file. When empty, auto-exposure via Gateway API is disabled.")
-	flag.BoolVar(&o.enableLeaderElection, "leader-elect", false,
+	fs.BoolVar(&o.enableLeaderElection, "leader-elect", false,
 		"Enable leader election for controller manager. "+
 			"Enabling this will ensure there is only one active controller manager.")
-	flag.BoolVar(&o.secureMetrics, "metrics-secure", true,
+	fs.BoolVar(&o.secureMetrics, "metrics-secure", true,
 		"If set, the metrics endpoint is served securely via HTTPS. Use --metrics-secure=false to use HTTP instead.")
-	flag.StringVar(&o.webhookCertPath, "webhook-cert-path", "",
+	fs.StringVar(&o.webhookCertPath, "webhook-cert-path", "",
 		"The directory that contains the webhook certificate.")
-	flag.StringVar(&o.webhookCertName, "webhook-cert-name", "tls.crt",
+	fs.StringVar(&o.webhookCertName, "webhook-cert-name", "tls.crt",
 		"The name of the webhook certificate file.")
-	flag.StringVar(&o.webhookCertKey, "webhook-cert-key", "tls.key",
+	fs.StringVar(&o.webhookCertKey, "webhook-cert-key", "tls.key",
 		"The name of the webhook key file.")
-	flag.StringVar(&o.metricsCertPath, "metrics-cert-path", "",
+	fs.StringVar(&o.metricsCertPath, "metrics-cert-path", "",
 		"The directory that contains the metrics server certificate.")
-	flag.StringVar(&o.metricsCertName, "metrics-cert-name", "tls.crt",
+	fs.StringVar(&o.metricsCertName, "metrics-cert-name", "tls.crt",
 		"The name of the metrics server certificate file.")
-	flag.StringVar(&o.metricsCertKey, "metrics-cert-key", "tls.key",
+	fs.StringVar(&o.metricsCertKey, "metrics-cert-key", "tls.key",
 		"The name of the metrics server key file.")
-	flag.BoolVar(&o.enableHTTP2, "enable-http2", false,
+	fs.BoolVar(&o.enableHTTP2, "enable-http2", false,
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers.")
 
 	zapOpts := &zap.Options{Development: true}
-	zapOpts.BindFlags(flag.CommandLine)
-	flag.Parse()
-	return o, zapOpts
+	zapOpts.BindFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return runtimeOpts{}, nil, err
+	}
+	return o, zapOpts, nil
 }
 
 // loadRoutingConfig returns nil when no path was supplied (auto-exposure is
