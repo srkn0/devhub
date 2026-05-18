@@ -1,7 +1,7 @@
 import { authClient } from "./auth-client";
 
 /** The shape better-auth/react returns from useSession / getSession. */
-type Session = NonNullable<Awaited<ReturnType<typeof authClient.getSession>>["data"]>;
+export type Session = NonNullable<Awaited<ReturnType<typeof authClient.getSession>>["data"]>;
 
 /**
  * Reads `session.activeOrganizationId` while keeping the lone `as` cast

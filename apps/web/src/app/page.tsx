@@ -1,21 +1,11 @@
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { authClient } from "@/lib/auth-client";
+import { getServerSession } from "@/lib/session-server";
 
 import { Dashboard } from "./dashboard";
 
 export default async function Home() {
-  const session = await authClient.getSession({
-    fetchOptions: {
-      headers: await headers(),
-      throw: true,
-    },
-  });
-
-  if (!session?.user) {
-    redirect("/login");
-  }
-
+  const session = await getServerSession();
+  if (!session?.user) redirect("/login");
   return <Dashboard />;
 }

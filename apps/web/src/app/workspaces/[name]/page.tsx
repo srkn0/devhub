@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { authClient } from "@/lib/auth-client";
-import { getActiveOrgId } from "@/lib/session";
+import { getActiveOrgId, getServerSession } from "@/lib/session-server";
 
 import WorkspaceDetailClient from "./workspace-detail-client";
 
@@ -13,9 +11,7 @@ export async function generateMetadata({ params }: { params: Promise<{ name: str
 }
 
 export default async function WorkspaceDetailPage({ params }: { params: Promise<{ name: string }> }) {
-  const session = await authClient.getSession({
-    fetchOptions: { headers: await headers(), throw: true },
-  });
+  const session = await getServerSession();
   if (!session?.user) redirect("/login");
   const activeOrgId = getActiveOrgId(session);
   if (!activeOrgId) redirect("/onboarding");

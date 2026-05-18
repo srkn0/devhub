@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { authClient } from "@/lib/auth-client";
-import { getActiveOrgId } from "@/lib/session";
+import { getActiveOrgId, getServerSession } from "@/lib/session-server";
 
 import InstanceDetailClient from "./instance-detail-client";
 
@@ -17,9 +15,7 @@ export async function generateMetadata({ params }: InstanceDetailPageProps): Pro
 }
 
 export default async function InstanceDetailPage({ params }: InstanceDetailPageProps) {
-  const session = await authClient.getSession({
-    fetchOptions: { headers: await headers(), throw: true },
-  });
+  const session = await getServerSession();
   if (!session?.user) redirect("/login");
   const activeOrgId = getActiveOrgId(session);
   if (!activeOrgId) redirect("/onboarding");

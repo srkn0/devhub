@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { authClient } from "@/lib/auth-client";
+import { getServerSession } from "@/lib/session-server";
 
 import EnvironmentDetailClient from "./environment-detail-client";
 
@@ -12,9 +11,7 @@ export async function generateMetadata({ params }: { params: Promise<{ name: str
 }
 
 export default async function EnvironmentDetailPage({ params }: { params: Promise<{ name: string }> }) {
-  const session = await authClient.getSession({
-    fetchOptions: { headers: await headers(), throw: true },
-  });
+  const session = await getServerSession();
   if (!session?.user) redirect("/login");
   const { name } = await params;
   return <EnvironmentDetailClient name={name} />;
