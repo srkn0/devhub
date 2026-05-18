@@ -294,36 +294,64 @@ export const appTemplatesRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id;
-      const patch: { spec: Record<string, unknown> } = { spec: {} };
-      if (input.displayName !== undefined) patch.spec.displayName = input.displayName;
-      if (input.description !== undefined) patch.spec.description = input.description;
-      if (input.needsPassword !== undefined) patch.spec.needsPassword = input.needsPassword;
-      if (Object.keys(patch.spec).length === 0) {
+      const ops: Array<{ op: string; path: string; value: unknown }> = [];
+      if (input.displayName !== undefined) ops.push({ op: "add", path: "/spec/displayName", value: input.displayName });
+      if (input.description !== undefined) ops.push({ op: "add", path: "/spec/description", value: input.description });
+      if (input.needsPassword !== undefined) ops.push({ op: "add", path: "/spec/needsPassword", value: input.needsPassword });
+      if (ops.length === 0) {
         return { name: input.name, updated: false as const };
       }
+
+      // Optimistic concurrency: fetch current resourceVersion, prepend a
+      // JSON Patch `test` op that fails-fast (409 Conflict) if anyone else
+      // mutated the template between our read and write. Surfaces as a
+      // TRPCError code: CONFLICT — the UI should reload the form rather
+      // than silently overwrite a concurrent admin edit.
+      let resourceVersion: string;
+      try {
+        const { body: current } = await ctx.k8sCustomObjects.getClusterCustomObject(
+          APPTEMPLATE_GROUP,
+          APPTEMPLATE_VERSION,
+          APPTEMPLATE_PLURAL,
+          input.name,
+        );
+        resourceVersion = (current as { metadata: { resourceVersion: string } }).metadata.resourceVersion;
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to read AppTemplate",
+          notFoundMessage: "AppTemplate not found",
+        });
+      }
+
+      const jsonPatch = [
+        { op: "test", path: "/metadata/resourceVersion", value: resourceVersion },
+        ...ops,
+      ];
+
       try {
         await ctx.k8sCustomObjects.patchClusterCustomObject(
           APPTEMPLATE_GROUP,
           APPTEMPLATE_VERSION,
           APPTEMPLATE_PLURAL,
           input.name,
-          patch,
+          jsonPatch,
           undefined,
           undefined,
           undefined,
-          { headers: { "Content-Type": "application/merge-patch+json" } },
+          { headers: { "Content-Type": "application/json-patch+json" } },
         );
       } catch (err) {
         throw k8sErrorToTRPC(err, {
           fallback: "Failed to update AppTemplate",
           notFoundMessage: "AppTemplate not found",
+          alreadyExistsMessage: "AppTemplate was modified concurrently — reload and try again",
         });
       }
       await writeAudit({
         userId,
         action: "template.update",
         resourceId: input.name,
-        metadata: patch.spec,
+        metadata: Object.fromEntries(ops.map((o) => [o.path.replace("/spec/", ""), o.value])),
       });
       return { name: input.name, updated: true as const };
     }),
