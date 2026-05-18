@@ -52,13 +52,19 @@ var _ = Describe("Workspace Controller", func() {
 
 	var (
 		ctx        context.Context
-		key        types.NamespacedName
+		key        types.NamespacedName // Workspace CR — unprefixed
+		depKey     types.NamespacedName // owned Deployment — prefixed (ws-…)
+		svcKey     types.NamespacedName // owned Service — prefixed
+		pvcKey     types.NamespacedName // owned PVC — prefixed + -config suffix
 		reconciler *WorkspaceReconciler
 	)
 
 	BeforeEach(func() {
 		ctx = context.Background()
 		key = types.NamespacedName{Name: resourceName, Namespace: namespace}
+		depKey = types.NamespacedName{Name: workspaceDeploymentName(resourceName), Namespace: namespace}
+		svcKey = types.NamespacedName{Name: workspaceServiceName(resourceName), Namespace: namespace}
+		pvcKey = types.NamespacedName{Name: workspacePVCName(resourceName), Namespace: namespace}
 		reconciler = &WorkspaceReconciler{
 			Client:   k8sClient,
 			Scheme:   k8sClient.Scheme(),
@@ -84,9 +90,9 @@ var _ = Describe("Workspace Controller", func() {
 			_ = k8sClient.Delete(ctx, ws)
 		}
 		// Best-effort cleanup of owned resources; envtest doesn't run GC.
-		_ = k8sClient.Delete(ctx, &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: resourceName, Namespace: namespace}})
-		_ = k8sClient.Delete(ctx, &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: resourceName, Namespace: namespace}})
-		_ = k8sClient.Delete(ctx, &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: resourceName + "-config", Namespace: namespace}})
+		_ = k8sClient.Delete(ctx, &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: depKey.Name, Namespace: namespace}})
+		_ = k8sClient.Delete(ctx, &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: svcKey.Name, Namespace: namespace}})
+		_ = k8sClient.Delete(ctx, &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: pvcKey.Name, Namespace: namespace}})
 	})
 
 	It("provisions Deployment, Service, and PVC for a new Workspace", func() {
@@ -94,19 +100,19 @@ var _ = Describe("Workspace Controller", func() {
 
 		By("checking the Deployment exists")
 		dep := &appsv1.Deployment{}
-		Expect(k8sClient.Get(ctx, key, dep)).To(Succeed())
+		Expect(k8sClient.Get(ctx, depKey, dep)).To(Succeed())
 		Expect(dep.Spec.Template.Spec.Containers).To(HaveLen(1))
 		Expect(dep.Spec.Template.Spec.Containers[0].Image).To(Equal("linuxserver/code-server"))
 
 		By("checking the Service exists with port 8443")
 		svc := &corev1.Service{}
-		Expect(k8sClient.Get(ctx, key, svc)).To(Succeed())
+		Expect(k8sClient.Get(ctx, svcKey, svc)).To(Succeed())
 		Expect(svc.Spec.Ports).To(HaveLen(1))
 		Expect(svc.Spec.Ports[0].Port).To(Equal(int32(8443)))
 
 		By("checking the PVC exists")
 		pvc := &corev1.PersistentVolumeClaim{}
-		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: resourceName + "-config", Namespace: namespace}, pvc)).To(Succeed())
+		Expect(k8sClient.Get(ctx, pvcKey, pvc)).To(Succeed())
 	})
 
 	It("adds the finalizer on first reconcile", func() {
@@ -148,13 +154,13 @@ var _ = Describe("Workspace Controller", func() {
 		Expect(driveReconcile(reconciler, ctx, key)).To(Succeed())
 
 		dep := &appsv1.Deployment{}
-		Expect(k8sClient.Get(ctx, key, dep)).To(Succeed())
+		Expect(k8sClient.Get(ctx, depKey, dep)).To(Succeed())
 		rvBefore := dep.ResourceVersion
 
 		// Run another full reconcile pass without changing anything.
 		Expect(driveReconcile(reconciler, ctx, key)).To(Succeed())
 
-		Expect(k8sClient.Get(ctx, key, dep)).To(Succeed())
+		Expect(k8sClient.Get(ctx, depKey, dep)).To(Succeed())
 		Expect(dep.ResourceVersion).To(Equal(rvBefore),
 			"Deployment should not have been modified by a no-op reconcile (was: %s → %s)",
 			rvBefore, dep.ResourceVersion)
@@ -183,7 +189,7 @@ var _ = Describe("Workspace Controller", func() {
 		// Bump the owned Deployment's status.ReadyReplicas to simulate the
 		// pod being ready (envtest doesn't actually run pods).
 		dep := &appsv1.Deployment{}
-		Expect(k8sClient.Get(ctx, key, dep)).To(Succeed())
+		Expect(k8sClient.Get(ctx, depKey, dep)).To(Succeed())
 		dep.Status.ReadyReplicas = 1
 		dep.Status.Replicas = 1
 		Expect(k8sClient.Status().Update(ctx, dep)).To(Succeed())
