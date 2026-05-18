@@ -66,27 +66,44 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
-	// Fetch the template up front — deletion needs it (to decide whether to
-	// run HelmUninstall). Template being gone is a recoverable state.
+	// Deletion path — fetch the template (best-effort; it may already be gone
+	// and that's a recoverable state) and run finalize. Doing this BEFORE the
+	// non-deletion finalizer-add ensures a delete during a transient template
+	// Get error still gets a chance to finalize on the retry.
+	if !instance.DeletionTimestamp.IsZero() {
+		tmpl := &devhubv1alpha1.AppTemplate{}
+		templateMissing := false
+		if err := r.Get(ctx, types.NamespacedName{Name: instance.Spec.TemplateRef}, tmpl); err != nil {
+			if apierrors.IsNotFound(err) {
+				templateMissing = true
+			} else {
+				return ctrl.Result{}, err
+			}
+		}
+		return r.finalize(ctx, instance, tmpl, templateMissing)
+	}
+
+	// Add finalizer BEFORE the template Get below. A transient template-read
+	// failure used to short-circuit the reconcile while the finalizer was
+	// still absent — if the user then deleted the AppInstance, finalize()
+	// would find no finalizer and skip Helm uninstall.
+	//
+	// See workspace_controller.go for why this doesn't return early — short
+	// version: GenerationChangedPredicate filters the watch event triggered
+	// by a finalizer-only Update.
+	if controllerutil.AddFinalizer(instance, appInstanceFinalizer) {
+		if err := r.Update(ctx, instance); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+
+	// Template fetch for the create/update path.
 	tmpl := &devhubv1alpha1.AppTemplate{}
 	templateMissing := false
 	if err := r.Get(ctx, types.NamespacedName{Name: instance.Spec.TemplateRef}, tmpl); err != nil {
 		if apierrors.IsNotFound(err) {
 			templateMissing = true
 		} else {
-			return ctrl.Result{}, err
-		}
-	}
-
-	if !instance.DeletionTimestamp.IsZero() {
-		return r.finalize(ctx, instance, tmpl, templateMissing)
-	}
-
-	// See workspace_controller.go for why this doesn't return early — short
-	// version: GenerationChangedPredicate filters the watch event triggered
-	// by a finalizer-only Update.
-	if controllerutil.AddFinalizer(instance, appInstanceFinalizer) {
-		if err := r.Update(ctx, instance); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -121,7 +138,7 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	}
 
 	expose := effectiveExpose(tmpl)
-	if err := r.reconcileHTTPRoute(ctx, instance, tmpl, expose); err != nil {
+	if err := r.reconcileHTTPRoute(ctx, instance, expose); err != nil {
 		// Route failure shouldn't mask deployment readiness — the condition is
 		// already set inside reconcileHTTPRoute. Return the error so the manager
 		// retries with backoff. Preserve any pending requeue (e.g. Helm pending).

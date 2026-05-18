@@ -51,8 +51,9 @@ func workspaceRouteName(wsName string) string      { return workspaceResourcePre
 //
 // Always-set limits matter: DeveloperEnvironment's ResourceQuota declares
 // hard caps on limits.cpu and limits.memory, so a pod without per-container
-// limits is rejected at admission. Defaults assume a "normal" dev workspace.
-func containerResources(spec devhubv1alpha1.Resources, defaultCPU, defaultMem string) corev1.ResourceRequirements {
+// limits is rejected at admission. Callers pass the request profile so a
+// future "big" workspace type can ask for more than the workspace baseline.
+func containerResources(spec devhubv1alpha1.Resources, defaultCPU, defaultMem, requestCPU, requestMem string) corev1.ResourceRequirements {
 	cpu := spec.CPU
 	if cpu == "" {
 		cpu = defaultCPU
@@ -67,8 +68,8 @@ func containerResources(spec devhubv1alpha1.Resources, defaultCPU, defaultMem st
 			corev1.ResourceMemory: resource.MustParse(mem),
 		},
 		Requests: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse("100m"),
-			corev1.ResourceMemory: resource.MustParse("256Mi"),
+			corev1.ResourceCPU:    resource.MustParse(requestCPU),
+			corev1.ResourceMemory: resource.MustParse(requestMem),
 		},
 	}
 }
@@ -190,7 +191,7 @@ func buildWorkspaceDeployment(ws *devhubv1alpha1.Workspace) (*appsv1.Deployment,
 		// Resources must be set: DeveloperEnvironment's ResourceQuota
 		// declares hard limits on limits.cpu/limits.memory, and without
 		// per-container limits Kubernetes refuses to create the Pod.
-		Resources: containerResources(ws.Spec.Resources, "1", "1Gi"),
+		Resources: containerResources(ws.Spec.Resources, "1", "1Gi", "100m", "256Mi"),
 	}}
 
 	volumes := []corev1.Volume{{

@@ -49,6 +49,9 @@ func (r *DeveloperEnvironmentReconciler) Reconcile(ctx context.Context, req ctrl
 	// everything in it via Kubernetes GC). We don't need a separate "stop
 	// pods first" step because the Namespace deletion handles that.
 	if !devEnv.DeletionTimestamp.IsZero() {
+		// No finalizer = either we already finalized on a prior reconcile
+		// (event was emitted then) or the CR was created without one. Either
+		// way, re-emitting the "Deleted" event here would be a duplicate.
 		if !controllerutil.ContainsFinalizer(devEnv, devEnvFinalizer) {
 			return ctrl.Result{}, nil
 		}

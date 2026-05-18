@@ -15,10 +15,20 @@ import (
 	"github.com/srkn0/devhub-operator/internal/templates"
 )
 
-// effectiveExpose resolves the Expose for an AppTemplate, falling back to
-// builtin preset defaults. Returns nil for templates that don't auto-expose
-// (TCP backing services stay ClusterIP-only by design).
+// effectiveExpose resolves the Expose for an AppTemplate. Returns nil for
+// templates that shouldn't be auto-exposed:
+//   - TCP backing services stay ClusterIP-only by design (no expose declared
+//     and no preset default).
+//   - Helm and manifest templates bring their own routes (or none) — the
+//     operator can't infer the backend Service shape from arbitrary YAML, so
+//     it stays out of the way even if the template happens to set spec.expose.
+//
+// All "should we route?" logic lives here so reconcileHTTPRoute can rely on
+// a single nil-check.
 func effectiveExpose(tmpl *devhubv1alpha1.AppTemplate) *devhubv1alpha1.ExposeSpec {
+	if tmpl.Spec.Source.Helm != nil || tmpl.Spec.Source.Manifest != nil {
+		return nil
+	}
 	if tmpl.Spec.Expose != nil {
 		return tmpl.Spec.Expose
 	}
@@ -37,14 +47,17 @@ func effectiveExpose(tmpl *devhubv1alpha1.AppTemplate) *devhubv1alpha1.ExposeSpe
 }
 
 // reconcileHTTPRoute creates or updates the AppInstance's HTTPRoute. Sets
-// Status.URL on success. Helm/manifest sources are skipped (those templates
-// bring their own routing, or none — we don't try to infer Service shape).
+// Status.URL on success; clears it on any "no route" outcome so a stale URL
+// from a previous reconcile doesn't survive a template edit that removed
+// expose.
 func (r *AppInstanceReconciler) reconcileHTTPRoute(
 	ctx context.Context,
 	instance *devhubv1alpha1.AppInstance,
-	tmpl *devhubv1alpha1.AppTemplate,
 	expose *devhubv1alpha1.ExposeSpec,
 ) error {
+	// Clear by default; the success path below re-populates URL.
+	instance.Status.URL = ""
+
 	// Routing wasn't configured at operator startup. Surface a condition so
 	// users debugging "where's my Web UI URL?" can see why.
 	if r.Routing == nil || r.Routing.HTTP == nil || len(r.Routing.HTTP.ParentRefs) == 0 {
@@ -53,12 +66,9 @@ func (r *AppInstanceReconciler) reconcileHTTPRoute(
 			"Operator started without --routing-config; HTTPRoutes are not being reconciled.")
 		return nil
 	}
-	if tmpl.Spec.Source.Helm != nil || tmpl.Spec.Source.Manifest != nil {
-		// Helm/manifest templates bring their own routes (or none); the
-		// operator doesn't infer them. No condition: that's by design.
-		return nil
-	}
 	if expose == nil || expose.HttpPort == nil {
+		// effectiveExpose already absorbed the Helm/manifest skip; this is the
+		// regular "template doesn't auto-expose" case (e.g., postgres, redis).
 		cond.Set(&instance.Status.Conditions, instance.Generation, devhubv1alpha1.ConditionRouteReady,
 			metav1.ConditionFalse, devhubv1alpha1.ReasonNotExposed,
 			"This template does not declare spec.expose; no Web UI URL is provisioned.")
