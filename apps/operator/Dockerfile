@@ -10,7 +10,7 @@ COPY apps/operator/cmd/ cmd/
 COPY apps/operator/api/ api/
 COPY apps/operator/internal/ internal/
 
-RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -o manager cmd/main.go
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -o manager ./cmd
 
 FROM gcr.io/distroless/static:nonroot
 WORKDIR /

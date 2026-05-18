@@ -4,6 +4,7 @@ import { SectionHeader } from "@devhub/ui/components/dh-atoms";
 import { DhCard } from "@devhub/ui/components/dh-card";
 import { PageHeader } from "@devhub/ui/components/page-header";
 import { useQuery } from "@tanstack/react-query";
+import type { Route } from "next";
 import Link from "next/link";
 
 import { trpc } from "@/utils/trpc";
@@ -91,7 +92,7 @@ function StatCard({
 }: {
   label: string;
   value: React.ReactNode;
-  href?: string;
+  href?: Route;
   hint?: string;
 }) {
   // Accent-colored border + slight lift on hover so clickable stat cards

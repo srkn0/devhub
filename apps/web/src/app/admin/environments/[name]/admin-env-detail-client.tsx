@@ -4,6 +4,7 @@ import { SectionHeader } from "@devhub/ui/components/dh-atoms";
 import { DhCard } from "@devhub/ui/components/dh-card";
 import { PageHeader } from "@devhub/ui/components/page-header";
 import { useQuery } from "@tanstack/react-query";
+import type { Route } from "next";
 import Link from "next/link";
 
 import { trpc } from "@/utils/trpc";
@@ -152,7 +153,7 @@ export default function AdminEnvDetailClient({ envName }: { envName: string }) {
               ready: i.ready,
               url: i.url,
               detail: i.templateRef ? `template: ${i.templateRef}` : "",
-              href: `/admin/instances/${env.envName}/${i.name}`,
+              href: `/admin/instances/${env.envName}/${i.name}` as Route,
             }))}
           />
         )}
@@ -174,7 +175,7 @@ export default function AdminEnvDetailClient({ envName }: { envName: string }) {
               ready: w.ready,
               url: w.url,
               detail: "",
-              href: `/admin/workspaces/${env.envName}/${w.name}`,
+              href: `/admin/workspaces/${env.envName}/${w.name}` as Route,
             }))}
           />
         )}
@@ -192,7 +193,7 @@ function ResourceList({
     ready: boolean;
     url: string;
     detail: string;
-    href?: string;
+    href?: Route;
   }>;
 }) {
   return (

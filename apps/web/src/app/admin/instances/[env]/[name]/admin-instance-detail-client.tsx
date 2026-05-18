@@ -5,6 +5,7 @@ import { DhButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
 import { PageHeader } from "@devhub/ui/components/page-header";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -134,7 +135,7 @@ function BreadcrumbBack({
   backLabel,
 }: {
   envName: string;
-  backHref: string;
+  backHref: Route;
   backLabel: string;
 }) {
   return (
