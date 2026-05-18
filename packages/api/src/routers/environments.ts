@@ -140,20 +140,28 @@ export const environmentsRouter = router({
         throw k8sErrorToTRPC(err, { fallback: "Failed to create environment in Kubernetes" });
       }
 
+      // K8s CR is already created above. Wrap the DB writes in a single
+      // transaction so a mid-sequence failure can't leave an orphan org
+      // without a Member or Environment row (which the tenancy gate would
+      // then refuse to scope queries against).
       const orgId = randomUUID();
-      await prisma.organization.create({
-        data: { id: orgId, name: input.name, slug: input.name },
-      });
-      await prisma.member.create({
-        data: {
-          id: randomUUID(),
-          organizationId: orgId,
-          userId: ctx.session.user.id,
-          role: "owner",
-        },
-      });
-      await prisma.environment.create({ data: { envName: input.name, orgId } });
+      await prisma.$transaction([
+        prisma.organization.create({
+          data: { id: orgId, name: input.name, slug: input.name },
+        }),
+        prisma.member.create({
+          data: {
+            id: randomUUID(),
+            organizationId: orgId,
+            userId: ctx.session.user.id,
+            role: "owner",
+          },
+        }),
+        prisma.environment.create({ data: { envName: input.name, orgId } }),
+      ]);
 
+      // writeAudit stays out of the transaction on purpose: it's best-effort
+      // and swallows DB errors so a flaky audit insert can't undo the env.
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: orgId,
@@ -186,10 +194,15 @@ export const environmentsRouter = router({
 
       const env = await prisma.environment.findUnique({ where: { envName: input.name } });
       if (env) {
-        await prisma.member.deleteMany({ where: { organizationId: env.orgId } });
-        await prisma.invitation.deleteMany({ where: { organizationId: env.orgId } });
-        await prisma.organization.delete({ where: { id: env.orgId } });
-        await prisma.environment.delete({ where: { envName: input.name } });
+        // Atomic DB cleanup: members / invitations / org / env all succeed
+        // or none do. A partial cleanup would leave dangling rows that
+        // shadow a future re-create with the same name.
+        await prisma.$transaction([
+          prisma.member.deleteMany({ where: { organizationId: env.orgId } }),
+          prisma.invitation.deleteMany({ where: { organizationId: env.orgId } }),
+          prisma.organization.delete({ where: { id: env.orgId } }),
+          prisma.environment.delete({ where: { envName: input.name } }),
+        ]);
       }
 
       await writeAudit({

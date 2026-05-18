@@ -472,13 +472,26 @@ const environmentsRouter = router({
       }
 
       // 3. DB cleanup — child rows first, then env, then organization.
-      //    Each step is independently scoped to the orgId; missing rows
-      //    are fine.
+      //    Wrapped in a transaction so a mid-sequence failure can't leave
+      //    half-deleted state. The .delete calls are nested in try/catch
+      //    on already-deleted rows (admin re-runs are common); deleteMany
+      //    is naturally idempotent.
       if (env) {
-        await prisma.member.deleteMany({ where: { organizationId: env.orgId } });
-        await prisma.invitation.deleteMany({ where: { organizationId: env.orgId } });
-        await prisma.environment.delete({ where: { envName: input.envName } }).catch(() => null);
-        await prisma.organization.delete({ where: { id: env.orgId } }).catch(() => null);
+        try {
+          await prisma.$transaction([
+            prisma.member.deleteMany({ where: { organizationId: env.orgId } }),
+            prisma.invitation.deleteMany({ where: { organizationId: env.orgId } }),
+            prisma.environment.delete({ where: { envName: input.envName } }),
+            prisma.organization.delete({ where: { id: env.orgId } }),
+          ]);
+        } catch (err) {
+          // Rows may already be gone from a previous partial run — that's
+          // RecordNotFound (P2025). Other errors are real.
+          const code = (err as { code?: string }).code;
+          if (code !== "P2025") {
+            throw err;
+          }
+        }
       }
 
       await writeAudit({
