@@ -18,8 +18,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
@@ -221,7 +223,35 @@ func (r *AppInstanceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
 		Owns(&corev1.PersistentVolumeClaim{}).
-		Owns(&corev1.Secret{})
+		Owns(&corev1.Secret{}).
+		// Re-reconcile every AppInstance whose spec.templateRef points at an
+		// edited AppTemplate so display-name/description/expose changes
+		// propagate. The field index is registered by AppTemplateReconciler;
+		// IndexField is process-global so both controllers see it.
+		Watches(
+			&devhubv1alpha1.AppTemplate{},
+			handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
+				tmpl, ok := obj.(*devhubv1alpha1.AppTemplate)
+				if !ok {
+					return nil
+				}
+				var instances devhubv1alpha1.AppInstanceList
+				if err := r.List(ctx, &instances, client.MatchingFields{appInstanceTemplateRefIndex: tmpl.Name}); err != nil {
+					return nil
+				}
+				reqs := make([]reconcile.Request, 0, len(instances.Items))
+				for i := range instances.Items {
+					reqs = append(reqs, reconcile.Request{
+						NamespacedName: types.NamespacedName{
+							Name:      instances.Items[i].Name,
+							Namespace: instances.Items[i].Namespace,
+						},
+					})
+				}
+				return reqs
+			}),
+			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
+		)
 	if r.Routing != nil {
 		b = b.Owns(&gatewayv1.HTTPRoute{})
 	}
