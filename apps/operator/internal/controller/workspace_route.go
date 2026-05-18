@@ -39,10 +39,10 @@ func (r *WorkspaceReconciler) reconcileHTTPRoute(ctx context.Context, ws *devhub
 	hostnameKey := workspaceRouteName(ws.Name)
 	desired, err := routing.BuildHTTPRoute(
 		r.Routing,
-		workspaceRouteName(ws.Name),    // routeName  → K8s HTTPRoute.metadata.name
-		hostnameKey,                    // hostnameKey → input to the hostname template
+		workspaceRouteName(ws.Name), // routeName  → K8s HTTPRoute.metadata.name
+		hostnameKey,                 // hostnameKey → input to the hostname template
 		ws.Namespace,
-		workspaceServiceName(ws.Name),  // backendRef Service name
+		workspaceServiceName(ws.Name), // backendRef Service name
 		workspaceHTTPPort,
 		"/",
 	)

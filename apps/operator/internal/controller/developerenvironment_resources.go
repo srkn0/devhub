@@ -111,10 +111,10 @@ func (r *DeveloperEnvironmentReconciler) reconcileResourceQuota(ctx context.Cont
 		rq.Labels["app.kubernetes.io/managed-by"] = "devhub-operator"
 		rq.Spec = corev1.ResourceQuotaSpec{
 			Hard: corev1.ResourceList{
-				corev1.ResourceLimitsCPU:              resource.MustParse(devEnvQuotaCPU),
-				corev1.ResourceLimitsMemory:           resource.MustParse(devEnvQuotaMemory),
-				corev1.ResourceRequestsStorage:        resource.MustParse(devEnvQuotaStorage),
-				corev1.ResourcePods:                   resource.MustParse(devEnvQuotaPods),
+				corev1.ResourceLimitsCPU:       resource.MustParse(devEnvQuotaCPU),
+				corev1.ResourceLimitsMemory:    resource.MustParse(devEnvQuotaMemory),
+				corev1.ResourceRequestsStorage: resource.MustParse(devEnvQuotaStorage),
+				corev1.ResourcePods:            resource.MustParse(devEnvQuotaPods),
 			},
 		}
 		return nil

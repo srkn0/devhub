@@ -70,10 +70,10 @@ func (r *AppInstanceReconciler) reconcileHTTPRoute(
 	// Service DNS shorthand (`psql -h postgres`), so we don't prefix here.
 	desired, err := routing.BuildHTTPRoute(
 		r.Routing,
-		instance.Name,        // routeName
-		instance.Name,        // hostnameKey
+		instance.Name, // routeName
+		instance.Name, // hostnameKey
 		instance.Namespace,
-		instance.Name,        // backendRef Service name (matches the preset's Service)
+		instance.Name, // backendRef Service name (matches the preset's Service)
 		*expose.HttpPort,
 		expose.Path,
 	)
