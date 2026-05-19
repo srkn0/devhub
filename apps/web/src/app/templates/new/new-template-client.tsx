@@ -133,7 +133,7 @@ export default function NewTemplateClient() {
     (sourceType === "custom"
       ? !!image
       : sourceType === "helm"
-        ? !!(helmRepo && helmChart)
+        ? !!helmRepo && (helmRepo.startsWith("oci://") || !!helmChart)
         : !!manifestInline);
 
   return (
@@ -221,11 +221,16 @@ export default function NewTemplateClient() {
 
           {sourceType === "helm" && (
             <>
-              <Field label="Helm repo URL *">
+              <Field
+                label="Helm repo URL *"
+                hint="Classic repos (https://…/charts) or OCI (oci://ghcr.io/…). For OCI URLs that already include the chart, leave Chart name blank."
+              >
                 <DhInput value={helmRepo} onChange={setHelmRepo} placeholder="https://charts.bitnami.com/bitnami" mono />
               </Field>
               <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 12 }}>
-                <Field label="Chart name *">
+                <Field
+                  label={helmRepo.startsWith("oci://") ? "Chart name (optional for OCI)" : "Chart name *"}
+                >
                   <DhInput value={helmChart} onChange={setHelmChart} placeholder="kafka" mono />
                 </Field>
                 <Field label="Version">

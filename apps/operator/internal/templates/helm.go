@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/chartutil"
 	helmcli "helm.sh/helm/v3/pkg/cli"
+	"helm.sh/helm/v3/pkg/registry"
 	"helm.sh/helm/v3/pkg/storage/driver"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/client-go/discovery"
@@ -82,7 +84,38 @@ func newActionConfig(restCfg *rest.Config, namespace string) (*action.Configurat
 	if err := cfg.Init(getter, namespace, "secret", func(format string, v ...interface{}) {}); err != nil {
 		return nil, err
 	}
+	// OCI pulls require a registry client. NewClient() is anonymous —
+	// fine for public registries (ghcr.io, public Docker Hub). Private
+	// registries would need a separate login flow we don't support yet.
+	regClient, err := registry.NewClient()
+	if err != nil {
+		return nil, fmt.Errorf("helm registry client: %w", err)
+	}
+	cfg.RegistryClient = regClient
 	return cfg, nil
+}
+
+// resolveChartRef computes the chartRef + RepoURL pair to hand Helm's
+// LocateChart. The two helm flavours need opposite plumbing:
+//
+//   - Classic HTTP(S) repo: chartRef is JUST the chart name, and the
+//     repo URL goes on ChartPathOptions.RepoURL. Helm fetches index.yaml
+//     from the repo, looks up the chart's actual tarball URL, downloads.
+//     Concatenating "<repo>/<chart>" and passing that as chartRef makes
+//     Helm GET it as a direct tarball URL and 404 — which is the bug
+//     this function exists to avoid.
+//
+//   - OCI: chartRef is the full oci:// URL (RepoURL stays empty). If the
+//     user already embedded the chart name in the URL, src.Chart is
+//     optional; if not, we append it.
+func resolveChartRef(repo, chart string) (chartRef, repoURL string) {
+	if strings.HasPrefix(repo, "oci://") {
+		if chart == "" {
+			return repo, ""
+		}
+		return strings.TrimSuffix(repo, "/") + "/" + chart, ""
+	}
+	return chart, repo
 }
 
 // HelmInstallOrUpgrade installs a Helm release if it doesn't exist, or
@@ -108,7 +141,7 @@ func HelmInstallOrUpgrade(ctx context.Context, restCfg *rest.Config, namespace, 
 		vals = parsed.AsMap()
 	}
 
-	chartRef := fmt.Sprintf("%s/%s", src.Repo, src.Chart)
+	chartRef, repoURL := resolveChartRef(src.Repo, src.Chart)
 
 	histClient := action.NewHistory(cfg)
 	histClient.Max = 1
@@ -118,6 +151,7 @@ func HelmInstallOrUpgrade(ctx context.Context, restCfg *rest.Config, namespace, 
 	if releaseExists {
 		client := action.NewUpgrade(cfg)
 		client.Namespace = namespace
+		client.ChartPathOptions.RepoURL = repoURL
 		if src.Version != "" {
 			client.Version = src.Version
 		}
@@ -137,6 +171,7 @@ func HelmInstallOrUpgrade(ctx context.Context, restCfg *rest.Config, namespace, 
 		client.ReleaseName = releaseName
 		client.Namespace = namespace
 		client.CreateNamespace = false
+		client.ChartPathOptions.RepoURL = repoURL
 		if src.Version != "" {
 			client.Version = src.Version
 		}

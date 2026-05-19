@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -98,8 +99,15 @@ func validateAppTemplateSource(tmpl *devhubv1alpha1.AppTemplate) (metav1.Conditi
 
 	case tmpl.Spec.Source.Helm != nil:
 		src := tmpl.Spec.Source.Helm
-		if src.Repo == "" || src.Chart == "" {
-			return metav1.ConditionFalse, "IncompleteHelmSource", "helm source requires repo and chart"
+		if src.Repo == "" {
+			return metav1.ConditionFalse, "IncompleteHelmSource", "helm source requires repo"
+		}
+		// Classic repos need a chart name (it's the lookup key into
+		// index.yaml). OCI refs may embed the chart in the URL itself
+		// (oci://ghcr.io/stefanprodan/charts/podinfo), so chart can be
+		// blank for OCI as long as the URL already has the path.
+		if !strings.HasPrefix(src.Repo, "oci://") && src.Chart == "" {
+			return metav1.ConditionFalse, "IncompleteHelmSource", "helm source requires chart name for classic repos"
 		}
 		return metav1.ConditionTrue, "ValidHelm", fmt.Sprintf("Helm chart %s/%s", src.Repo, src.Chart)
 

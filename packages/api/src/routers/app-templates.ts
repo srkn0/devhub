@@ -142,12 +142,20 @@ const createInput = z.discriminatedUnion("sourceType", [
   z.object({
     ...commonFields,
     sourceType: z.literal("helm"),
-    repo: z.string().url("Must be a valid URL").max(2048),
-    chart: z.string().min(1, "Chart name is required").max(256),
+    // Accept http(s):// (classic index.yaml-backed repos) and oci://
+    // (Helm 3 OCI registries). z.url() handles arbitrary schemes.
+    repo: z.string().url("Must be a valid URL (http://, https://, or oci://)").max(2048),
+    // Chart is optional for OCI when the full chart path is in the URL
+    // (e.g. oci://ghcr.io/stefanprodan/charts/podinfo). Required for
+    // classic repos because it's the lookup key into index.yaml.
+    chart: z.string().max(256).optional(),
     version: z.string().max(64).optional(),
     values: z.string().max(64 * 1024).optional(),
     expose: exposeArbitraryBackend,
-  }),
+  }).refine(
+    (s) => s.repo.startsWith("oci://") || (s.chart && s.chart.length > 0),
+    { path: ["chart"], message: "Chart name is required for classic Helm repos (omit only for oci:// when the URL already includes the chart)" },
+  ),
   z.object({
     ...commonFields,
     sourceType: z.literal("manifest"),
