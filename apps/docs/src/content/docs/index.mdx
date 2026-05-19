@@ -1,43 +1,51 @@
 ---
 title: devhub
 description: Kubernetes developer self-service platform. Go operator + tRPC API + Next.js UI.
-template: splash
-hero:
-  tagline: Self-service environments on Kubernetes. Tenant-isolated namespaces, deployable backing services, vscode-server workspaces — through a UI, no kubeconfig handed out.
-  actions:
-    - text: Architecture
-      link: /architecture/overview/
-      icon: right-arrow
-      variant: primary
-    - text: Codebase
-      link: /codebase/monorepo-layout/
-      icon: open-book
-    - text: Run it locally
-      link: /developing/local-cluster/
-      icon: rocket
+sidebar:
+  order: 0
+  label: 🏠 Overview
 ---
 
 import { Card, CardGrid } from "@astrojs/starlight/components";
 
+Self-service environments on Kubernetes. Tenant-isolated namespaces, deployable backing services, vscode-server workspaces — all driven from a UI gated on Better-Auth sessions. No kubeconfig handed out.
+
 ## What it is
 
-A platform an organisation can self-host to give developers their own Kubernetes namespace, deploy backing services (Postgres, Redis, NATS, …) and vscode-server workspaces, and route HTTP services through an admin-managed Gateway — with everything driven from a web UI gated on Better-Auth sessions.
+A platform you self-host to give developers their own Kubernetes namespace. Deploy backing services (Postgres, Redis, NATS, …) and vscode-server workspaces, route HTTP services through an admin-managed Gateway — driven from a web UI.
 
 Three layers, one direction:
 
-```
-Web (Next.js)  ──tRPC──►  API (Hono)  ──K8s API──►  Operator (Go / kubebuilder)
-   │                         │                          │
-   └─ Better-Auth session    └─ in-cluster SA            └─ reconciles CRDs into
-      cookies                   on every request           Deployment / Service /
-                                                           PVC / HTTPRoute
+```mermaid
+flowchart LR
+    user(["User<br/>browser"])
+    subgraph cluster["Kubernetes cluster"]
+        web["Web<br/>(Next.js)"]
+        api["API<br/>(Hono + tRPC)"]
+        op["Operator<br/>(Go · controller-runtime)"]
+        k8s[("apiserver<br/>etcd")]
+        res["Deployment · Service<br/>PVC · HTTPRoute"]
+    end
+
+    user -->|HTTPS| web
+    web -->|/trpc, /api<br/>same-origin rewrite| api
+    api -->|K8s API| k8s
+    op -->|watches CRDs| k8s
+    op -->|reconciles| res
+
+    classDef ext fill:#fff,stroke:#888,color:#000
+    classDef svc fill:#eef,stroke:#446,color:#000
+    classDef data fill:#efe,stroke:#464,color:#000
+    class user ext
+    class web,api,op svc
+    class k8s,res data
 ```
 
 ## Four CRDs (group `devhub.srkn.me/v1alpha1`)
 
 | CRD | Scope | Purpose |
 |---|---|---|
-| `Environment` | cluster | One per tenant. Provisions Namespace + NetworkPolicy + ResourceQuota. |
+| `Environment` | cluster | One per tenant. Provisions Namespace + NetworkPolicy + ResourceQuota + LimitRange. |
 | `AppTemplate` | cluster | Blueprint. Source = builtin preset / custom image / Helm chart / raw manifest. |
 | `AppInstance` | namespaced | Materialised AppTemplate in a tenant namespace. Owns Deployment / Service / PVC / Secret. |
 | `Workspace` | namespaced | vscode-server with attached git repos + SSH key. Auto-exposed via HTTPRoute. |
@@ -45,16 +53,16 @@ Web (Next.js)  ──tRPC──►  API (Hono)  ──K8s API──►  Operator
 ## What's here
 
 <CardGrid>
-  <Card title="Architecture" icon="puzzle">
+  <Card title="🏗 Architecture" icon="puzzle">
     [Overview](/architecture/overview/) of the three layers and the call graph, [CRD reference](/architecture/crds/) with lifecycle, the [routing model](/architecture/routing/), [multi-tenancy](/architecture/multi-tenancy/), and the [reconciliation patterns](/architecture/reconciliation-model/) used in the operator.
   </Card>
-  <Card title="Codebase tour" icon="document">
+  <Card title="📂 Codebase tour" icon="document">
     The [monorepo layout](/codebase/monorepo-layout/) plus per-component deep dives: [operator](/codebase/operator/), [api](/codebase/api/), [web](/codebase/web/), [helm chart](/codebase/helm-chart/).
   </Card>
-  <Card title="Run it locally" icon="rocket">
+  <Card title="🛠 Run it locally" icon="rocket">
     The [local-cluster](/developing/local-cluster/) page walks the kind + Gateway API + Helm install path end-to-end with a one-script bootstrap. [Live development](/developing/live-development/) covers the devspace hot-reload flow.
   </Card>
-  <Card title="Deploy" icon="seti:helm">
+  <Card title="🚀 Deploy" icon="seti:helm">
     The [deploying](/deploying/) page covers the Helm chart's required prerequisites (Gateway, TLS, DNS), the values that matter, and the bundled-Postgres vs external-Postgres tradeoff.
   </Card>
 </CardGrid>

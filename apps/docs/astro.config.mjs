@@ -27,20 +27,20 @@ export default defineConfig({
         Head: "./src/components/Head.astro",
       },
       sidebar: [
-        { label: "Overview", slug: "index" },
+        { label: "🏠 Overview", slug: "index" },
         {
-          label: "Architecture",
+          label: "🏗 Architecture",
           autogenerate: { directory: "architecture" },
         },
         {
-          label: "Codebase",
+          label: "📂 Codebase",
           autogenerate: { directory: "codebase" },
         },
         {
-          label: "Developing",
+          label: "🛠 Developing",
           autogenerate: { directory: "developing" },
         },
-        { label: "Deploying", slug: "deploying" },
+        { label: "🚀 Deploying", slug: "deploying" },
       ],
     }),
   ],

@@ -15,20 +15,19 @@ The shortest path to understanding: read one reconciler (workspace_controller.go
 flowchart TD
     start([Reconcile fires])
     get["Get CR by name"]
-    notfound{NotFound?}
-    deleted{deletionTimestamp set?}
+    notfound{"NotFound?"}
+    deleted{"deletionTimestamp<br/>set?"}
     addfin["AddFinalizer + Update"]
-    deepcopy["orig := cr.DeepCopy()"]
-    deferpatch["defer DeferStatus(ctx, cr, orig)"]
-    dispatch["dispatch by source type<br/>(AppInstance) /<br/>do work (Env, Workspace)"]
-    builds["templates.Build*()<br/>returns []client.Object"]
-    apply["applyObjects()<br/>CreateOrUpdate each<br/>with OwnerReference"]
-    readyfn["readyFn() probe"]
-    setcond["set conditions[Ready] / phase<br/>on the in-memory CR"]
-    ret([return ctrl.Result{}, nil])
-    fin["finalize: HelmUninstall etc."]
+    snapshot["snapshot orig + defer status patch"]
+    dispatch["dispatch by source type<br/>or do work directly"]
+    builds["build desired resources"]
+    apply["CreateOrUpdate each<br/>with OwnerReference"]
+    readyfn["readyFn probe"]
+    setcond["mutate CR in memory<br/>set conditions and phase"]
+    ret([return])
+    fin["run finalize:<br/>HelmUninstall etc."]
     rmfin["RemoveFinalizer + Update"]
-    requeue([return — manager backoff handles retry])
+    requeue([error — manager backoff retries])
 
     start --> get
     get --> notfound
@@ -38,15 +37,13 @@ flowchart TD
     fin --> rmfin
     rmfin --> ret
     deleted -->|no| addfin
-    addfin --> deepcopy
-    deepcopy --> deferpatch
-    deferpatch --> dispatch
+    addfin --> snapshot
+    snapshot --> dispatch
     dispatch --> builds
     builds --> apply
     apply --> readyfn
     readyfn --> setcond
-    setcond -->|on function return| deferpatch_eval["DeferStatus<br/>diffs orig vs cr<br/>issues one Status().Patch()<br/>if anything changed"]
-    deferpatch_eval --> ret
+    setcond --> ret
     apply -.->|error| requeue
 ```
 

@@ -94,22 +94,34 @@ CI catches the case where someone forgot the copy.
 
 templates/networkpolicy.yaml renders three NetworkPolicies (one per platform pod), gated on `networkPolicy.enabled` (default true). The rules mirror the actual call graph:
 
-```
-                         (front door)
-            web   ─── from: any in-cluster source
-            ▲           (or just the ingress namespace, if
-            │            networkPolicy.ingressControllerNamespace is set)
-            │
-            │ /trpc, /api
-            ▼
-            server ── from: web (3000) + kubelet probe
-                       to:   postgres (5432), K8s apiserver (443/6443),
-                             DNS, outbound 443/587/465 (OAuth + SMTP)
-                       │
-                       │ DATABASE_URL
-                       ▼
-                       postgres ─ from: server (5432) + kubelet probe
-                                  to:   DNS only
+```mermaid
+flowchart TD
+    user(["In-cluster source<br/>or ingress namespace"])
+    kubelet["kubelet<br/>liveness + readiness"]
+    apisrv[("Kubernetes apiserver<br/>443 / 6443")]
+    smtp(("OAuth + SMTP<br/>443 / 587 / 465"))
+    dns[("DNS")]
+
+    web["web pod"]
+    server["server pod"]
+    postgres["postgres pod"]
+
+    user -->|HTTP| web
+    web -->|"/trpc, /api"| server
+    kubelet -.->|probes| web
+    kubelet -.->|probes| server
+    kubelet -.->|probes| postgres
+    server -->|DATABASE_URL| postgres
+    server --> apisrv
+    server --> smtp
+    server --> dns
+    postgres --> dns
+
+    classDef ext fill:#fff,stroke:#888,color:#000
+    classDef pod fill:#eef,stroke:#446,color:#000
+    classDef sys fill:#ffd,stroke:#a82,color:#000
+    class user,smtp,dns,apisrv,kubelet ext
+    class web,server,postgres pod
 ```
 
 Clusters without a NetworkPolicy controller (kindnet, flannel without `--network-policy`) silently ignore these resources, so the toggle is safe to leave on by default.
