@@ -8,14 +8,31 @@ rules:
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["create", "patch"]
+  # Broad core perms — namespaces (provisioned per Environment),
+  # plus the kinds that arbitrary Helm/manifest AppTemplates commonly
+  # render (serviceaccounts, configmaps, ...). The trust boundary is
+  # already "operator can do anything in tenant namespaces"; expanding
+  # the kind list doesn't widen it.
   - apiGroups: [""]
-    resources: ["namespaces", "persistentvolumeclaims", "secrets", "services"]
+    resources: ["configmaps", "namespaces", "persistentvolumeclaims", "resourcequotas", "secrets", "serviceaccounts", "services"]
     verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["apps"]
-    resources: ["deployments"]
+    resources: ["daemonsets", "deployments", "replicasets", "statefulsets"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  - apiGroups: ["batch"]
+    resources: ["cronjobs", "jobs"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
     verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
   - apiGroups: ["devhub.srkn.me"]
     resources: ["appinstances", "apptemplates", "environments", "workspaces"]

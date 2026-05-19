@@ -19,6 +19,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/restmapper"
 	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 )
@@ -74,7 +75,16 @@ func (r *restClientGetter) ToRESTMapper() (meta.RESTMapper, error) {
 
 func (r *restClientGetter) ToRawKubeConfigLoader() clientcmd.ClientConfig {
 	loadingRules := clientcmd.NewDefaultClientConfigLoadingRules()
-	configOverrides := &clientcmd.ConfigOverrides{}
+	// Pin the namespace via a context override. Without this, helm's
+	// resource builder calls .DefaultNamespace() and gets whatever
+	// kubeconfig/clientcmd thinks is "current" — which inside the
+	// operator pod resolves to the operator's own namespace, not the
+	// tenant's. Templates in the chart that omit metadata.namespace
+	// would then land in devhub-operator-system instead of the tenant
+	// namespace and fail RBAC (or worse, pollute the operator namespace).
+	configOverrides := &clientcmd.ConfigOverrides{
+		Context: clientcmdapi.Context{Namespace: r.namespace},
+	}
 	return clientcmd.NewNonInteractiveDeferredLoadingClientConfig(loadingRules, configOverrides)
 }
 
