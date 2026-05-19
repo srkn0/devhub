@@ -127,6 +127,13 @@ func (r *WorkspaceReconciler) reconcileDeployment(ctx context.Context, ws *devhu
 		if desired.Spec.Template.Spec.SecurityContext != nil {
 			dep.Spec.Template.Spec.SecurityContext = desired.Spec.Template.Spec.SecurityContext
 		}
+		// Copy AutomountServiceAccountToken when desired sets it explicitly
+		// (incl. to false). Without this, hardenPodSpec's `automount=false`
+		// silently falls on the floor and the workspace pod comes up with
+		// the SA token mounted anyway.
+		if desired.Spec.Template.Spec.AutomountServiceAccountToken != nil {
+			dep.Spec.Template.Spec.AutomountServiceAccountToken = desired.Spec.Template.Spec.AutomountServiceAccountToken
+		}
 		return controllerutil.SetControllerReference(ws, dep, r.Scheme)
 	})
 	return err

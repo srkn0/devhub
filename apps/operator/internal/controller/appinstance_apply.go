@@ -208,6 +208,13 @@ func copyDesiredInto(desired, target client.Object) error {
 		if d.Spec.Template.Spec.NodeSelector != nil {
 			t.Spec.Template.Spec.NodeSelector = d.Spec.Template.Spec.NodeSelector
 		}
+		// Copy AutomountServiceAccountToken when desired sets it explicitly
+		// (incl. to false). Without this, hardenPodSpec's `automount=false`
+		// gets dropped by the field-by-field copy and pods come up with the
+		// SA token mounted anyway.
+		if d.Spec.Template.Spec.AutomountServiceAccountToken != nil {
+			t.Spec.Template.Spec.AutomountServiceAccountToken = d.Spec.Template.Spec.AutomountServiceAccountToken
+		}
 	case *corev1.Service:
 		t := target.(*corev1.Service)
 		t.Labels = mergeStringMap(t.Labels, d.Labels)
