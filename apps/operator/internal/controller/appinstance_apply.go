@@ -10,6 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -73,29 +74,36 @@ func (r *AppInstanceReconciler) applyOne(ctx context.Context, owner *devhubv1alp
 		return fmt.Errorf("rest mapping for %T: %w", desired, err)
 	}
 
-	// Build a fresh target object so CreateOrUpdate can populate it from the
-	// API. Empty stub with name/namespace/GVK from the desired object.
-	target, err := newTargetLike(desired)
-	if err != nil {
-		return err
-	}
-	target.SetName(desired.GetName())
-	target.SetNamespace(desired.GetNamespace())
-
-	_, err = controllerutil.CreateOrUpdate(ctx, r.Client, target, func() error {
-		// Copy desired Spec/Data fields over the (possibly existing) target.
-		// We can't generically "copy spec" without knowing the concrete type,
-		// so each known kind is handled explicitly. Anything else falls back
-		// to a wholesale field copy via unstructured conversion.
-		if err := copyDesiredInto(desired, target); err != nil {
+	// RetryOnConflict for the Get→mutate→Update sequence inside CreateOrUpdate.
+	// On a fresh Deployment, the apps controller and replicaset controller bump
+	// the resourceVersion within milliseconds of our Create (revision annotation,
+	// status conditions, ...), so a concurrent reconcile that GET'd before those
+	// writes lands and tries to UPDATE will lose. Each retry pulls a fresh copy.
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		// Build a fresh target stub each attempt so the retry's Get repopulates
+		// from the latest server state (resourceVersion in particular).
+		target, err := newTargetLike(desired)
+		if err != nil {
 			return err
 		}
-		if namespaced {
-			return controllerutil.SetControllerReference(owner, target, r.Scheme)
-		}
-		return nil
+		target.SetName(desired.GetName())
+		target.SetNamespace(desired.GetNamespace())
+
+		_, err = controllerutil.CreateOrUpdate(ctx, r.Client, target, func() error {
+			// Copy desired Spec/Data fields over the (possibly existing) target.
+			// We can't generically "copy spec" without knowing the concrete type,
+			// so each known kind is handled explicitly. Anything else falls back
+			// to a wholesale field copy via unstructured conversion.
+			if err := copyDesiredInto(desired, target); err != nil {
+				return err
+			}
+			if namespaced {
+				return controllerutil.SetControllerReference(owner, target, r.Scheme)
+			}
+			return nil
+		})
+		return err
 	})
-	return err
 }
 
 // isNamespaced consults the RESTMapper to determine whether the object's GVK
