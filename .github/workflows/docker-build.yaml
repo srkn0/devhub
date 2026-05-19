@@ -354,14 +354,7 @@ jobs:
             # picks up the just-patched local subchart instead of falling
             # back to the cached previous version.
             UMBRELLA=packages/charts/devhub/Chart.yaml
-            python3 - <<PY "${UMBRELLA}" "${VERSION}"
-import re, sys
-path, version = sys.argv[1], sys.argv[2]
-with open(path) as f: data = f.read()
-data = re.sub(r"^(\s+-\s+name:.*\n\s+version:\s+).*$", r"\g<1>" + version,
-              data, flags=re.MULTILINE)
-with open(path, "w") as f: f.write(data)
-PY
+            python3 .github/scripts/patch-umbrella-subchart-versions.py "${UMBRELLA}" "${VERSION}"
           fi
           helm package packages/charts/devhub --destination dist ${PACKAGE_FLAGS}
           CHART_TGZ=$(ls dist/devhub-*.tgz | head -1)
