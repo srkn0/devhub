@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -108,17 +109,57 @@ func (r *EnvironmentReconciler) reconcileNetworkPolicy(ctx context.Context, nsNa
 	return err
 }
 
+// effectiveResources returns the spec values folded over the operator
+// defaults. Unset fields on the Environment fall through to the constants.
+// Returning a *EnvironmentResources lets callers treat both knobs symmetrically.
+func effectiveResources(env *devhubv1alpha1.Environment) devhubv1alpha1.EnvironmentResources {
+	out := devhubv1alpha1.EnvironmentResources{
+		CPU:           envQuotaCPU,
+		Memory:        envQuotaMemory,
+		DefaultCPU:    envDefaultLimitCPU,
+		DefaultMemory: envDefaultLimitMemory,
+	}
+	if env.Spec.Resources != nil {
+		if v := env.Spec.Resources.CPU; v != "" {
+			out.CPU = v
+		}
+		if v := env.Spec.Resources.Memory; v != "" {
+			out.Memory = v
+		}
+		if v := env.Spec.Resources.DefaultCPU; v != "" {
+			out.DefaultCPU = v
+		}
+		if v := env.Spec.Resources.DefaultMemory; v != "" {
+			out.DefaultMemory = v
+		}
+	}
+	return out
+}
+
 // reconcileLimitRange installs default per-container resources so that
 // pods rendered by Helm charts (or hand-written manifests) without explicit
 // resources still satisfy the ResourceQuota's limits.cpu/limits.memory
 // requirement. Without this, any chart that omits container resources fails
 // pod admission with "must specify limits.cpu/limits.memory" — visible as
 // the Deployment's ReplicaSet sitting at READY 0/N forever.
-func (r *EnvironmentReconciler) reconcileLimitRange(ctx context.Context, nsName string) error {
+//
+// DefaultRequest mirrors Default — same value for both — so the K8s
+// scheduler accounts for the same number it later enforces.
+func (r *EnvironmentReconciler) reconcileLimitRange(ctx context.Context, env *devhubv1alpha1.Environment, nsName string) error {
+	res := effectiveResources(env)
+	defCPU, err := resource.ParseQuantity(res.DefaultCPU)
+	if err != nil {
+		return fmt.Errorf("spec.resources.defaultCpu %q: %w", res.DefaultCPU, err)
+	}
+	defMem, err := resource.ParseQuantity(res.DefaultMemory)
+	if err != nil {
+		return fmt.Errorf("spec.resources.defaultMemory %q: %w", res.DefaultMemory, err)
+	}
+
 	lr := &corev1.LimitRange{
 		ObjectMeta: metav1.ObjectMeta{Name: envLimitRangeName, Namespace: nsName},
 	}
-	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, lr, func() error {
+	_, err = controllerutil.CreateOrUpdate(ctx, r.Client, lr, func() error {
 		if lr.Labels == nil {
 			lr.Labels = map[string]string{}
 		}
@@ -127,12 +168,12 @@ func (r *EnvironmentReconciler) reconcileLimitRange(ctx context.Context, nsName 
 			Limits: []corev1.LimitRangeItem{{
 				Type: corev1.LimitTypeContainer,
 				Default: corev1.ResourceList{
-					corev1.ResourceCPU:    resource.MustParse(envDefaultLimitCPU),
-					corev1.ResourceMemory: resource.MustParse(envDefaultLimitMemory),
+					corev1.ResourceCPU:    defCPU,
+					corev1.ResourceMemory: defMem,
 				},
 				DefaultRequest: corev1.ResourceList{
-					corev1.ResourceCPU:    resource.MustParse(envDefaultRequestCPU),
-					corev1.ResourceMemory: resource.MustParse(envDefaultRequestMemory),
+					corev1.ResourceCPU:    defCPU,
+					corev1.ResourceMemory: defMem,
 				},
 			}},
 		}
@@ -142,22 +183,31 @@ func (r *EnvironmentReconciler) reconcileLimitRange(ctx context.Context, nsName 
 }
 
 // reconcileResourceQuota caps total CPU/memory/storage/pod-count a single
-// Environment can consume. Prevents a runaway AppInstance from
-// exhausting the node. Limits are currently hard-coded; promote to spec when
-// per-tenant tiers are needed.
-func (r *EnvironmentReconciler) reconcileResourceQuota(ctx context.Context, nsName string) error {
+// Environment can consume. CPU/memory caps come from spec.resources when set;
+// storage + pod count stay hard-coded.
+func (r *EnvironmentReconciler) reconcileResourceQuota(ctx context.Context, env *devhubv1alpha1.Environment, nsName string) error {
+	res := effectiveResources(env)
+	cpu, err := resource.ParseQuantity(res.CPU)
+	if err != nil {
+		return fmt.Errorf("spec.resources.cpu %q: %w", res.CPU, err)
+	}
+	mem, err := resource.ParseQuantity(res.Memory)
+	if err != nil {
+		return fmt.Errorf("spec.resources.memory %q: %w", res.Memory, err)
+	}
+
 	rq := &corev1.ResourceQuota{
 		ObjectMeta: metav1.ObjectMeta{Name: envResourceQuotaName, Namespace: nsName},
 	}
-	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, rq, func() error {
+	_, err = controllerutil.CreateOrUpdate(ctx, r.Client, rq, func() error {
 		if rq.Labels == nil {
 			rq.Labels = map[string]string{}
 		}
 		rq.Labels["app.kubernetes.io/managed-by"] = "devhub-operator"
 		rq.Spec = corev1.ResourceQuotaSpec{
 			Hard: corev1.ResourceList{
-				corev1.ResourceLimitsCPU:       resource.MustParse(envQuotaCPU),
-				corev1.ResourceLimitsMemory:    resource.MustParse(envQuotaMemory),
+				corev1.ResourceLimitsCPU:       cpu,
+				corev1.ResourceLimitsMemory:    mem,
 				corev1.ResourceRequestsStorage: resource.MustParse(envQuotaStorage),
 				corev1.ResourcePods:            resource.MustParse(envQuotaPods),
 			},

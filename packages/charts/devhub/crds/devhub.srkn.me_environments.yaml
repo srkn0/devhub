@@ -60,6 +60,35 @@ spec:
               ownerEmail:
                 format: email
                 type: string
+              resources:
+                description: |-
+                  Resources tunes the per-namespace ResourceQuota (env-wide cpu/memory
+                  caps) and LimitRange (per-container defaults). All fields optional —
+                  unset means the operator's built-in defaults apply. Override only
+                  when a team needs more headroom than the defaults provide.
+                properties:
+                  cpu:
+                    description: |-
+                      CPU caps the env-wide sum of container limits.cpu (ResourceQuota's
+                      hard.limits.cpu). Default: "8".
+                    type: string
+                  defaultCpu:
+                    description: |-
+                      DefaultCPU is applied as both LimitRange default and defaultRequest
+                      for any container that doesn't set cpu itself. Pairs with the quota:
+                      without a default, charts that ship without cpu fail admission.
+                      Default: "500m".
+                    type: string
+                  defaultMemory:
+                    description: |-
+                      DefaultMemory is applied as both LimitRange default and defaultRequest
+                      for memory. Default: "512Mi".
+                    type: string
+                  memory:
+                    description: 'Memory caps the env-wide sum of container limits.memory.
+                      Default: "16Gi".'
+                    type: string
+                type: object
             required:
             - ownerEmail
             type: object

@@ -11,8 +11,31 @@ import {
   WORKSPACE_PLURAL,
 } from "../../k8s-constants";
 import { writeAudit } from "../../lib/audit";
-import { isK8sNotFound } from "../../lib/k8s-errors";
+import { isK8sNotFound, k8sErrorToTRPC } from "../../lib/k8s-errors";
 import { k8sName } from "../../lib/k8s-names";
+
+// Operator-side defaults for the per-Environment ResourceQuota +
+// LimitRange. Kept in sync with apps/operator/internal/controller/
+// environment_resources.go's env* constants. Surfaced to the UI so the
+// admin form can show "current default" as a placeholder.
+const RESOURCE_DEFAULTS = {
+  cpu: "8",
+  memory: "16Gi",
+  defaultCpu: "500m",
+  defaultMemory: "512Mi",
+} as const;
+
+// Sanity-check a K8s quantity. Real K8s validation happens at apply time;
+// this catches typos client-side so the user gets a 400 instead of a CR
+// validation failure surfaced via status conditions.
+function k8sQuantity() {
+  // <number>[<suffix>]; covers 8, 500m, 16Gi, 1.5G, 100Ki, 2Ei, etc.
+  // Empty string passes (means "clear the override").
+  return z.string().regex(
+    /^$|^\d+(\.\d+)?(m|[kMGTPE]i?|n|u)?$/,
+    "Must be a K8s quantity (e.g. 8, 500m, 16Gi). Leave blank to use default.",
+  ).max(32);
+}
 
 export const environmentsRouter = router({
   // Cluster-wide environment list (every org, every member). Cross-references
@@ -120,15 +143,26 @@ export const environmentsRouter = router({
       // every AppInstance/Workspace in the env's namespace. Each block is
       // independently fallible so a missing K8s permission downgrades the
       // affected section to "—" rather than blowing up the whole page.
+      interface EnvResources {
+        cpu?: string;
+        memory?: string;
+        defaultCpu?: string;
+        defaultMemory?: string;
+      }
       let phase: string | undefined;
       let namespace: string | undefined;
+      let resources: EnvResources | null = null;
       try {
         const { body } = await ctx.k8sCustomObjects.getClusterCustomObject(
           ENVIRONMENT_GROUP, ENVIRONMENT_VERSION, ENVIRONMENT_PLURAL, env.envName,
         );
-        const cr = body as { status?: { phase?: string; namespaceName?: string } };
+        const cr = body as {
+          status?: { phase?: string; namespaceName?: string };
+          spec?: { resources?: EnvResources };
+        };
         phase = cr.status?.phase;
         namespace = cr.status?.namespaceName;
+        resources = cr.spec?.resources ?? null;
       } catch (err) {
         // Best-effort: the env may be DB-only (CR was deleted) or apiserver
         // hiccupped. Don't block the page, but surface the cause.
@@ -189,6 +223,8 @@ export const environmentsRouter = router({
         createdAt: env.createdAt,
         maxAppInstances: env.maxAppInstances,
         maxWorkspaces: env.maxWorkspaces,
+        resources,
+        resourceDefaults: RESOURCE_DEFAULTS,
         phase,
         namespace,
         members: members.map((m) => ({
@@ -280,6 +316,14 @@ export const environmentsRouter = router({
         // already treats `cap <= 0` as unlimited.
         maxAppInstances: z.number().int().min(0),
         maxWorkspaces: z.number().int().min(0),
+        // Per-Environment K8s resource overrides. Empty string == clear the
+        // override and fall back to operator defaults. Non-empty must be a
+        // valid K8s quantity; we sanity-check format here so a typo lands
+        // as a 400 rather than a CR validation failure.
+        cpu: k8sQuantity().optional(),
+        memory: k8sQuantity().optional(),
+        defaultCpu: k8sQuantity().optional(),
+        defaultMemory: k8sQuantity().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -293,6 +337,44 @@ export const environmentsRouter = router({
       if (updated.count === 0) {
         throw new TRPCError({ code: "NOT_FOUND", message: `Environment "${input.envName}" not found` });
       }
+
+      // Build the spec.resources patch. Each empty-string field becomes a
+      // JSON-null in the merge patch, which strips the key from the CR —
+      // restoring the operator default. Non-empty fields set the override.
+      const resourcesPatch: Record<string, string | null> = {};
+      for (const key of ["cpu", "memory", "defaultCpu", "defaultMemory"] as const) {
+        const v = input[key];
+        if (v === undefined) continue;
+        resourcesPatch[key] = v === "" ? null : v;
+      }
+      // If every key is null we strip the whole block so the CR doesn't
+      // carry an empty {} that's visually noisier than absence.
+      const allCleared = Object.keys(resourcesPatch).length > 0 &&
+        Object.values(resourcesPatch).every((v) => v === null);
+      const specPatch = {
+        spec: { resources: allCleared ? null : resourcesPatch },
+      };
+      try {
+        await ctx.k8sCustomObjects.patchClusterCustomObject(
+          ENVIRONMENT_GROUP,
+          ENVIRONMENT_VERSION,
+          ENVIRONMENT_PLURAL,
+          input.envName,
+          specPatch,
+          undefined,
+          undefined,
+          undefined,
+          { headers: { "Content-Type": "application/merge-patch+json" } },
+        );
+      } catch (err) {
+        // CR may have been deleted out-of-band; not fatal for the Prisma
+        // update we already did, but flag it so the admin knows the spec
+        // override won't take effect until the CR is recreated.
+        if (!isK8sNotFound(err)) {
+          throw k8sErrorToTRPC(err, { fallback: "Failed to patch Environment CR" });
+        }
+      }
+
       await writeAudit({
         userId: ctx.session.user.id,
         action: "admin.environment.setQuota",
@@ -300,6 +382,7 @@ export const environmentsRouter = router({
         metadata: {
           maxAppInstances: input.maxAppInstances,
           maxWorkspaces: input.maxWorkspaces,
+          ...resourcesPatch,
         },
       });
       return { ok: true as const };

@@ -34,6 +34,7 @@ type EnvironmentReconciler struct {
 // +kubebuilder:rbac:groups=devhub.srkn.me,resources=environments/finalizers,verbs=update
 // +kubebuilder:rbac:groups=core,resources=namespaces,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=core,resources=resourcequotas,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=core,resources=limitranges,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=core,resources=events,verbs=create;patch
 
@@ -97,13 +98,13 @@ func (r *EnvironmentReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			metav1.ConditionFalse, "NetworkPolicyFailed", err.Error())
 		return ctrl.Result{}, err
 	}
-	if err := r.reconcileLimitRange(ctx, nsName); err != nil {
+	if err := r.reconcileLimitRange(ctx, env, nsName); err != nil {
 		log.Error(err, "Failed to reconcile LimitRange")
 		condition.Set(&env.Status.Conditions, env.Generation, devhubv1alpha1.ConditionNamespaceReady,
 			metav1.ConditionFalse, "LimitRangeFailed", err.Error())
 		return ctrl.Result{}, err
 	}
-	if err := r.reconcileResourceQuota(ctx, nsName); err != nil {
+	if err := r.reconcileResourceQuota(ctx, env, nsName); err != nil {
 		log.Error(err, "Failed to reconcile ResourceQuota")
 		condition.Set(&env.Status.Conditions, env.Generation, devhubv1alpha1.ConditionNamespaceReady,
 			metav1.ConditionFalse, "ResourceQuotaFailed", err.Error())

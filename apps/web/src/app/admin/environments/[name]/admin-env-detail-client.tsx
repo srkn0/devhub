@@ -1,15 +1,20 @@
 "use client";
 
 import { SectionHeader } from "@devhub/ui/components/dh-atoms";
+import { DhButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
+import { DhInput } from "@devhub/ui/components/dh-input";
 import { PageHeader } from "@devhub/ui/components/page-header";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
 
 import { trpc } from "@/utils/trpc";
 
 export default function AdminEnvDetailClient({ envName }: { envName: string }) {
+  const queryClient = useQueryClient();
   const detail = useQuery(trpc.admin.environments.getByName.queryOptions({ envName }));
 
   if (detail.isLoading) {
@@ -43,7 +48,7 @@ export default function AdminEnvDetailClient({ envName }: { envName: string }) {
       />
 
       <DhCard padding={18}>
-        <SectionHeader title="Profile + quota" dense />
+        <SectionHeader title="Profile" dense />
         <div style={{ display: "grid", gridTemplateColumns: "160px 1fr", rowGap: 8, columnGap: 16, fontSize: 13 }}>
           <Cell label="Environment name" mono>
             {env.envName}
@@ -56,11 +61,27 @@ export default function AdminEnvDetailClient({ envName }: { envName: string }) {
           <Cell label="Org slug" mono>
             {env.orgSlug ?? <Muted>—</Muted>}
           </Cell>
-          <Cell label="Max app instances">{env.maxAppInstances}</Cell>
-          <Cell label="Max workspaces">{env.maxWorkspaces}</Cell>
           <Cell label="Created">{new Date(env.createdAt).toISOString().slice(0, 19).replace("T", " ")}</Cell>
         </div>
       </DhCard>
+
+      <QuotaForm
+        envName={env.envName}
+        initial={{
+          maxAppInstances: env.maxAppInstances,
+          maxWorkspaces: env.maxWorkspaces,
+          cpu: env.resources?.cpu ?? "",
+          memory: env.resources?.memory ?? "",
+          defaultCpu: env.resources?.defaultCpu ?? "",
+          defaultMemory: env.resources?.defaultMemory ?? "",
+        }}
+        defaults={env.resourceDefaults}
+        onSaved={() => {
+          queryClient.invalidateQueries({
+            queryKey: trpc.admin.environments.getByName.queryKey({ envName: env.envName }),
+          });
+        }}
+      />
 
       <div className="dh-2col" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18 }}>
         <DhCard padding={18}>
@@ -180,6 +201,129 @@ export default function AdminEnvDetailClient({ envName }: { envName: string }) {
           />
         )}
       </DhCard>
+    </div>
+  );
+}
+
+function QuotaForm({
+  envName,
+  initial,
+  defaults,
+  onSaved,
+}: {
+  envName: string;
+  initial: {
+    maxAppInstances: number;
+    maxWorkspaces: number;
+    cpu: string;
+    memory: string;
+    defaultCpu: string;
+    defaultMemory: string;
+  };
+  defaults: { cpu: string; memory: string; defaultCpu: string; defaultMemory: string };
+  onSaved: () => void;
+}) {
+  const [maxAppInstances, setMaxAppInstances] = useState(String(initial.maxAppInstances));
+  const [maxWorkspaces, setMaxWorkspaces] = useState(String(initial.maxWorkspaces));
+  const [cpu, setCpu] = useState(initial.cpu);
+  const [memory, setMemory] = useState(initial.memory);
+  const [defaultCpu, setDefaultCpu] = useState(initial.defaultCpu);
+  const [defaultMemory, setDefaultMemory] = useState(initial.defaultMemory);
+
+  // Refresh inputs when the underlying CR changes (e.g. another tab saved).
+  useEffect(() => {
+    setMaxAppInstances(String(initial.maxAppInstances));
+    setMaxWorkspaces(String(initial.maxWorkspaces));
+    setCpu(initial.cpu);
+    setMemory(initial.memory);
+    setDefaultCpu(initial.defaultCpu);
+    setDefaultMemory(initial.defaultMemory);
+    // initial is a fresh object every render; key on its scalar fields.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initial.maxAppInstances, initial.maxWorkspaces, initial.cpu, initial.memory, initial.defaultCpu, initial.defaultMemory]);
+
+  const setQuota = useMutation(
+    trpc.admin.environments.setQuota.mutationOptions({
+      onSuccess: () => {
+        toast.success("Saved.");
+        onSaved();
+      },
+      onError: (err) => toast.error(err.message),
+    }),
+  );
+
+  const submit = () => {
+    setQuota.mutate({
+      envName,
+      maxAppInstances: parseInt(maxAppInstances, 10) || 0,
+      maxWorkspaces: parseInt(maxWorkspaces, 10) || 0,
+      cpu,
+      memory,
+      defaultCpu,
+      defaultMemory,
+    });
+  };
+
+  return (
+    <DhCard padding={18}>
+      <SectionHeader
+        title="Quota & resource defaults"
+        eyebrow="leave blank to use operator defaults"
+        dense
+      />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginTop: 4 }}>
+        <Labeled label="Max app instances" hint="0 = unlimited">
+          <DhInput value={maxAppInstances} onChange={setMaxAppInstances} mono />
+        </Labeled>
+        <Labeled label="Max workspaces" hint="0 = unlimited">
+          <DhInput value={maxWorkspaces} onChange={setMaxWorkspaces} mono />
+        </Labeled>
+        <Labeled label="Env CPU cap" hint="ResourceQuota hard.limits.cpu">
+          <DhInput value={cpu} onChange={setCpu} placeholder={defaults.cpu} mono />
+        </Labeled>
+        <Labeled label="Env memory cap" hint="ResourceQuota hard.limits.memory">
+          <DhInput value={memory} onChange={setMemory} placeholder={defaults.memory} mono />
+        </Labeled>
+        <Labeled
+          label="Default container CPU"
+          hint="LimitRange default + defaultRequest"
+        >
+          <DhInput value={defaultCpu} onChange={setDefaultCpu} placeholder={defaults.defaultCpu} mono />
+        </Labeled>
+        <Labeled
+          label="Default container memory"
+          hint="LimitRange default + defaultRequest"
+        >
+          <DhInput value={defaultMemory} onChange={setDefaultMemory} placeholder={defaults.defaultMemory} mono />
+        </Labeled>
+      </div>
+      <div style={{ marginTop: 14, display: "flex", justifyContent: "flex-end" }}>
+        <DhButton
+          variant="primary"
+          onClick={submit}
+          disabled={setQuota.isPending}
+        >
+          {setQuota.isPending ? "Saving…" : "Save quota"}
+        </DhButton>
+      </div>
+    </DhCard>
+  );
+}
+
+function Labeled({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <label style={{ fontSize: 12, fontWeight: 600, color: "var(--fg)" }}>{label}</label>
+      <span style={{ fontSize: 11, color: "var(--fg-subtle)" }}>{hint}</span>
+      {children}
     </div>
   );
 }

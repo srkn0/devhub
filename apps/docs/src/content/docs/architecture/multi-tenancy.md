@@ -18,9 +18,32 @@ Per tenant, the operator provisions:
   - Allow same-namespace pod-to-pod (so the workspace can reach its postgres etc.).
   - **Deny** everything else: no cross-namespace traffic, no apiserver access, no metadata-IP egress.
   - Ingress is **unrestricted** so kubelet probes and the cluster's ingress controller / Gateway can reach pods directly.
-- A **ResourceQuota** capping `limits.cpu` / `limits.memory` / `requests.storage` / `pods`. Every container the tenant spawns must declare both `requests` and `limits` (otherwise admission rejects), so a runaway pod can't starve the cluster.
+- A **ResourceQuota** (`devhub-env-quota`) capping `limits.cpu` / `limits.memory` / `requests.storage` / `pods`. Every container the tenant spawns must declare `limits.cpu` and `limits.memory` (otherwise admission rejects), so a runaway pod can't starve the cluster.
+- A **LimitRange** (`devhub-env-defaults`) supplying per-container `default` + `defaultRequest` for cpu/memory. Pairs with the quota: charts that ship without explicit resources still satisfy the quota's "must declare limits" rule because admission stamps them with the LimitRange defaults first.
 
 Source: `apps/operator/internal/controller/environment_resources.go`.
+
+### The quota ↔ LimitRange pairing
+
+The two work as a pair. Drop either and the model breaks:
+
+- Quota alone, no LimitRange: any chart that ships without explicit container resources (most public Helm charts) fails admission with `must specify limits.cpu for: <container>` — visible as `kubectl describe replicaset` showing repeated `FailedCreate` events. The Deployment exists, the ReplicaSet exists, but no pod ever schedules. The custom-source builder works around this by calling `ApplyBaselineHardening` on every container it generates; Helm and manifest sources bypass that path, which is why the LimitRange is the actual safety net.
+- LimitRange alone, no quota: per-pod sensible defaults but no env-wide ceiling, so one tenant can fill a node.
+
+Defaults baked into the operator (`internal/controller/environment_resources.go`):
+
+| Knob | Default | What it caps / sets |
+|---|---|---|
+| `cpu` | `8` | `ResourceQuota.spec.hard.limits.cpu` — env-wide |
+| `memory` | `16Gi` | `ResourceQuota.spec.hard.limits.memory` — env-wide |
+| `defaultCpu` | `500m` | `LimitRange.spec.limits[0].default.cpu` and `defaultRequest.cpu` |
+| `defaultMemory` | `512Mi` | `LimitRange.spec.limits[0].default.memory` and `defaultRequest.memory` |
+| storage | `100Gi` | `ResourceQuota.spec.hard.requests.storage` — env-wide |
+| pods | `30` | `ResourceQuota.spec.hard.pods` — env-wide |
+
+The first four are admin-overridable per-environment via `spec.resources` on the `Environment` CR — the `/admin/environments/<name>` UI surfaces them as a form, empty input keeps the default. Storage and pod-count stay hard-coded. The intent is "the four knobs that teams actually ask to bump"; everything else defers to a future tier-based scheme.
+
+Source of truth for overrides is the CR's `spec.resources` block — the operator reconciles the LimitRange + ResourceQuota directly from that. The API mutation (`admin.environment.setQuota`) writes both Prisma (for the two count caps) and the CR (for the four resource knobs) in a single round-trip; a blank value sent for any of the four clears the override and falls back to the operator default.
 
 ## What it does NOT buy you (yet)
 
