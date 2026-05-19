@@ -177,6 +177,26 @@ export default function NewTemplateClient() {
         <div style={{ padding: 18, display: "flex", flexDirection: "column", gap: 14 }}>
           {sourceType === "fields" && (
             <>
+              <div
+                style={{
+                  fontSize: 12,
+                  color: "var(--fg-muted)",
+                  padding: "10px 12px",
+                  background: "var(--bg-sunken)",
+                  borderRadius: 6,
+                  borderLeft: "2px solid var(--accent)",
+                  lineHeight: 1.5,
+                }}
+              >
+                <strong style={{ color: "var(--fg)" }}>What gets deployed:</strong> the
+                operator creates one <code style={{ fontFamily: "var(--font-mono)" }}>Deployment</code>{" "}
+                (single replica, your image, the env vars below) and one{" "}
+                <code style={{ fontFamily: "var(--font-mono)" }}>Service</code> exposing the ports
+                you list. If <em>Storage</em> is set, a PVC is mounted at{" "}
+                <code style={{ fontFamily: "var(--font-mono)" }}>/data</code>. Both are scoped to the
+                tenant's namespace and owned by the AppInstance — deleting the instance cascade-GCs
+                them.
+              </div>
               <Field label="Image *">
                 <DhInput value={image} onChange={setImage} placeholder="nginx:1.25" mono />
               </Field>

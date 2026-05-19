@@ -132,7 +132,11 @@ export default function TemplatesClient({
         <div className="dh-card-grid">
           {filtered.map((t) => {
             const used = usageCount[t.name] ?? 0;
-            const canDelete = t.builtin ? isAdmin : isAdmin || t.createdBy === userId;
+            // Built-in templates are seeded by the operator on startup and
+            // would be re-seeded on the next restart anyway — disabling the
+            // delete button makes the contract explicit. The API also
+            // refuses the mutation as a backstop.
+            const canDelete = !t.builtin && (isAdmin || t.createdBy === userId);
             return (
               <DhCard
                 key={t.name}

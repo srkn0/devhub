@@ -279,6 +279,29 @@ export const appTemplatesRouter = router({
 
   delete: adminProcedure.input(z.object({ name: z.string() })).mutation(async ({ ctx, input }) => {
     const userId = ctx.session.user.id;
+
+    // Built-in templates are seeded by the operator (cmd/seed.go) on every
+    // startup. Deleting one through the API just makes it reappear on the
+    // next reconcile of the seed runnable — but in the window between, an
+    // AppInstance create would 404 on the template. Refuse the mutation.
+    try {
+      const { body } = await ctx.k8sCustomObjects.getClusterCustomObject(
+        APPTEMPLATE_GROUP, APPTEMPLATE_VERSION, APPTEMPLATE_PLURAL, input.name,
+      );
+      if (isBuiltin(body as AppTemplateObject)) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message:
+            `"${input.name}" is a built-in template managed by the operator and cannot be deleted. ` +
+            "If you want to remove a preset from the catalogue, edit internal/seed/builtin_templates.go in the operator.",
+        });
+      }
+    } catch (err) {
+      if (err instanceof TRPCError) throw err;
+      // GET failure is benign here — the delete below will surface the
+      // real error in the right shape (NotFound, permission, etc.).
+    }
+
     try {
       await ctx.k8sCustomObjects.deleteClusterCustomObject(
         APPTEMPLATE_GROUP, APPTEMPLATE_VERSION, APPTEMPLATE_PLURAL, input.name,

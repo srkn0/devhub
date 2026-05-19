@@ -96,7 +96,10 @@ export default function TemplateDetailClient({
 
   const t = tpl.data;
   const deployedInstances = (instances.data ?? []).filter((i) => i.templateRef === t.name);
-  const canMutate = t.builtin ? isAdmin : isAdmin || t.createdBy === userId;
+  // Built-ins are operator-managed (seeded on every restart) — even admins
+  // shouldn't be able to delete or rename them from the UI. The API
+  // refuses the mutation server-side as a backstop.
+  const canMutate = !t.builtin && (isAdmin || t.createdBy === userId);
 
   return (
     <Stack gap={18}>
