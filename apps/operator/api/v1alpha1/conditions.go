@@ -20,7 +20,7 @@ const (
 	// AppTemplate exists and has a usable source type configured.
 	ConditionTemplateValid = "TemplateValid"
 
-	// ConditionNamespaceReady reports DeveloperEnvironment namespace
+	// ConditionNamespaceReady reports Environment namespace
 	// provisioning: namespace exists, NetworkPolicy and ResourceQuota applied.
 	ConditionNamespaceReady = "NamespaceReady"
 )

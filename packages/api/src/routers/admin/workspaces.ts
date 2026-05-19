@@ -3,8 +3,8 @@ import z from "zod";
 
 import { adminProcedure, router } from "../../index";
 import {
-  DEVENV_GROUP,
-  DEVENV_VERSION,
+  ENVIRONMENT_GROUP,
+  ENVIRONMENT_VERSION,
   WORKSPACE_PLURAL,
 } from "../../k8s-constants";
 import { writeAudit } from "../../lib/audit";
@@ -33,7 +33,7 @@ export const workspacesRouter = router({
       let cr: NamespacedCR;
       try {
         const { body } = await ctx.k8sCustomObjects.getNamespacedCustomObject(
-          DEVENV_GROUP, DEVENV_VERSION, ns, WORKSPACE_PLURAL, input.name,
+          ENVIRONMENT_GROUP, ENVIRONMENT_VERSION, ns, WORKSPACE_PLURAL, input.name,
         );
         cr = body as NamespacedCR;
       } catch (err) {
@@ -90,7 +90,7 @@ export const workspacesRouter = router({
       const ns = namespaceForEnv(input.envName);
       try {
         await ctx.k8sCustomObjects.deleteNamespacedCustomObject(
-          DEVENV_GROUP, DEVENV_VERSION, ns, WORKSPACE_PLURAL, input.name,
+          ENVIRONMENT_GROUP, ENVIRONMENT_VERSION, ns, WORKSPACE_PLURAL, input.name,
         );
       } catch (err) {
         if (!isK8sNotFound(err)) {

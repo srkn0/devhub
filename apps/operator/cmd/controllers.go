@@ -23,12 +23,12 @@ func registerControllers(mgr ctrl.Manager, routingCfg *routing.Config) error {
 	}).SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("setup Workspace: %w", err)
 	}
-	if err := (&controller.DeveloperEnvironmentReconciler{
+	if err := (&controller.EnvironmentReconciler{
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
-		Recorder: mgr.GetEventRecorderFor("developerenvironment-controller"),
+		Recorder: mgr.GetEventRecorderFor("environment-controller"),
 	}).SetupWithManager(mgr); err != nil {
-		return fmt.Errorf("setup DeveloperEnvironment: %w", err)
+		return fmt.Errorf("setup Environment: %w", err)
 	}
 	if err := (&controller.AppTemplateReconciler{
 		Client:   mgr.GetClient(),

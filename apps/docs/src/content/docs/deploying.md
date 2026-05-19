@@ -85,7 +85,7 @@ Five things to set, four of them about routing:
 1. Wait for pods to come up: `kubectl -n devhub-operator-system get pods -w`.
 2. Open the URL: `https://devhub.example.com` (or whatever you set for `web.ingress.host`).
 3. Sign up — **the first user becomes the platform admin**. Sign up before exposing the UI to anyone you don't want as admin.
-4. Create a `DeveloperEnvironment`: either via the `/environments` page in the UI, or with the YAML in the NOTES output.
+4. Create an `Environment`: either via the `/environments` page in the UI, or with the YAML in the NOTES output.
 5. Switch to that environment in the sidebar, deploy your first AppInstance from `/instances/new`.
 
 ## Operator-only install

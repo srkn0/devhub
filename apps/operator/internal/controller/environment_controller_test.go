@@ -32,47 +32,47 @@ import (
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 )
 
-var _ = Describe("DeveloperEnvironment Controller", func() {
-	Context("When reconciling a new DeveloperEnvironment", func() {
+var _ = Describe("Environment Controller", func() {
+	Context("When reconciling a new Environment", func() {
 		const envName = "test-env"
 		const expectedNS = "devhub-test-env"
 		ctx := context.Background()
-		devEnvKey := types.NamespacedName{Name: envName}
+		envKey := types.NamespacedName{Name: envName}
 
 		AfterEach(func() {
-			devEnv := &devhubv1alpha1.DeveloperEnvironment{}
-			if err := k8sClient.Get(ctx, devEnvKey, devEnv); err == nil {
-				_ = k8sClient.Delete(ctx, devEnv)
+			env := &devhubv1alpha1.Environment{}
+			if err := k8sClient.Get(ctx, envKey, env); err == nil {
+				_ = k8sClient.Delete(ctx, env)
 				// Run reconciler to process the deletion finalizer so the object is fully removed.
-				reconciler := &DeveloperEnvironmentReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
-				_, _ = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: devEnvKey})
+				reconciler := &EnvironmentReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+				_, _ = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: envKey})
 				Eventually(func() bool {
-					err := k8sClient.Get(ctx, devEnvKey, &devhubv1alpha1.DeveloperEnvironment{})
+					err := k8sClient.Get(ctx, envKey, &devhubv1alpha1.Environment{})
 					return apierrors.IsNotFound(err)
 				}, 10*time.Second, 100*time.Millisecond).Should(BeTrue())
 			}
 		})
 
 		It("should create a Namespace and NetworkPolicy", func() {
-			By("Creating a DeveloperEnvironment CR")
-			devEnv := &devhubv1alpha1.DeveloperEnvironment{
+			By("Creating a Environment CR")
+			env := &devhubv1alpha1.Environment{
 				ObjectMeta: metav1.ObjectMeta{Name: envName},
-				Spec: devhubv1alpha1.DeveloperEnvironmentSpec{
+				Spec: devhubv1alpha1.EnvironmentSpec{
 					OwnerEmail: "test@example.com",
 				},
 			}
-			Expect(k8sClient.Create(ctx, devEnv)).To(Succeed())
+			Expect(k8sClient.Create(ctx, env)).To(Succeed())
 
 			By("Running the reconciler")
-			reconciler := &DeveloperEnvironmentReconciler{
+			reconciler := &EnvironmentReconciler{
 				Client: k8sClient,
 				Scheme: k8sClient.Scheme(),
 			}
 			// First reconcile adds finalizer and requeues
-			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: devEnvKey})
+			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: envKey})
 			Expect(err).NotTo(HaveOccurred())
 			// Second reconcile creates Namespace + NetworkPolicy
-			_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: devEnvKey})
+			_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: envKey})
 			Expect(err).NotTo(HaveOccurred())
 
 			By("Verifying the Namespace was created")
@@ -91,29 +91,29 @@ var _ = Describe("DeveloperEnvironment Controller", func() {
 			}, np)).To(Succeed())
 
 			By("Verifying status is Ready")
-			updated := &devhubv1alpha1.DeveloperEnvironment{}
-			Expect(k8sClient.Get(ctx, devEnvKey, updated)).To(Succeed())
+			updated := &devhubv1alpha1.Environment{}
+			Expect(k8sClient.Get(ctx, envKey, updated)).To(Succeed())
 			Expect(updated.Status.Phase).To(Equal("Ready"))
 			Expect(updated.Status.NamespaceName).To(Equal(expectedNS))
 		})
 
 		It("should clean up on deletion", func() {
-			devEnv := &devhubv1alpha1.DeveloperEnvironment{
+			env := &devhubv1alpha1.Environment{
 				ObjectMeta: metav1.ObjectMeta{Name: envName},
-				Spec:       devhubv1alpha1.DeveloperEnvironmentSpec{OwnerEmail: "del@example.com"},
+				Spec:       devhubv1alpha1.EnvironmentSpec{OwnerEmail: "del@example.com"},
 			}
-			Expect(k8sClient.Create(ctx, devEnv)).To(Succeed())
+			Expect(k8sClient.Create(ctx, env)).To(Succeed())
 
-			reconciler := &DeveloperEnvironmentReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
-			_, _ = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: devEnvKey})
-			_, _ = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: devEnvKey})
+			reconciler := &EnvironmentReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+			_, _ = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: envKey})
+			_, _ = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: envKey})
 
-			Expect(k8sClient.Delete(ctx, devEnv)).To(Succeed())
-			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: devEnvKey})
+			Expect(k8sClient.Delete(ctx, env)).To(Succeed())
+			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: envKey})
 			Expect(err).NotTo(HaveOccurred())
 
 			Eventually(func() bool {
-				err := k8sClient.Get(ctx, devEnvKey, &devhubv1alpha1.DeveloperEnvironment{})
+				err := k8sClient.Get(ctx, envKey, &devhubv1alpha1.Environment{})
 				return apierrors.IsNotFound(err)
 			}, 10*time.Second, 100*time.Millisecond).Should(BeTrue())
 		})

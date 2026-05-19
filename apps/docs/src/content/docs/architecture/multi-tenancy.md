@@ -5,7 +5,7 @@ sidebar:
   order: 4
 ---
 
-A "tenant" in devhub is a `DeveloperEnvironment` CR. It maps 1:1 to a Better-Auth `organization`. Membership in the org grants access to the environment, with `owner` / `admin` / `member` role gates enforced both at the API (`tenantProcedure` in `packages/api/src/lib/tenancy.ts`) and at the data layer (Prisma queries scoped by `organizationId`).
+A "tenant" in devhub is a `Environment` CR. It maps 1:1 to a Better-Auth `organization`. Membership in the org grants access to the environment, with `owner` / `admin` / `member` role gates enforced both at the API (`tenantProcedure` in `packages/api/src/lib/tenancy.ts`) and at the data layer (Prisma queries scoped by `organizationId`).
 
 ## What isolation buys you
 
@@ -20,7 +20,7 @@ Per tenant, the operator provisions:
   - Ingress is **unrestricted** so kubelet probes and the cluster's ingress controller / Gateway can reach pods directly.
 - A **ResourceQuota** capping `limits.cpu` / `limits.memory` / `requests.storage` / `pods`. Every container the tenant spawns must declare both `requests` and `limits` (otherwise admission rejects), so a runaway pod can't starve the cluster.
 
-Source: `apps/operator/internal/controller/developerenvironment_resources.go`.
+Source: `apps/operator/internal/controller/environment_resources.go`.
 
 ## What it does NOT buy you (yet)
 
@@ -28,7 +28,7 @@ Source: `apps/operator/internal/controller/developerenvironment_resources.go`.
 - **Egress filtering by IP / hostname**: NetworkPolicy can only do CIDR + port. A tenant can `curl https://attacker.example.com` over the allowed 443 egress. If that matters, layer Cilium or Istio policies on top.
 - **CPU pinning, NUMA, gpu quotas**: the ResourceQuota only caps total namespace consumption. Per-pod limits keep one container from monopolising, but a tenant who creates 50 pods with the minimum limits still fills the cluster.
 
-For the typical "developer environment" use case (trust the developers, contain their accidents), this set of guardrails is calibrated. For a multi-tenant SaaS that needs zero-trust, you'd add a service mesh and run the operator with a webhook that injects extra restrictions on pod create.
+For the typical internal-platform use case (trust the developers, contain their accidents), this set of guardrails is calibrated. For a multi-tenant SaaS that needs zero-trust, you'd add a service mesh and run the operator with a webhook that injects extra restrictions on pod create.
 
 ## API-layer enforcement
 

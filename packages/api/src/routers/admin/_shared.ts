@@ -1,12 +1,12 @@
 import prisma from "@devhub/db";
 import type { CustomObjectsApi } from "@kubernetes/client-node";
 
-import { DEVENV_GROUP, DEVENV_VERSION } from "../../k8s-constants";
+import { ENVIRONMENT_GROUP, ENVIRONMENT_VERSION } from "../../k8s-constants";
 import { isK8sNotFound } from "../../lib/k8s-errors";
 
 // All dev-environment namespaces follow `devhub-<envName>` (set by the
-// operator's DeveloperEnvironment reconciler at
-// developerenvironment_resources.go). Single source of truth so the admin
+// operator's Environment reconciler at
+// environment_resources.go). Single source of truth so the admin
 // routes never drift from the operator.
 export function namespaceForEnv(envName: string): string {
   return `devhub-${envName}`;
@@ -51,7 +51,7 @@ export async function listAcrossEnvs(
     envs.map(async (env) => {
       try {
         const { body } = await ctx.k8sCustomObjects.listNamespacedCustomObject(
-          DEVENV_GROUP, DEVENV_VERSION, namespaceForEnv(env.envName), plural,
+          ENVIRONMENT_GROUP, ENVIRONMENT_VERSION, namespaceForEnv(env.envName), plural,
         );
         const items = (body as { items?: NamespacedCR[] }).items ?? [];
         return items.map((it) => ({ ...it, envName: env.envName }));

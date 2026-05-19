@@ -31,7 +31,7 @@ import (
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 )
 
-// Cross-CR integration test: provisions a DeveloperEnvironment + an
+// Cross-CR integration test: provisions a Environment + an
 // AppTemplate (builtin postgres) + an AppInstance referencing it, then
 // asserts the full chain of K8s resources lands in the right namespace.
 // Covers the realistic end-to-end flow that per-controller tests don't —
@@ -45,7 +45,7 @@ var _ = Describe("Cross-CR integration", func() {
 	)
 
 	ctx := context.Background()
-	devEnvKey := types.NamespacedName{Name: envName}
+	envKey := types.NamespacedName{Name: envName}
 	tmplKey := types.NamespacedName{Name: templateName}
 	instKey := types.NamespacedName{Name: instanceName, Namespace: expectedNS}
 
@@ -53,7 +53,7 @@ var _ = Describe("Cross-CR integration", func() {
 		// Force-cleanup in dependency order: AppInstance → owned resources
 		// (via OwnerReferences, GC'd when CR is deleted in real K8s but
 		// envtest doesn't run GC, so be explicit), AppTemplate, then
-		// DeveloperEnvironment + its namespace.
+		// Environment + its namespace.
 		inst := &devhubv1alpha1.AppInstance{}
 		if err := k8sClient.Get(ctx, instKey, inst); err == nil {
 			if controllerutil.RemoveFinalizer(inst, appInstanceFinalizer) {
@@ -70,18 +70,18 @@ var _ = Describe("Cross-CR integration", func() {
 			_ = k8sClient.Delete(ctx, tmpl)
 		}
 
-		devEnv := &devhubv1alpha1.DeveloperEnvironment{}
-		if err := k8sClient.Get(ctx, devEnvKey, devEnv); err == nil {
-			if controllerutil.RemoveFinalizer(devEnv, devEnvFinalizer) {
-				_ = k8sClient.Update(ctx, devEnv)
+		env := &devhubv1alpha1.Environment{}
+		if err := k8sClient.Get(ctx, envKey, env); err == nil {
+			if controllerutil.RemoveFinalizer(env, envFinalizer) {
+				_ = k8sClient.Update(ctx, env)
 			}
-			_ = k8sClient.Delete(ctx, devEnv)
+			_ = k8sClient.Delete(ctx, env)
 		}
 		_ = k8sClient.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: expectedNS}})
 	})
 
 	It("provisions namespace + AppInstance Deployment + Service end-to-end", func() {
-		devEnvReconciler := &DeveloperEnvironmentReconciler{
+		envReconciler := &EnvironmentReconciler{
 			Client:   k8sClient,
 			Scheme:   k8sClient.Scheme(),
 			Recorder: record.NewFakeRecorder(10),
@@ -100,16 +100,16 @@ var _ = Describe("Cross-CR integration", func() {
 			// The test asserts on Deployment + Service only, not HTTPRoute.
 		}
 
-		By("Creating a DeveloperEnvironment")
-		Expect(k8sClient.Create(ctx, &devhubv1alpha1.DeveloperEnvironment{
+		By("Creating a Environment")
+		Expect(k8sClient.Create(ctx, &devhubv1alpha1.Environment{
 			ObjectMeta: metav1.ObjectMeta{Name: envName},
-			Spec:       devhubv1alpha1.DeveloperEnvironmentSpec{OwnerEmail: "alpha@example.com"},
+			Spec:       devhubv1alpha1.EnvironmentSpec{OwnerEmail: "alpha@example.com"},
 		})).To(Succeed())
 
-		By("Reconciling the DeveloperEnvironment until the namespace exists")
+		By("Reconciling the Environment until the namespace exists")
 		// Two reconciles: first adds the finalizer, second provisions.
 		for range 2 {
-			_, err := devEnvReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: devEnvKey})
+			_, err := envReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: envKey})
 			Expect(err).NotTo(HaveOccurred())
 		}
 		ns := &corev1.Namespace{}

@@ -4,11 +4,11 @@ import { randomUUID } from "crypto";
 import z from "zod";
 
 import { protectedProcedure, router } from "../index";
-import { DEVENV_GROUP, DEVENV_PLURAL, DEVENV_VERSION } from "../k8s-constants";
+import { ENVIRONMENT_GROUP, ENVIRONMENT_PLURAL, ENVIRONMENT_VERSION } from "../k8s-constants";
 import { writeAudit } from "../lib/audit";
 import { isK8sNotFound, k8sErrorToTRPC } from "../lib/k8s-errors";
 
-interface DevEnvObject {
+interface EnvironmentObject {
   metadata: { name: string; creationTimestamp: string };
   spec: { ownerEmail: string };
   status?: {
@@ -18,8 +18,8 @@ interface DevEnvObject {
   };
 }
 
-interface DevEnvList {
-  items: DevEnvObject[];
+interface EnvironmentList {
+  items: EnvironmentObject[];
 }
 
 async function requireMembership(
@@ -60,14 +60,14 @@ export const environmentsRouter = router({
     const userEnvNames = new Set(envRecords.map((e) => e.envName));
     const orgIdByEnv = Object.fromEntries(envRecords.map((e) => [e.envName, e.orgId]));
 
-    let list: DevEnvList;
+    let list: EnvironmentList;
     try {
       const { body } = await ctx.k8sCustomObjects.listClusterCustomObject(
-        DEVENV_GROUP,
-        DEVENV_VERSION,
-        DEVENV_PLURAL,
+        ENVIRONMENT_GROUP,
+        ENVIRONMENT_VERSION,
+        ENVIRONMENT_PLURAL,
       );
-      list = body as unknown as DevEnvList;
+      list = body as unknown as EnvironmentList;
     } catch (err) {
       throw k8sErrorToTRPC(err, { fallback: "Failed to list environments" });
     }
@@ -126,12 +126,12 @@ export const environmentsRouter = router({
 
       try {
         await ctx.k8sCustomObjects.createClusterCustomObject(
-          DEVENV_GROUP,
-          DEVENV_VERSION,
-          DEVENV_PLURAL,
+          ENVIRONMENT_GROUP,
+          ENVIRONMENT_VERSION,
+          ENVIRONMENT_PLURAL,
           {
-            apiVersion: `${DEVENV_GROUP}/${DEVENV_VERSION}`,
-            kind: "DeveloperEnvironment",
+            apiVersion: `${ENVIRONMENT_GROUP}/${ENVIRONMENT_VERSION}`,
+            kind: "Environment",
             metadata: { name: input.name },
             spec: { ownerEmail },
           },
@@ -181,9 +181,9 @@ export const environmentsRouter = router({
 
       try {
         await ctx.k8sCustomObjects.deleteClusterCustomObject(
-          DEVENV_GROUP,
-          DEVENV_VERSION,
-          DEVENV_PLURAL,
+          ENVIRONMENT_GROUP,
+          ENVIRONMENT_VERSION,
+          ENVIRONMENT_PLURAL,
           input.name,
         );
       } catch (err) {
@@ -341,12 +341,12 @@ export const environmentsRouter = router({
 
       try {
         const { body } = await ctx.k8sCustomObjects.getClusterCustomObject(
-          DEVENV_GROUP,
-          DEVENV_VERSION,
-          DEVENV_PLURAL,
+          ENVIRONMENT_GROUP,
+          ENVIRONMENT_VERSION,
+          ENVIRONMENT_PLURAL,
           input.name,
         );
-        const obj = body as unknown as DevEnvObject;
+        const obj = body as unknown as EnvironmentObject;
         return {
           name: obj.metadata.name,
           phase: obj.status?.phase ?? "Unknown",

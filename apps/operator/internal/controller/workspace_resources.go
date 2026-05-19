@@ -25,7 +25,7 @@ func labelsForWorkspace(name string) map[string]string {
 }
 
 // Workspaces and AppInstances share the same K8s namespace (one per
-// DeveloperEnvironment). Without a prefix, a Workspace named "test"
+// Environment). Without a prefix, a Workspace named "test"
 // and an AppInstance named "test" both want to create a Service "test",
 // a Deployment "test", etc. — the second one fails to reconcile.
 //
@@ -49,7 +49,7 @@ func workspaceRouteName(wsName string) string      { return workspaceResourcePre
 // back to defaultCPU / defaultMem when the user didn't specify a value;
 // requests are pinned smaller than limits to give the scheduler headroom.
 //
-// Always-set limits matter: DeveloperEnvironment's ResourceQuota declares
+// Always-set limits matter: Environment's ResourceQuota declares
 // hard caps on limits.cpu and limits.memory, so a pod without per-container
 // limits is rejected at admission. Callers pass the request profile so a
 // future "big" workspace type can ask for more than the workspace baseline.
@@ -188,7 +188,7 @@ func buildWorkspaceDeployment(ws *devhubv1alpha1.Workspace) (*appsv1.Deployment,
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: "config", MountPath: "/config"},
 		},
-		// Resources must be set: DeveloperEnvironment's ResourceQuota
+		// Resources must be set: Environment's ResourceQuota
 		// declares hard limits on limits.cpu/limits.memory, and without
 		// per-container limits Kubernetes refuses to create the Pod.
 		Resources: containerResources(ws.Spec.Resources, "1", "1Gi", "100m", "256Mi"),

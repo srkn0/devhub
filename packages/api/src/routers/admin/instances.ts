@@ -4,8 +4,8 @@ import z from "zod";
 import { adminProcedure, router } from "../../index";
 import {
   APPINSTANCE_PLURAL,
-  DEVENV_GROUP,
-  DEVENV_VERSION,
+  ENVIRONMENT_GROUP,
+  ENVIRONMENT_VERSION,
 } from "../../k8s-constants";
 import { writeAudit } from "../../lib/audit";
 import { isK8sNotFound, k8sErrorToTRPC } from "../../lib/k8s-errors";
@@ -40,7 +40,7 @@ export const instancesRouter = router({
       let cr: NamespacedCR;
       try {
         const { body } = await ctx.k8sCustomObjects.getNamespacedCustomObject(
-          DEVENV_GROUP, DEVENV_VERSION, ns, APPINSTANCE_PLURAL, input.name,
+          ENVIRONMENT_GROUP, ENVIRONMENT_VERSION, ns, APPINSTANCE_PLURAL, input.name,
         );
         cr = body as NamespacedCR;
       } catch (err) {
@@ -99,7 +99,7 @@ export const instancesRouter = router({
       const ns = namespaceForEnv(input.envName);
       try {
         await ctx.k8sCustomObjects.deleteNamespacedCustomObject(
-          DEVENV_GROUP, DEVENV_VERSION, ns, APPINSTANCE_PLURAL, input.name,
+          ENVIRONMENT_GROUP, ENVIRONMENT_VERSION, ns, APPINSTANCE_PLURAL, input.name,
         );
       } catch (err) {
         if (!isK8sNotFound(err)) {

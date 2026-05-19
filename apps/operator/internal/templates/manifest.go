@@ -40,7 +40,7 @@ var allowedManifestKinds = map[string]struct{}{
 // allowedManifestKinds is rejected regardless; this map just produces better
 // error messages for the common attack-surface kinds.
 var forbiddenManifestKinds = map[string]string{
-	"Namespace":                      "namespaces are managed by DeveloperEnvironment",
+	"Namespace":                      "namespaces are managed by Environment",
 	"ClusterRole":                    "cluster-scoped RBAC is admin-only",
 	"ClusterRoleBinding":             "cluster-scoped RBAC is admin-only",
 	"Role":                           "RBAC is provisioned by the operator",

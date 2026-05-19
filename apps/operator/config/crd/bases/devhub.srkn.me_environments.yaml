@@ -4,16 +4,16 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.18.0
-  name: developerenvironments.devhub.srkn.me
+  name: environments.devhub.srkn.me
 spec:
   group: devhub.srkn.me
   names:
-    kind: DeveloperEnvironment
-    listKind: DeveloperEnvironmentList
-    plural: developerenvironments
+    kind: Environment
+    listKind: EnvironmentList
+    plural: environments
     shortNames:
-    - devenv
-    singular: developerenvironment
+    - env
+    singular: environment
   scope: Cluster
   versions:
   - additionalPrinterColumns:
@@ -32,8 +32,10 @@ spec:
     name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: DeveloperEnvironment is the Schema for the developerenvironments
-          API.
+        description: |-
+          Environment is the Schema for the environments API. A tenant in devhub —
+          the operator provisions one K8s Namespace + NetworkPolicy + ResourceQuota
+          per Environment CR.
         properties:
           apiVersion:
             description: |-
@@ -53,7 +55,7 @@ spec:
           metadata:
             type: object
           spec:
-            description: DeveloperEnvironmentSpec defines the desired state of DeveloperEnvironment.
+            description: EnvironmentSpec defines the desired state of Environment.
             properties:
               ownerEmail:
                 format: email
@@ -62,8 +64,7 @@ spec:
             - ownerEmail
             type: object
           status:
-            description: DeveloperEnvironmentStatus defines the observed state of
-              DeveloperEnvironment.
+            description: EnvironmentStatus defines the observed state of Environment.
             properties:
               conditions:
                 items:

@@ -197,7 +197,7 @@ CRDs are retained by default (Helm convention — installing them via the
 
 ```bash
 kubectl delete crd appinstances.devhub.srkn.me apptemplates.devhub.srkn.me \
-  developerenvironments.devhub.srkn.me workspaces.devhub.srkn.me
+  environments.devhub.srkn.me workspaces.devhub.srkn.me
 ```
 
 ## Metrics

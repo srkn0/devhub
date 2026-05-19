@@ -18,10 +18,10 @@ rules:
   # holds the union of all role grants — admin enforcement does not live
   # here.
   - apiGroups: ["devhub.srkn.me"]
-    resources: ["apptemplates", "developerenvironments"]
+    resources: ["apptemplates", "environments"]
     verbs: ["get", "list", "watch", "create", "delete", "patch", "update"]
   # Namespaced CRDs. Tenant namespaces are dynamic (one per
-  # DeveloperEnvironment), which is why this is a ClusterRole rather than
+  # Environment), which is why this is a ClusterRole rather than
   # per-namespace Roles created by the operator — that's a future
   # tightening that requires per-tenant RoleBinding provisioning. For now,
   # the tenantProcedure middleware (re-verifies org membership on every

@@ -52,7 +52,7 @@ rules:
   resources:
   - appinstances
   - apptemplates
-  - developerenvironments
+  - environments
   - workspaces
   verbs:
   - create
@@ -66,7 +66,7 @@ rules:
   - devhub.srkn.me
   resources:
   - appinstances/finalizers
-  - developerenvironments/finalizers
+  - environments/finalizers
   - workspaces/finalizers
   verbs:
   - update
@@ -75,7 +75,7 @@ rules:
   resources:
   - appinstances/status
   - apptemplates/status
-  - developerenvironments/status
+  - environments/status
   - workspaces/status
   verbs:
   - get

@@ -1,6 +1,6 @@
 ## Append samples of your project ##
 resources:
 - devhub_v1alpha1_workspace.yaml
-- devhub_v1alpha1_developerenvironment.yaml
+- devhub_v1alpha1_environment.yaml
 - secret.yaml
 # +kubebuilder:scaffold:manifestskustomizesamples

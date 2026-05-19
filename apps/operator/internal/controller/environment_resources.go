@@ -15,28 +15,28 @@ import (
 )
 
 const (
-	devEnvNetworkPolicyName = "devhub-env-policy"
-	devEnvResourceQuotaName = "devhub-env-quota"
+	envNetworkPolicyName = "devhub-env-policy"
+	envResourceQuotaName = "devhub-env-quota"
 
 	// Default quota caps. Hard-coded for now; promote to
-	// DeveloperEnvironmentSpec.Limits when the operator gains tenancy.
-	devEnvQuotaCPU     = "8"
-	devEnvQuotaMemory  = "16Gi"
-	devEnvQuotaStorage = "100Gi"
-	devEnvQuotaPods    = "30"
+	// EnvironmentSpec.Limits when the operator gains tenancy.
+	envQuotaCPU     = "8"
+	envQuotaMemory  = "16Gi"
+	envQuotaStorage = "100Gi"
+	envQuotaPods    = "30"
 )
 
 // reconcileNamespace ensures the dev-environment Namespace exists and carries
-// the standard label set. The DeveloperEnvironment is the controller owner so
+// the standard label set. The Environment is the controller owner so
 // deleting the CR cascade-GCs the Namespace (and everything in it).
-func (r *DeveloperEnvironmentReconciler) reconcileNamespace(ctx context.Context, devEnv *devhubv1alpha1.DeveloperEnvironment, nsName string) error {
+func (r *EnvironmentReconciler) reconcileNamespace(ctx context.Context, env *devhubv1alpha1.Environment, nsName string) error {
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: nsName}}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, ns, func() error {
 		if ns.Labels == nil {
 			ns.Labels = map[string]string{}
 		}
 		ns.Labels["app.kubernetes.io/managed-by"] = "devhub-operator"
-		ns.Labels["devhub.srkn.me/environment"] = devEnv.Name
+		ns.Labels["devhub.srkn.me/environment"] = env.Name
 		ns.Labels["devhub.srkn.me/dev-namespace"] = "true"
 
 		if ns.Annotations == nil {
@@ -44,9 +44,9 @@ func (r *DeveloperEnvironmentReconciler) reconcileNamespace(ctx context.Context,
 		}
 		// '@' is not a valid label-value rune, so the owner email rides on
 		// an annotation rather than a label.
-		ns.Annotations["devhub.srkn.me/owner-email"] = devEnv.Spec.OwnerEmail
+		ns.Annotations["devhub.srkn.me/owner-email"] = env.Spec.OwnerEmail
 
-		return ctrl.SetControllerReference(devEnv, ns, r.Scheme)
+		return ctrl.SetControllerReference(env, ns, r.Scheme)
 	})
 	return err
 }
@@ -54,7 +54,7 @@ func (r *DeveloperEnvironmentReconciler) reconcileNamespace(ctx context.Context,
 // reconcileNetworkPolicy creates the egress-only policy that keeps dev
 // workloads from reaching arbitrary cluster-internal services. Ingress is
 // unrestricted so Traefik / Gateway controllers can reach pods directly.
-func (r *DeveloperEnvironmentReconciler) reconcileNetworkPolicy(ctx context.Context, nsName string) error {
+func (r *EnvironmentReconciler) reconcileNetworkPolicy(ctx context.Context, nsName string) error {
 	tcp := corev1.ProtocolTCP
 	udp := corev1.ProtocolUDP
 	port53TCP := intstr.FromInt32(53)
@@ -62,7 +62,7 @@ func (r *DeveloperEnvironmentReconciler) reconcileNetworkPolicy(ctx context.Cont
 	port443 := intstr.FromInt32(443)
 
 	np := &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{Name: devEnvNetworkPolicyName, Namespace: nsName},
+		ObjectMeta: metav1.ObjectMeta{Name: envNetworkPolicyName, Namespace: nsName},
 	}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, np, func() error {
 		if np.Labels == nil {
@@ -97,12 +97,12 @@ func (r *DeveloperEnvironmentReconciler) reconcileNetworkPolicy(ctx context.Cont
 }
 
 // reconcileResourceQuota caps total CPU/memory/storage/pod-count a single
-// DeveloperEnvironment can consume. Prevents a runaway AppInstance from
+// Environment can consume. Prevents a runaway AppInstance from
 // exhausting the node. Limits are currently hard-coded; promote to spec when
 // per-tenant tiers are needed.
-func (r *DeveloperEnvironmentReconciler) reconcileResourceQuota(ctx context.Context, nsName string) error {
+func (r *EnvironmentReconciler) reconcileResourceQuota(ctx context.Context, nsName string) error {
 	rq := &corev1.ResourceQuota{
-		ObjectMeta: metav1.ObjectMeta{Name: devEnvResourceQuotaName, Namespace: nsName},
+		ObjectMeta: metav1.ObjectMeta{Name: envResourceQuotaName, Namespace: nsName},
 	}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, rq, func() error {
 		if rq.Labels == nil {
@@ -111,10 +111,10 @@ func (r *DeveloperEnvironmentReconciler) reconcileResourceQuota(ctx context.Cont
 		rq.Labels["app.kubernetes.io/managed-by"] = "devhub-operator"
 		rq.Spec = corev1.ResourceQuotaSpec{
 			Hard: corev1.ResourceList{
-				corev1.ResourceLimitsCPU:       resource.MustParse(devEnvQuotaCPU),
-				corev1.ResourceLimitsMemory:    resource.MustParse(devEnvQuotaMemory),
-				corev1.ResourceRequestsStorage: resource.MustParse(devEnvQuotaStorage),
-				corev1.ResourcePods:            resource.MustParse(devEnvQuotaPods),
+				corev1.ResourceLimitsCPU:       resource.MustParse(envQuotaCPU),
+				corev1.ResourceLimitsMemory:    resource.MustParse(envQuotaMemory),
+				corev1.ResourceRequestsStorage: resource.MustParse(envQuotaStorage),
+				corev1.ResourcePods:            resource.MustParse(envQuotaPods),
 			},
 		}
 		return nil

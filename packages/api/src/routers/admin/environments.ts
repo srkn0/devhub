@@ -5,9 +5,9 @@ import z from "zod";
 import { adminProcedure, router } from "../../index";
 import {
   APPINSTANCE_PLURAL,
-  DEVENV_GROUP,
-  DEVENV_PLURAL,
-  DEVENV_VERSION,
+  ENVIRONMENT_GROUP,
+  ENVIRONMENT_PLURAL,
+  ENVIRONMENT_VERSION,
   WORKSPACE_PLURAL,
 } from "../../k8s-constants";
 import { writeAudit } from "../../lib/audit";
@@ -16,7 +16,7 @@ import { k8sName } from "../../lib/k8s-names";
 
 export const environmentsRouter = router({
   // Cluster-wide environment list (every org, every member). Cross-references
-  // the K8s DeveloperEnvironment CR for the runtime status, falling back
+  // the K8s Environment CR for the runtime status, falling back
   // gracefully if a CR was deleted out-of-band.
   //
   // Environment has no Prisma-level relation to Organization (the link is
@@ -43,12 +43,12 @@ export const environmentsRouter = router({
     const orgById = new Map(orgs.map((o) => [o.id, o]));
     const memberCountByOrg = new Map(memberCounts.map((m) => [m.organizationId, m._count._all]));
 
-    // Best-effort: read all DeveloperEnvironment CRs and join phase + ns by
+    // Best-effort: read all Environment CRs and join phase + ns by
     // metadata.name. Single LIST instead of N GETs.
     let crIndex: Record<string, { phase?: string; namespace?: string }> = {};
     try {
       const { body } = await ctx.k8sCustomObjects.listClusterCustomObject(
-        DEVENV_GROUP, DEVENV_VERSION, DEVENV_PLURAL,
+        ENVIRONMENT_GROUP, ENVIRONMENT_VERSION, ENVIRONMENT_PLURAL,
       );
       const items = (body as { items?: Array<{ metadata?: { name?: string }; status?: { phase?: string; namespaceName?: string } }> }).items ?? [];
       for (const it of items) {
@@ -116,7 +116,7 @@ export const environmentsRouter = router({
         }),
       ]);
 
-      // CR-level reads — phase + ns from the DeveloperEnvironment CR, plus
+      // CR-level reads — phase + ns from the Environment CR, plus
       // every AppInstance/Workspace in the env's namespace. Each block is
       // independently fallible so a missing K8s permission downgrades the
       // affected section to "—" rather than blowing up the whole page.
@@ -124,7 +124,7 @@ export const environmentsRouter = router({
       let namespace: string | undefined;
       try {
         const { body } = await ctx.k8sCustomObjects.getClusterCustomObject(
-          DEVENV_GROUP, DEVENV_VERSION, DEVENV_PLURAL, env.envName,
+          ENVIRONMENT_GROUP, ENVIRONMENT_VERSION, ENVIRONMENT_PLURAL, env.envName,
         );
         const cr = body as { status?: { phase?: string; namespaceName?: string } };
         phase = cr.status?.phase;
@@ -133,7 +133,7 @@ export const environmentsRouter = router({
         // Best-effort: the env may be DB-only (CR was deleted) or apiserver
         // hiccupped. Don't block the page, but surface the cause.
         if (!isK8sNotFound(err)) {
-          console.error("[admin.environments.getByName] DevEnv CR get failed", {
+          console.error("[admin.environments.getByName] Environment CR get failed", {
             envName: env.envName,
             err: (err as Error).message,
           });
@@ -149,7 +149,7 @@ export const environmentsRouter = router({
         if (!namespace) return [];
         try {
           const { body } = await ctx.k8sCustomObjects.listNamespacedCustomObject(
-            DEVENV_GROUP, DEVENV_VERSION, namespace, plural,
+            ENVIRONMENT_GROUP, ENVIRONMENT_VERSION, namespace, plural,
           );
           return ((body as { items?: NamespacedItem[] }).items ?? []);
         } catch (err) {
@@ -228,7 +228,7 @@ export const environmentsRouter = router({
       //    gone (kubectl delete from outside, or this is a retry).
       try {
         await ctx.k8sCustomObjects.deleteClusterCustomObject(
-          DEVENV_GROUP, DEVENV_VERSION, DEVENV_PLURAL, input.envName,
+          ENVIRONMENT_GROUP, ENVIRONMENT_VERSION, ENVIRONMENT_PLURAL, input.envName,
         );
       } catch (err) {
         if (!isK8sNotFound(err)) {

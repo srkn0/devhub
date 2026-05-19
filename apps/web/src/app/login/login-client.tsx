@@ -39,7 +39,7 @@ export default function LoginClient({ initialMode }: { initialMode: Mode }) {
             <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--fg-muted)" }}>
               {mode === "signin"
                 ? "Sign in to access your environments and workspaces."
-                : "Sign up for a developer self-service environment."}
+                : "Sign up for a self-service environment."}
             </p>
           </div>
 

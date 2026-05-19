@@ -3,9 +3,9 @@ import prisma from "@devhub/db";
 import { adminProcedure, router } from "../../index";
 import {
   APPINSTANCE_PLURAL,
-  DEVENV_GROUP,
-  DEVENV_PLURAL,
-  DEVENV_VERSION,
+  ENVIRONMENT_GROUP,
+  ENVIRONMENT_PLURAL,
+  ENVIRONMENT_VERSION,
   WORKSPACE_PLURAL,
 } from "../../k8s-constants";
 import { countCRItems } from "./_shared";
@@ -18,7 +18,7 @@ export const overviewRouter = router({
     async function safeCRCount(plural: string): Promise<number | null> {
       try {
         const { body } = await ctx.k8sCustomObjects.listClusterCustomObject(
-          DEVENV_GROUP, DEVENV_VERSION, plural,
+          ENVIRONMENT_GROUP, ENVIRONMENT_VERSION, plural,
         );
         return countCRItems(body);
       } catch (err) {
@@ -29,10 +29,10 @@ export const overviewRouter = router({
         return null;
       }
     }
-    const [userCount, envCount, devenvCount, appinstanceCount, workspaceCount, recentEvents] = await Promise.all([
+    const [userCount, envCount, envCRCount, appinstanceCount, workspaceCount, recentEvents] = await Promise.all([
       prisma.user.count(),
       prisma.environment.count(),
-      safeCRCount(DEVENV_PLURAL),
+      safeCRCount(ENVIRONMENT_PLURAL),
       safeCRCount(APPINSTANCE_PLURAL),
       safeCRCount(WORKSPACE_PLURAL),
       prisma.auditLog.findMany({
@@ -51,7 +51,7 @@ export const overviewRouter = router({
     return {
       users: userCount,
       environments: envCount,
-      developerEnvironmentsCR: devenvCount,
+      environmentsCR: envCRCount,
       appInstances: appinstanceCount,
       workspaces: workspaceCount,
       recentAudit: recentEvents,

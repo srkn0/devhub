@@ -1,6 +1,6 @@
 apiVersion: v2
 name: operator
-description: devhub operator (CRDs + controllers) — installs the cluster-scoped manager that reconciles DeveloperEnvironment, AppInstance, AppTemplate, and Workspace CRDs.
+description: devhub operator (CRDs + controllers) — installs the cluster-scoped manager that reconciles Environment, AppInstance, AppTemplate, and Workspace CRDs.
 type: application
 kubeVersion: ">=1.29.0"
 version: 0.2.0

@@ -1,5 +1,5 @@
 apiVersion: devhub.srkn.me/v1alpha1
-kind: DeveloperEnvironment
+kind: Environment
 metadata:
   name: alice-dev
 spec:

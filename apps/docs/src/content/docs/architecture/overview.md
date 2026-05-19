@@ -34,7 +34,7 @@ devhub is a three-layer system inside one Kubernetes cluster, plus the cluster's
 
 **API (`apps/server` + `packages/api`, Hono + tRPC).** In-cluster Service. Talks to Postgres for users / orgs / members / audit; talks to the K8s apiserver for CRs. Every mutation goes through `tenantProcedure` or `adminProcedure` in `packages/api/src/index.ts`, which re-checks org membership / admin role on every call (defence in depth against revoked-member-with-live-cookie). All K8s errors normalised at the boundary via `packages/api/src/lib/k8s-errors.ts`.
 
-**Operator (`apps/operator`, Go + controller-runtime).** Watches the four CRDs and reconciles real K8s resources. Four reconcilers in `internal/controller/`: `developerenvironment_controller.go`, `apptemplate_controller.go`, `appinstance_controller.go`, `workspace_controller.go`. The operator owns subresources via OwnerReferences so K8s garbage-collects them on parent delete; the only exception is Helm-source `AppInstance` resources, where the Helm SDK manages its own bookkeeping (see [reconciliation model](/architecture/reconciliation-model/)).
+**Operator (`apps/operator`, Go + controller-runtime).** Watches the four CRDs and reconciles real K8s resources. Four reconcilers in `internal/controller/`: `environment_controller.go`, `apptemplate_controller.go`, `appinstance_controller.go`, `workspace_controller.go`. The operator owns subresources via OwnerReferences so K8s garbage-collects them on parent delete; the only exception is Helm-source `AppInstance` resources, where the Helm SDK manages its own bookkeeping (see [reconciliation model](/architecture/reconciliation-model/)).
 
 ## A sequence: deploying a Postgres
 
