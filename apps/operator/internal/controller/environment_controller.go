@@ -97,6 +97,12 @@ func (r *EnvironmentReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			metav1.ConditionFalse, "NetworkPolicyFailed", err.Error())
 		return ctrl.Result{}, err
 	}
+	if err := r.reconcileLimitRange(ctx, nsName); err != nil {
+		log.Error(err, "Failed to reconcile LimitRange")
+		condition.Set(&env.Status.Conditions, env.Generation, devhubv1alpha1.ConditionNamespaceReady,
+			metav1.ConditionFalse, "LimitRangeFailed", err.Error())
+		return ctrl.Result{}, err
+	}
 	if err := r.reconcileResourceQuota(ctx, nsName); err != nil {
 		log.Error(err, "Failed to reconcile ResourceQuota")
 		condition.Set(&env.Status.Conditions, env.Generation, devhubv1alpha1.ConditionNamespaceReady,

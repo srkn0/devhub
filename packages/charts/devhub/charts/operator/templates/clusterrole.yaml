@@ -14,7 +14,7 @@ rules:
   # already "operator can do anything in tenant namespaces"; expanding
   # the kind list doesn't widen it.
   - apiGroups: [""]
-    resources: ["configmaps", "namespaces", "persistentvolumeclaims", "resourcequotas", "secrets", "serviceaccounts", "services"]
+    resources: ["configmaps", "limitranges", "namespaces", "persistentvolumeclaims", "resourcequotas", "secrets", "serviceaccounts", "services"]
     verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
   - apiGroups: [""]
     resources: ["pods"]

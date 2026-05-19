@@ -17,6 +17,7 @@ import (
 const (
 	envNetworkPolicyName = "devhub-env-policy"
 	envResourceQuotaName = "devhub-env-quota"
+	envLimitRangeName    = "devhub-env-defaults"
 
 	// Default quota caps. Hard-coded for now; promote to
 	// EnvironmentSpec.Limits when the operator gains tenancy.
@@ -24,6 +25,17 @@ const (
 	envQuotaMemory  = "16Gi"
 	envQuotaStorage = "100Gi"
 	envQuotaPods    = "30"
+
+	// LimitRange defaults applied to every container that doesn't set its
+	// own resources. Pairs with the ResourceQuota above — quota demands
+	// limits.cpu/limits.memory on every pod, so a Helm chart that ships
+	// without resources would otherwise fail admission. These numbers
+	// match templates.smallResources in internal/templates/defaults.go so
+	// custom-source workloads and chart workloads get the same defaults.
+	envDefaultRequestCPU    = "100m"
+	envDefaultRequestMemory = "128Mi"
+	envDefaultLimitCPU      = "500m"
+	envDefaultLimitMemory   = "512Mi"
 )
 
 // reconcileNamespace ensures the dev-environment Namespace exists and carries
@@ -90,6 +102,39 @@ func (r *EnvironmentReconciler) reconcileNetworkPolicy(ctx context.Context, nsNa
 				// Same-namespace pod-to-pod (workspace ↔ AppInstance).
 				{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}},
 			},
+		}
+		return nil
+	})
+	return err
+}
+
+// reconcileLimitRange installs default per-container resources so that
+// pods rendered by Helm charts (or hand-written manifests) without explicit
+// resources still satisfy the ResourceQuota's limits.cpu/limits.memory
+// requirement. Without this, any chart that omits container resources fails
+// pod admission with "must specify limits.cpu/limits.memory" — visible as
+// the Deployment's ReplicaSet sitting at READY 0/N forever.
+func (r *EnvironmentReconciler) reconcileLimitRange(ctx context.Context, nsName string) error {
+	lr := &corev1.LimitRange{
+		ObjectMeta: metav1.ObjectMeta{Name: envLimitRangeName, Namespace: nsName},
+	}
+	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, lr, func() error {
+		if lr.Labels == nil {
+			lr.Labels = map[string]string{}
+		}
+		lr.Labels["app.kubernetes.io/managed-by"] = "devhub-operator"
+		lr.Spec = corev1.LimitRangeSpec{
+			Limits: []corev1.LimitRangeItem{{
+				Type: corev1.LimitTypeContainer,
+				Default: corev1.ResourceList{
+					corev1.ResourceCPU:    resource.MustParse(envDefaultLimitCPU),
+					corev1.ResourceMemory: resource.MustParse(envDefaultLimitMemory),
+				},
+				DefaultRequest: corev1.ResourceList{
+					corev1.ResourceCPU:    resource.MustParse(envDefaultRequestCPU),
+					corev1.ResourceMemory: resource.MustParse(envDefaultRequestMemory),
+				},
+			}},
 		}
 		return nil
 	})
