@@ -165,6 +165,15 @@ dev:
       - op: replace
         path: spec.securityContext.runAsNonRoot
         value: false
+      - op: replace
+        path: spec.containers.name=manager.resources
+        value:
+          limits:
+            cpu: "2"
+            memory: 2Gi
+          requests:
+            cpu: 100m
+            memory: 256Mi
     persistenceOptions:
       name: devhub-operator-devspace
     persistPaths:
