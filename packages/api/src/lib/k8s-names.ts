@@ -20,8 +20,17 @@ export function k8sName(field = "name") {
     .regex(DNS_LABEL_RE, `${field} must be lowercase alphanumeric + hyphens (RFC 1123 label)`);
 }
 
-// Cuid for Prisma-generated user/member/org ids. We use cuid (not uuid) to
-// match Better-Auth's default id generator.
+// Validator for Better-Auth and Prisma-generated row ids (User, Member,
+// Organization, Session, …). Better-Auth's default id generator is
+// nanoid-style: ~20-40 chars from [A-Za-z0-9_-]. We previously called this
+// `cuid()` and used z.string().cuid() — wrong, those IDs aren't CUIDs and
+// it broke /admin/users/<id>. Keep the function name `cuid` to avoid a
+// rename across every call site; only the regex changes.
+const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 export function cuid(field = "id") {
-  return z.string().cuid(`${field} must be a CUID`);
+  return z
+    .string()
+    .min(8, `${field} is too short`)
+    .max(64, `${field} is too long`)
+    .regex(ID_RE, `${field} must be a row id (alphanumeric + _- only)`);
 }

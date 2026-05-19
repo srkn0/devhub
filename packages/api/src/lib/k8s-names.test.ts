@@ -45,18 +45,28 @@ describe("k8sName", () => {
   });
 });
 
-describe("cuid", () => {
+describe("cuid (row id)", () => {
   const schema = cuid("userId");
 
-  it("accepts a realistic cuid", () => {
-    expect(schema.safeParse("ckxyq0bv50000jz0c5qx9f3rk").success).toBe(true);
+  it("accepts a Better-Auth nanoid-style id", () => {
+    // sUEHk3cDiHnaXtD1e2uQfbyrFYyYDbmf — actual id format the broken
+    // /admin/users/<id> page surfaced. 32 chars, mixed alphanumeric.
+    expect(schema.safeParse("sUEHk3cDiHnaXtD1e2uQfbyrFYyYDbmf").success).toBe(true);
   });
 
-  it("rejects a plain uuid", () => {
-    expect(schema.safeParse("9b8d6c1e-7e5a-4b8e-9c1e-1f2a3b4c5d6e").success).toBe(false);
+  it("accepts a legacy cuid too", () => {
+    expect(schema.safeParse("ckxyq0bv50000jz0c5qx9f3rk").success).toBe(true);
   });
 
   it("rejects an empty string", () => {
     expect(schema.safeParse("").success).toBe(false);
+  });
+
+  it("rejects an id that's far too short", () => {
+    expect(schema.safeParse("abc").success).toBe(false);
+  });
+
+  it("rejects an id with disallowed characters (no slashes / dots)", () => {
+    expect(schema.safeParse("abc.def/ghi-jkl-mno-pqr").success).toBe(false);
   });
 });
