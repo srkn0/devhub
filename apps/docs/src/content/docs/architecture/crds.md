@@ -5,7 +5,9 @@ sidebar:
   order: 2
 ---
 
-Four CRDs in API group `devhub.srkn.me/v1alpha1`. Types live in `apps/operator/api/v1alpha1/`; CRD YAML is generated from `+kubebuilder` markers via `make manifests` and synced into the Helm chart's `crds/` directory (CI fails the build on drift — see `.github/workflows/docker-build.yaml`).
+Four CRDs in the `devhub.srkn.me/v1alpha1` API group. The Go types live in apps/operator/api/v1alpha1/, and the YAML schemas are generated from kubebuilder markers.
+
+CI fails the build if the generated CRDs in the operator drift from the copy in the Helm chart. See [.github/workflows/docker-build.yaml](https://github.com/srkn0/devhub/blob/main/.github/workflows/docker-build.yaml).
 
 ## Ownership at a glance
 
@@ -60,22 +62,22 @@ flowchart LR
     class NP,RQ,LR,AID,AIS,AIP,AISC,AIR,WSD,WSS,WSP,WSR leaf
 ```
 
-Solid arrows are K8s `OwnerReferences` (delete cascades). Dotted arrows are
-logical containment or references-by-name. Deleting an `Environment`
-removes the namespace and everything in it transitively — no manual
-cleanup needed.
+Solid arrows are Kubernetes OwnerReferences (delete cascades). Dotted arrows are logical containment or references by name.
+
+Delete an Environment and the namespace plus everything in it goes with it. No manual cleanup.
 
 ## Environment
 
 - **Scope:** cluster
-- **Source:** `apps/operator/api/v1alpha1/environment_types.go`
-- **Reconciler:** `internal/controller/environment_controller.go`
+- **Source:** apps/operator/api/v1alpha1/environment_types.go
+- **Reconciler:** internal/controller/environment_controller.go
 
-One per tenant. The reconciler provisions:
+One per tenant. The reconciler provisions three things in the tenant's namespace:
 
-- a `Namespace` named `devhub-<envName>` (owned, cascade-GC'd on delete)
-- a `NetworkPolicy` named `devhub-env-policy` in that namespace (egress-only model: DNS + HTTPS out + same-namespace pod-to-pod)
-- a `ResourceQuota` capping `limits.cpu` / `limits.memory` / `requests.storage` / `pods`
+- A Namespace named `devhub-<envName>`, owned by the Environment so it cascade-deletes.
+- A NetworkPolicy named `devhub-env-policy`. Egress-only: DNS, public internet, same-namespace pod traffic.
+- A ResourceQuota that caps total `limits.cpu`, `limits.memory`, `requests.storage`, and pod count.
+- A LimitRange that fills in per-container default + defaultRequest, so charts without explicit resources still satisfy the quota.
 
 Spec is intentionally small:
 
@@ -100,10 +102,10 @@ status:
 ## AppTemplate
 
 - **Scope:** cluster
-- **Source:** `apps/operator/api/v1alpha1/apptemplate_types.go`
-- **Reconciler:** `internal/controller/apptemplate_controller.go` (validation only — see below)
+- **Source:** apps/operator/api/v1alpha1/apptemplate_types.go
+- **Reconciler:** internal/controller/apptemplate_controller.go (validation only — see below)
 
-A blueprint. Four mutually-exclusive source types (CEL-enforced at admission):
+A blueprint. Four mutually-exclusive source types, enforced by a CEL rule at admission:
 
 ```yaml
 spec:
@@ -123,15 +125,21 @@ spec:
     manifest: { inline: "<raw YAML>" }
 ```
 
-Built-in templates are seeded on operator startup (`cmd/seed.go` runs `internal/seed/builtin_templates.go` under leader election with retry+backoff). The API rejects manual creation of `source: builtin` — see `packages/api/src/routers/app-templates.ts`.
+Built-in templates are seeded on operator startup. The seeder runs under leader election with retry + backoff; the API refuses manual creation of a `builtin` source, so there's no race between the seeder and an admin user.
 
-The controller's only job is to validate the source and stamp a `Ready` condition (`reason: ValidPreset` / `ValidCustom` / `ValidHelm` / `ValidManifest` / `UnknownPreset` / `MissingImage` / `IncompleteHelmSource` / `ManifestInvalid`). It also populates `status.instanceCount` by listing `AppInstance` resources referencing it via a registered field index — `kubectl get apptemplates` then surfaces a real usage signal.
+The controller's job is narrow: validate the source and stamp a `Ready` condition. The reasons it can stamp:
+
+- `ValidPreset` — built-in source, preset name recognised.
+- `ValidCustom` / `ValidHelm` / `ValidManifest` — user-defined source, shape is OK.
+- `UnknownPreset`, `MissingImage`, `IncompleteHelmSource`, `ManifestInvalid` — failure modes.
+
+The controller also populates `status.instanceCount` from a field index over AppInstances, so `kubectl get apptemplates` shows real usage at a glance.
 
 ## AppInstance
 
 - **Scope:** namespaced (in a tenant's `devhub-<envName>`)
-- **Source:** `apps/operator/api/v1alpha1/appinstance_types.go`
-- **Reconciler:** `internal/controller/appinstance_controller.go` + per-source-type files: `appinstance_builtin.go`, `appinstance_custom.go`, `appinstance_helm.go`, `appinstance_manifest.go`
+- **Source:** apps/operator/api/v1alpha1/appinstance_types.go
+- **Reconciler:** internal/controller/appinstance_controller.go, with per-source dispatch in appinstance_builtin.go, appinstance_custom.go, appinstance_helm.go, appinstance_manifest.go
 
 A materialised AppTemplate. Spec is small:
 
@@ -158,7 +166,7 @@ stateDiagram-v2
     Failed --> [*] : delete (finalizer runs)
 ```
 
-Helm-source instances additionally requeue every 15s while `status != deployed` because the chart's resources aren't covered by an `Owns()` watch — see `appinstance_helm.go`'s `helmPendingRequeue`.
+Helm-source instances are the exception to the Owns-watch model. Helm's chart resources don't carry OwnerReferences back to the AppInstance, so the watch never fires. The Helm reconciler instead requeues every 15 seconds until the release reports `deployed`. See `helmPendingRequeue` in appinstance_helm.go.
 
 Status:
 
@@ -184,10 +192,10 @@ status:
 ## Workspace
 
 - **Scope:** namespaced
-- **Source:** `apps/operator/api/v1alpha1/workspace_types.go`
-- **Reconciler:** `internal/controller/workspace_controller.go` + `workspace_resources.go`, `workspace_route.go`
+- **Source:** apps/operator/api/v1alpha1/workspace_types.go
+- **Reconciler:** internal/controller/workspace_controller.go, plus workspace_resources.go and workspace_route.go
 
-A vscode-server pod with attached git repos and an optional SSH key. Always auto-exposed via HTTPRoute (unlike AppInstance, where exposure is opt-in via `spec.expose`).
+A vscode-server pod with attached git repos and an optional SSH key. Always auto-exposed via HTTPRoute. (AppInstance exposure is opt-in; for Workspace it's the whole point.)
 
 ```yaml
 spec:
@@ -199,11 +207,13 @@ spec:
     memory: 2Gi
 ```
 
-Owns Deployment + Service + PVC + HTTPRoute (all prefixed `ws-<name>` in the namespace to avoid collisions with AppInstance resources of the same name). Status mirrors AppInstance's: `phase`, `ready`, `url`, `conditions`.
+Owns Deployment, Service, PVC, and HTTPRoute. All four are prefixed `ws-<name>` so they don't collide with AppInstance resources that happen to share a name.
+
+Status mirrors AppInstance's: `phase`, `ready`, `url`, `conditions`.
 
 ## Status conditions: the four constants
 
-All four CRDs use `metav1.Condition`-style status, with reasons and observed-generation stamping centralised in `internal/condition/`. The most common condition types:
+All four CRDs use `metav1.Condition`-style status, with reasons and observed-generation stamping centralised in internal/condition/. The most common condition types:
 
 | Condition | Set on | Common reasons |
 |---|---|---|
@@ -212,4 +222,4 @@ All four CRDs use `metav1.Condition`-style status, with reasons and observed-gen
 | `TemplateValid` | AppInstance | `Provisioned`, `TemplateNotFound`, `NoSource` |
 | `RouteReady` | AppInstance, Workspace | `RouteReady`, `NotExposed`, `RoutingDisabled`, `BuildFailed`, `ApplyFailed` |
 
-See `apps/operator/api/v1alpha1/conditions.go` for the full list.
+Full list in apps/operator/api/v1alpha1/conditions.go.

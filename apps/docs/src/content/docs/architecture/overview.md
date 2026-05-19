@@ -36,11 +36,28 @@ flowchart LR
 
 ## What each layer does
 
-**Web (`apps/web`, Next.js 16, App Router).** The only thing the user's browser talks to. Server components gate every page on a Better-Auth session via `lib/session-server.ts`. `proxy.ts` rewrites `/api/*` and `/trpc/*` at request time to the in-cluster API service so the browser sees a single origin (no CORS surface).
+### Web (apps/web)
 
-**API (`apps/server` + `packages/api`, Hono + tRPC).** In-cluster Service. Talks to Postgres for users / orgs / members / audit; talks to the K8s apiserver for CRs. Every mutation goes through `tenantProcedure` or `adminProcedure` in `packages/api/src/index.ts`, which re-checks org membership / admin role on every call (defence in depth against revoked-member-with-live-cookie). All K8s errors normalised at the boundary via `packages/api/src/lib/k8s-errors.ts`.
+Next.js 16, App Router. The only thing the user's browser talks to.
 
-**Operator (`apps/operator`, Go + controller-runtime).** Watches the four CRDs and reconciles real K8s resources. Four reconcilers in `internal/controller/`: `environment_controller.go`, `apptemplate_controller.go`, `appinstance_controller.go`, `workspace_controller.go`. The operator owns subresources via OwnerReferences so K8s garbage-collects them on parent delete; the only exception is Helm-source `AppInstance` resources, where the Helm SDK manages its own bookkeeping (see [reconciliation model](/architecture/reconciliation-model/)).
+Server components gate every page on a Better-Auth session. The proxy in apps/web/proxy.ts rewrites `/api/*` and `/trpc/*` to the in-cluster API service at request time, so the browser sees a single origin and there's no CORS surface to manage.
+
+### API (apps/server + packages/api)
+
+Hono + tRPC, running as an in-cluster Service. Two backends:
+
+- **Postgres** via Prisma — users, orgs, members, audit log.
+- **Kubernetes apiserver** for all the custom resources.
+
+Every mutation goes through `tenantProcedure` or `adminProcedure`. Both re-check the caller's org membership or admin role on every call — defence in depth against a revoked-member cookie that hasn't expired yet.
+
+Kubernetes errors are normalised at the boundary in packages/api/src/lib/k8s-errors.ts, so the UI sees `NOT_FOUND` / `FORBIDDEN` / `CONFLICT` and not raw apiserver shapes.
+
+### Operator (apps/operator)
+
+Go + controller-runtime. Watches the four CRDs and reconciles real Kubernetes resources. Four reconcilers, one per CRD, in apps/operator/internal/controller/.
+
+The operator owns its subresources via OwnerReferences, so Kubernetes garbage-collects them on parent delete. The one exception is Helm-source AppInstances — the Helm SDK keeps its own bookkeeping there. See the [reconciliation model](/architecture/reconciliation-model/) for why.
 
 ## A sequence: deploying a Postgres
 
@@ -85,10 +102,10 @@ sequenceDiagram
 
 ## Why the layers don't talk back
 
-There's no API-→-operator RPC. The operator only watches the K8s apiserver for CRs. That gives us:
+There's no API-to-operator RPC. The operator only watches the apiserver. Three things this buys us:
 
-- **Replayability.** Delete the operator pod, the next one rebuilds state by re-listing CRs and resyncing — no per-instance bookkeeping to migrate.
-- **A clean upgrade story.** Operator changes don't require the API to be in lock-step; if the operator is rolling, in-flight `AppInstance` create requests still write the CR successfully, and the new operator picks them up.
-- **One source of truth.** The API never has to ask "is this still real?" — it just lists CRs.
+- **Replayability.** Delete the operator pod and the next one rebuilds its state by re-listing the CRs. No per-instance bookkeeping to migrate.
+- **Clean upgrades.** The operator and the API don't need to be in lock-step. While the operator is rolling, the API can still accept create requests — the new operator picks them up from the watch when it comes online.
+- **One source of truth.** The API never asks "is this still real?" It just lists CRs.
 
-The cost is latency. A `POST /trpc/appInstance.create` returns as soon as the CR is in etcd; the actual pod isn't running yet. The UI surfaces this via `status.phase = Provisioning` and an adaptive `refetchInterval` (5s while anything is provisioning, 30s otherwise — see `apps/web/src/utils/trpc.ts`).
+The cost is latency. `POST /trpc/appInstance.create` returns as soon as the CR is in etcd; the pod isn't running yet. The UI handles this by setting `status.phase = Provisioning` immediately and polling more often while anything is provisioning — 5 seconds during, 30 seconds when idle. See apps/web/src/utils/trpc.ts.

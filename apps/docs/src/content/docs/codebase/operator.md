@@ -5,7 +5,13 @@ sidebar:
   order: 2
 ---
 
-Standard Kubebuilder layout with a couple of extras. Reading `cmd/main.go` first, then one full reconciler (e.g. `internal/controller/workspace_controller.go`), then the helper packages, covers everything.
+Standard Kubebuilder layout with a couple of extras. The fastest read-order:
+
+1. cmd/main.go — manager wiring.
+2. One full reconciler, e.g. internal/controller/workspace_controller.go.
+3. The two helper packages: internal/patcher/ and internal/condition/.
+
+That covers the model.
 
 ## Directory tour
 
@@ -25,23 +31,23 @@ apps/operator/
 │   ├── templates/             per-preset Deployment/Service builders + hardening
 │   └── controller/            the four reconcilers + per-source dispatchers
 ├── config/                    kustomize bases (CRDs, RBAC, manager, samples)
-└── test/e2e/                  ginkgo e2e scaffold
+└── test/e2e/                  ginkgo e2e scaffold (build-tag-gated)
 ```
 
 ## The four reconcilers
 
 | Reconciler | File | What it owns |
 |---|---|---|
-| Environment | `environment_controller.go` + `environment_resources.go` | Namespace, NetworkPolicy, ResourceQuota |
-| AppTemplate | `apptemplate_controller.go` | Nothing (validation-only) — but populates `status.instanceCount` via a field index |
-| AppInstance | `appinstance_controller.go` + per-source files | Deployment, Service, PVC, Secret, HTTPRoute (conditionally) |
-| Workspace | `workspace_controller.go` + `workspace_resources.go` + `workspace_route.go` | Deployment, Service, PVC, HTTPRoute |
+| Environment | environment_controller.go + environment_resources.go | Namespace, NetworkPolicy, ResourceQuota, LimitRange |
+| AppTemplate | apptemplate_controller.go | Nothing (validation-only) — but populates `status.instanceCount` via a field index |
+| AppInstance | appinstance_controller.go + per-source files | Deployment, Service, PVC, Secret, HTTPRoute (conditionally) |
+| Workspace | workspace_controller.go + workspace_resources.go + workspace_route.go | Deployment, Service, PVC, HTTPRoute |
 
-Each follows the pattern documented in [reconciliation model](/architecture/reconciliation-model/): `defer patcher.DeferStatus()`, condition.Set with ObservedGeneration, finalizer where needed.
+Each follows the pattern in [reconciliation model](/architecture/reconciliation-model/): deferred status patch, `condition.Set` with ObservedGeneration, finalizer where needed.
 
 ## The per-source dispatch (AppInstance)
 
-`appinstance_controller.go`'s `dispatchSource()`:
+`dispatchSource()` in appinstance_controller.go:
 
 ```go
 switch {
@@ -56,40 +62,70 @@ case tmpl.Spec.Source.Manifest != nil:
 }
 ```
 
-CEL admission (`+kubebuilder:validation:XValidation` on `AppTemplateSource`) enforces that exactly one source is set, so the default branch is defensive only.
+CEL admission enforces that exactly one source is set, so the default branch is defensive only.
 
-All four handlers return `(ctrl.Result, error)`. Builtin / custom / manifest return `ctrl.Result{}` and let `Owns(&Deployment{})` requeue them via watches. Helm returns `ctrl.Result{RequeueAfter: 15*time.Second}` when the release isn't yet `deployed`, because Helm chart resources don't carry OwnerReferences and the Owns watch can't fire for them.
+All four handlers return `(ctrl.Result, error)`. Three of them — builtin, custom, manifest — return `ctrl.Result{}` and let `Owns(&Deployment{})` requeue them via watches. Helm is different: it returns `ctrl.Result{RequeueAfter: 15 * time.Second}` while the release isn't yet `deployed`, because the chart's resources don't carry OwnerReferences and the Owns watch can't fire for them.
 
-## internal/templates: where the K8s shapes live
+## internal/templates: where the Kubernetes shapes live
 
-`internal/templates/builtin.go` — eight built-in presets defined as `BuildResources(preset, ns, name, opts)` which returns a `[]client.Object`. One function per preset (`buildPostgres`, `buildMysql`, …). Adding a preset means:
+### builtin.go
+
+Eight built-in presets, defined as `BuildResources(preset, ns, name, opts)` returning a `[]client.Object`. One builder function per preset (`buildPostgres`, `buildMysql`, …).
+
+Adding a new preset:
 
 1. Add a `PresetMeta` entry to the `Presets` map.
 2. Add a `build<Preset>` function returning `[]client.Object`.
 3. Optionally extend `BuildCredentials` if the preset needs a credentials Secret.
-4. Add an entry to `internal/seed/builtin_templates.go` so the operator seeds it.
-5. Keep the API in sync — `packages/api/src/routers/app-templates.ts`'s `BUILTIN_PRESETS_WITH_WEB_UI` mirrors the `ExposeHttpPort` field.
+4. Add an entry to internal/seed/builtin_templates.go so the operator seeds it.
+5. Keep the API in sync — `BUILTIN_PRESETS_WITH_WEB_UI` in packages/api/src/routers/app-templates.ts mirrors the `ExposeHttpPort` field.
 
-`defaults.go` holds three resource profiles (`smallResources`, `mediumResources`, `largeResources`) and `ApplyPresetHardening` / `ApplyBaselineHardening`. Hardening sets `runAsNonRoot=true` only on baseline pods — the upstream postgres/mysql/mongo images start as root and `gosu` down inside the entrypoint, so forcing non-root breaks them.
+### defaults.go
 
-`manifest.go` parses raw user YAML and rejects forbidden kinds (`Node`, `ClusterRole`, `ClusterRoleBinding`, anything cluster-scoped). The allow-list is explicit and the comment explains the reasoning per kind.
+Three resource profiles (`smallResources`, `mediumResources`, `largeResources`), plus `ApplyPresetHardening` and `ApplyBaselineHardening`.
 
-`helm.go` wraps the Helm v3 SDK. Two things worth knowing: every helm call is bounded by a context with `helmOpTimeout` (30s) so a slow chart repo can't hang the reconcile worker; and `IsReleaseNotFound(err)` uses `errors.Is(err, driver.ErrReleaseNotFound)` rather than string-matching the error message (we used to do the latter — fragile across Helm versions).
+Hardening sets `runAsNonRoot=true` only on baseline pods. The upstream postgres / mysql / mongo images start as root and `gosu` down inside the entrypoint, so forcing non-root breaks them.
+
+### manifest.go
+
+Parses raw user YAML and rejects forbidden kinds — `Node`, `ClusterRole`, `ClusterRoleBinding`, anything cluster-scoped. The allow-list is explicit and the comments explain the reasoning per kind.
+
+### helm.go
+
+Wraps the Helm v3 SDK. Two things worth knowing:
+
+- Every helm call is bounded by a context with `helmOpTimeout` (30 seconds), so a slow chart repo can't hang the reconcile worker.
+- `IsReleaseNotFound(err)` uses `errors.Is(err, driver.ErrReleaseNotFound)`, not string-matching the error message. The previous string-match version was fragile across Helm SDK versions.
 
 ## internal/patcher and internal/condition
 
-These two are small but load-bearing. `patcher.DeferStatus` does the once-on-exit status patch — see [reconciliation model](/architecture/reconciliation-model/) for why. `condition.Set` writes a `metav1.Condition` only if the status flipped, and always stamps `observedGeneration`. Both have unit tests in their package; together they're the main reason hand-written reconciler bugs (multi-update races, stale ObservedGeneration, status-vs-spec patch conflicts) don't appear in this codebase.
+Small but load-bearing.
+
+`patcher.DeferStatus` does the once-on-exit status patch — see [reconciliation model](/architecture/reconciliation-model/) for why.
+
+`condition.Set` writes a `metav1.Condition` only if the status flipped, and always stamps `observedGeneration`.
+
+Both have unit tests in their package. Together they're the main reason the hand-written-reconciler bug classes (multi-update races, stale ObservedGeneration, status-vs-spec patch conflicts) don't appear in this codebase.
 
 ## internal/routing
 
-`config.go` defines `Config`, `Load` (reads the routing YAML from disk), and `Validate`. `template.go` evaluates the hostname template — parsed once at `Load()` and stored on `Config.hostnameTmpl`, not re-parsed per call. `route.go` builds the `HTTPRoute` object that gets applied.
+Three small files.
+
+- config.go defines `Config`, `Load` (reads the routing YAML from disk), and `Validate`.
+- template.go evaluates the hostname template. Parsed once at `Load()` time and stored on `Config.hostnameTmpl`, not re-parsed per call.
+- route.go builds the `HTTPRoute` object that gets applied.
 
 ## cmd/seed.go
 
-The builtin AppTemplate seeder. Wired as a `manager.Runnable` that runs once on startup, gated by leader election (`NeedLeaderElection: true`) so two operator replicas don't race to `Create()` the same CR. Failures retry with exponential backoff up to ~3 minutes; persistent failures surface via the manager's `Add()` error path rather than being log-and-continue.
+The built-in AppTemplate seeder, wired as a `manager.Runnable` that runs once on startup. Gated by leader election (`NeedLeaderElection: true`) so two operator replicas don't race to `Create()` the same CR.
+
+Failures retry with exponential backoff up to about 3 minutes. Persistent failures surface via the manager's `Add()` error path rather than log-and-continue.
 
 ## test/
 
-`internal/controller/*_test.go` — envtest-based controller tests with Ginkgo + Gomega. `internal/condition/*_test.go` + `internal/patcher/*_test.go` — pure Go unit tests. `cmd/options_test.go` — flag-parsing tests. `test/e2e/` — kubebuilder-generated scaffold; minimal coverage today.
+- internal/controller/*_test.go — envtest-based controller tests, Ginkgo + Gomega.
+- internal/condition/*_test.go + internal/patcher/*_test.go — pure Go unit tests.
+- cmd/options_test.go — flag-parsing tests.
+- test/e2e/ — kubebuilder-generated scaffold. Gated behind `//go:build e2e` so `go test ./...` can't accidentally run its `kubectl apply -f cert-manager.yaml` lifecycle hooks against a real cluster.
 
-To run: `cd apps/operator && make test`. The Makefile downloads kubebuilder envtest binaries on first run and caches them under `bin/k8s/`.
+Run them with `cd apps/operator && make test`. The Makefile downloads kubebuilder envtest binaries on first run and caches them under `bin/k8s/`.
