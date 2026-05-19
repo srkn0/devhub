@@ -32,7 +32,7 @@ apps/operator/
 
 | Reconciler | File | What it owns |
 |---|---|---|
-| DeveloperEnvironment | `developerenvironment_controller.go` + `developerenvironment_resources.go` | Namespace, NetworkPolicy, ResourceQuota |
+| Environment | `environment_controller.go` + `environment_resources.go` | Namespace, NetworkPolicy, ResourceQuota |
 | AppTemplate | `apptemplate_controller.go` | Nothing (validation-only) — but populates `status.instanceCount` via a field index |
 | AppInstance | `appinstance_controller.go` + per-source files | Deployment, Service, PVC, Secret, HTTPRoute (conditionally) |
 | Workspace | `workspace_controller.go` + `workspace_resources.go` + `workspace_route.go` | Deployment, Service, PVC, HTTPRoute |
@@ -47,8 +47,8 @@ Each follows the pattern documented in [reconciliation model](/architecture/reco
 switch {
 case tmpl.Spec.Source.Builtin != nil:
     return r.reconcileBuiltin(ctx, instance, tmpl)
-case tmpl.Spec.Source.Fields != nil:
-    return r.reconcileFields(ctx, instance, tmpl)
+case tmpl.Spec.Source.Custom != nil:
+    return r.reconcileCustom(ctx, instance, tmpl)
 case tmpl.Spec.Source.Helm != nil:
     return r.reconcileHelm(ctx, instance, tmpl)
 case tmpl.Spec.Source.Manifest != nil:
@@ -58,7 +58,7 @@ case tmpl.Spec.Source.Manifest != nil:
 
 CEL admission (`+kubebuilder:validation:XValidation` on `AppTemplateSource`) enforces that exactly one source is set, so the default branch is defensive only.
 
-All four handlers return `(ctrl.Result, error)`. Builtin / fields / manifest return `ctrl.Result{}` and let `Owns(&Deployment{})` requeue them via watches. Helm returns `ctrl.Result{RequeueAfter: 15*time.Second}` when the release isn't yet `deployed`, because Helm chart resources don't carry OwnerReferences and the Owns watch can't fire for them.
+All four handlers return `(ctrl.Result, error)`. Builtin / custom / manifest return `ctrl.Result{}` and let `Owns(&Deployment{})` requeue them via watches. Helm returns `ctrl.Result{RequeueAfter: 15*time.Second}` when the release isn't yet `deployed`, because Helm chart resources don't carry OwnerReferences and the Owns watch can't fire for them.
 
 ## internal/templates: where the K8s shapes live
 

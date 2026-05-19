@@ -19,10 +19,14 @@ import { trpc } from "@/utils/trpc";
 
 const SOURCE_ICON: Record<string, string> = {
   builtin: "cube",
-  fields: "server",
+  custom: "server",
   helm: "globe",
   manifest: "code",
 };
+
+function displaySourceType(sourceType: string): string {
+  return sourceType === "builtin" ? "builtin" : "custom";
+}
 
 export default function TemplateDetailClient({
   name,
@@ -130,7 +134,7 @@ export default function TemplateDetailClient({
               ) : (
                 <PhasePill phase="Failed" size="sm" showDot />
               )}
-              <Tag size="sm">{t.sourceType}</Tag>
+              <Tag size="sm">{displaySourceType(t.sourceType)}</Tag>
               {t.builtin && <Tag size="sm" icon="cube">built-in</Tag>}
               {t.exposesWebUi && <Tag size="sm" icon="globe">web UI</Tag>}
               {t.preset && <Tag size="sm">{t.preset}</Tag>}
@@ -165,7 +169,7 @@ export default function TemplateDetailClient({
 
       <div className="dh-2col">
         <DhCard padding={16}>
-          <SectionHeader title="Spec" eyebrow={t.sourceType} dense />
+          <SectionHeader title="Spec" eyebrow={displaySourceType(t.sourceType)} dense />
           <SpecView t={t} />
         </DhCard>
 
@@ -269,7 +273,7 @@ type Template = {
   name: string;
   sourceType: string;
   preset: string;
-  fields: { image: string; ports?: { name: string; port: number }[]; env?: { name: string; value: string }[]; storage?: string; resources?: { cpu?: string; memory?: string } } | null;
+  custom: { image: string; ports?: { name: string; port: number }[]; env?: { name: string; value: string }[]; storage?: string; resources?: { cpu?: string; memory?: string } } | null;
   helm: { repo: string; chart: string; version?: string; values?: string } | null;
   manifest: { inline: string } | null;
 };
@@ -284,25 +288,25 @@ function SpecView({ t }: { t: Template }) {
       </Stack>
     );
   }
-  if (t.sourceType === "fields" && t.fields) {
+  if (t.sourceType === "custom" && t.custom) {
     return (
       <Stack gap={10} style={{ fontSize: 13 }}>
-        <KeyValueRow label="Image" labelWidth={70} mono>{t.fields.image}</KeyValueRow>
-        {t.fields.ports && t.fields.ports.length > 0 && (
+        <KeyValueRow label="Image" labelWidth={70} mono>{t.custom.image}</KeyValueRow>
+        {t.custom.ports && t.custom.ports.length > 0 && (
           <KeyValueRow label="Ports" labelWidth={70}>
-            {t.fields.ports.map((p) => (
+            {t.custom.ports.map((p) => (
               <Tag key={p.name} size="sm">
                 {p.name}:{p.port}
               </Tag>
             ))}
           </KeyValueRow>
         )}
-        {t.fields.storage && <KeyValueRow label="Storage" labelWidth={70}>{t.fields.storage}</KeyValueRow>}
-        {t.fields.resources?.cpu && <KeyValueRow label="CPU" labelWidth={70}>{t.fields.resources.cpu}</KeyValueRow>}
-        {t.fields.resources?.memory && <KeyValueRow label="Memory" labelWidth={70}>{t.fields.resources.memory}</KeyValueRow>}
-        {t.fields.env && t.fields.env.length > 0 && (
+        {t.custom.storage && <KeyValueRow label="Storage" labelWidth={70}>{t.custom.storage}</KeyValueRow>}
+        {t.custom.resources?.cpu && <KeyValueRow label="CPU" labelWidth={70}>{t.custom.resources.cpu}</KeyValueRow>}
+        {t.custom.resources?.memory && <KeyValueRow label="Memory" labelWidth={70}>{t.custom.resources.memory}</KeyValueRow>}
+        {t.custom.env && t.custom.env.length > 0 && (
           <KeyValueRow label="Env" labelWidth={70}>
-            <Code multiline>{t.fields.env.map((e) => `${e.name}=${e.value}`).join("\n")}</Code>
+            <Code multiline>{t.custom.env.map((e) => `${e.name}=${e.value}`).join("\n")}</Code>
           </KeyValueRow>
         )}
       </Stack>

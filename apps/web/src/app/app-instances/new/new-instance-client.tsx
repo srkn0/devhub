@@ -20,7 +20,7 @@ type EnvRow = { name: string; value: string };
 
 const SOURCE_ICON: Record<string, string> = {
   builtin: "cube",
-  fields: "server",
+  custom: "server",
   helm: "globe",
   manifest: "code",
 };

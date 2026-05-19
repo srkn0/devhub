@@ -8,9 +8,9 @@ API group: `devhub.srkn.me/v1alpha1`. Four CRDs, two controllers per resource sc
 
 | CRD | Scope | What the reconciler does |
 |---|---|---|
-| `DeveloperEnvironment` | cluster | Provisions a per-tenant Namespace with a `NetworkPolicy` (egress-only) and a `ResourceQuota`. No ServiceAccount/RBAC in the tenant namespace — all writes go through the platform API. |
-| `AppTemplate` | cluster | Validates one of four source types (`builtin`, `fields`, `helm`, `manifest`) and surfaces a `Ready` condition with a typed reason. Reconciliation is intentionally validation-only; deployment lives in `AppInstance`. Built-in templates are seeded at startup by a leader-gated runnable (`cmd/seed.go`). |
-| `AppInstance` | namespaced | Materialises an `AppTemplate` into the tenant namespace: dispatches per source type to `appinstance_{builtin,fields,helm,manifest}.go`, owns the resulting Deployment / Service / PVC / Secret, optionally attaches an `HTTPRoute` to an admin-provided Gateway when `spec.expose` is set. |
+| `Environment` | cluster | Provisions a per-tenant Namespace with a `NetworkPolicy` (egress-only) and a `ResourceQuota`. No ServiceAccount/RBAC in the tenant namespace — all writes go through the platform API. |
+| `AppTemplate` | cluster | Validates one of four source types (`builtin`, `custom`, `helm`, `manifest`) and surfaces a `Ready` condition with a typed reason. Reconciliation is intentionally validation-only; deployment lives in `AppInstance`. Built-in templates are seeded at startup by a leader-gated runnable (`cmd/seed.go`). |
+| `AppInstance` | namespaced | Materialises an `AppTemplate` into the tenant namespace: dispatches per source type to `appinstance_{builtin,custom,helm,manifest}.go`, owns the resulting Deployment / Service / PVC / Secret, optionally attaches an `HTTPRoute` to an admin-provided Gateway when `spec.expose` is set. |
 | `Workspace` | namespaced | A vscode-server pod with attached git repos and an SSH key. Owns Deployment / Service / PVC / Secret + an auto-exposed `HTTPRoute`. |
 
 Routing is BYO: the operator creates `HTTPRoute` resources that attach cross-namespace via `parentRefs` to one or more admin-managed Gateways. See `internal/routing/` and the chart README at `../../packages/charts/devhub/README.md` for the full model.

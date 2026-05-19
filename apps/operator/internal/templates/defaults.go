@@ -128,10 +128,10 @@ func ApplyPresetHardening(objs []client.Object, preset string) {
 // security context AND per-container fallback Resources (small profile)
 // for any cpu/memory not already set by the caller.
 //
-// The Resources fallback is load-bearing for DeveloperEnvironment tenants:
+// The Resources fallback is load-bearing for Environment tenants:
 // the per-namespace ResourceQuota declares Hard caps on limits.cpu /
 // limits.memory, so every container admitted into a tenant namespace must
-// have both limits set. Without these defaults a `fields` AppTemplate that
+// have both limits set. Without these defaults a `custom` AppTemplate that
 // omits Resources (or only sets CPU) silently fails admission.
 //
 // applyResources is per-resource-type: a caller that set CPU but not

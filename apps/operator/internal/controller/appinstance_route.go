@@ -81,7 +81,7 @@ func (r *AppInstanceReconciler) reconcileHTTPRoute(
 	// metadata.name and the hostname-template key — users depend on the
 	// Service DNS shorthand (`psql -h postgres`), so we don't prefix here.
 	// The backend Service name defaults to the AppInstance name (builtin
-	// and fields sources create exactly one Service of that name); helm
+	// and custom sources create exactly one Service of that name); helm
 	// and manifest templates must override via spec.expose.backendServiceName
 	// because their charts/manifests may create Services with arbitrary
 	// names.

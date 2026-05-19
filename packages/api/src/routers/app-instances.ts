@@ -353,8 +353,8 @@ export const appInstancesRouter = router({
     .input(z.object({ name: k8sName() }))
     .mutation(async ({ ctx, input }) => {
       const namespace = ctx.namespace;
-      // builtin / fields instances ship a Deployment named exactly after the
-      // AppInstance (see internal/templates/{builtin,fields}.go). Helm and
+      // builtin / custom instances ship a Deployment named exactly after the
+      // AppInstance (see internal/templates/{builtin,custom}.go). Helm and
       // manifest instances can pick arbitrary workload names; the operator
       // doesn't bookkeep them, so we can't restart those generically.
       // Surface the NotFound with a hint instead of a generic 500.

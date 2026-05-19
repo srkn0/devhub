@@ -52,12 +52,12 @@ func TestEffectiveExpose(t *testing.T) {
 			wantPort: templates.Presets["nats"].ExposeHttpPort,
 		},
 		{
-			name: "fields / explicit expose / no backend → use port, default backend",
+			name: "custom / explicit expose / no backend → use port, default backend",
 			template: devhubv1alpha1.AppTemplate{
 				Spec: devhubv1alpha1.AppTemplateSpec{
 					Expose: &devhubv1alpha1.ExposeSpec{HttpPort: &port8080},
 					Source: devhubv1alpha1.AppTemplateSource{
-						Fields: &devhubv1alpha1.FieldsSource{Image: "nginx"},
+						Custom: &devhubv1alpha1.CustomSource{Image: "nginx"},
 					},
 				},
 			},

@@ -7,11 +7,11 @@ sidebar:
 
 Four CRDs in API group `devhub.srkn.me/v1alpha1`. Types live in `apps/operator/api/v1alpha1/`; CRD YAML is generated from `+kubebuilder` markers via `make manifests` and synced into the Helm chart's `crds/` directory (CI fails the build on drift — see `.github/workflows/docker-build.yaml`).
 
-## DeveloperEnvironment
+## Environment
 
 **Scope:** cluster.
-**Source:** `apps/operator/api/v1alpha1/developerenvironment_types.go`.
-**Reconciler:** `internal/controller/developerenvironment_controller.go`.
+**Source:** `apps/operator/api/v1alpha1/environment_types.go`.
+**Reconciler:** `internal/controller/environment_controller.go`.
 
 One per tenant. The reconciler provisions:
 
@@ -56,24 +56,24 @@ spec:
     httpPort: 8222
     path: /                        # optional, defaults to "/"
     backendServiceName: my-app     # REQUIRED for helm + manifest;
-                                   # optional for builtin + fields (defaults
+                                   # optional for builtin + custom (defaults
                                    # to the AppInstance name)
   source:
     builtin:  { preset: postgres }   # OR
-    fields:   { image, ports, env, storage, resources }   # OR
+    custom:   { image, ports, env, storage, resources }   # OR
     helm:     { repo, chart, version, values }   # OR
     manifest: { inline: "<raw YAML>" }
 ```
 
 Built-in templates are seeded on operator startup (`cmd/seed.go` runs `internal/seed/builtin_templates.go` under leader election with retry+backoff). The API rejects manual creation of `source: builtin` — see `packages/api/src/routers/app-templates.ts`.
 
-The controller's only job is to validate the source and stamp a `Ready` condition (`reason: ValidPreset` / `ValidFields` / `ValidHelm` / `ValidManifest` / `UnknownPreset` / `MissingImage` / `IncompleteHelmSource` / `ManifestInvalid`). It also populates `status.instanceCount` by listing `AppInstance` resources referencing it via a registered field index — `kubectl get apptemplates` then surfaces a real usage signal.
+The controller's only job is to validate the source and stamp a `Ready` condition (`reason: ValidPreset` / `ValidCustom` / `ValidHelm` / `ValidManifest` / `UnknownPreset` / `MissingImage` / `IncompleteHelmSource` / `ManifestInvalid`). It also populates `status.instanceCount` by listing `AppInstance` resources referencing it via a registered field index — `kubectl get apptemplates` then surfaces a real usage signal.
 
 ## AppInstance
 
 **Scope:** namespaced (in a tenant's `devhub-<envName>`).
 **Source:** `apps/operator/api/v1alpha1/appinstance_types.go`.
-**Reconciler:** `internal/controller/appinstance_controller.go` + per-source-type files: `appinstance_builtin.go`, `appinstance_fields.go`, `appinstance_helm.go`, `appinstance_manifest.go`.
+**Reconciler:** `internal/controller/appinstance_controller.go` + per-source-type files: `appinstance_builtin.go`, `appinstance_custom.go`, `appinstance_helm.go`, `appinstance_manifest.go`.
 
 A materialised AppTemplate. Spec is small:
 
@@ -158,7 +158,7 @@ All four CRDs use `metav1.Condition`-style status, with reasons and observed-gen
 | Condition | Set on | Common reasons |
 |---|---|---|
 | `Ready` | every CRD | `Reconciling`, `Provisioned`, `DeploymentReady`, `HelmDeployed`, `HelmFailed`, `BuildFailed`, `CreateFailed` |
-| `NamespaceReady` | DeveloperEnvironment | `Provisioned`, `NamespaceFailed`, `NetworkPolicyFailed`, `ResourceQuotaFailed` |
+| `NamespaceReady` | Environment | `Provisioned`, `NamespaceFailed`, `NetworkPolicyFailed`, `ResourceQuotaFailed` |
 | `TemplateValid` | AppInstance | `Provisioned`, `TemplateNotFound`, `NoSource` |
 | `RouteReady` | AppInstance, Workspace | `RouteReady`, `NotExposed`, `RoutingDisabled`, `BuildFailed`, `ApplyFailed` |
 

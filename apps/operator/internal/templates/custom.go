@@ -13,10 +13,13 @@ import (
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 )
 
-// BuildFieldsResources builds a Deployment (+ optional Service and PVC) from a FieldsSource.
-// envOverrides, if provided, are merged on top of src.Env on the first container.
-func BuildFieldsResources(ns, name string, src *devhubv1alpha1.FieldsSource, envOverrides []corev1.EnvVar) ([]client.Object, error) {
+// BuildCustomResources builds a Deployment (+ optional Service, PVC, and env
+// Secret) from a CustomSource. Template-defined env vars land in a Secret
+// mounted via envFrom; envOverrides (set at instance time) are applied as
+// container.Env so they take precedence over the Secret's keys per K8s rules.
+func BuildCustomResources(ns, name string, src *devhubv1alpha1.CustomSource, envOverrides []corev1.EnvVar) ([]client.Object, error) {
 	lbs := labels(name)
+	envSecretName := name + "-env"
 
 	container := corev1.Container{
 		Name:  name,
@@ -30,10 +33,11 @@ func BuildFieldsResources(ns, name string, src *devhubv1alpha1.FieldsSource, env
 		})
 	}
 
-	for _, e := range src.Env {
-		container.Env = append(container.Env, corev1.EnvVar{
-			Name:  e.Name,
-			Value: e.Value,
+	if len(src.Env) > 0 {
+		container.EnvFrom = append(container.EnvFrom, corev1.EnvFromSource{
+			SecretRef: &corev1.SecretEnvSource{
+				LocalObjectReference: corev1.LocalObjectReference{Name: envSecretName},
+			},
 		})
 	}
 	container.Env = MergeEnv(container.Env, envOverrides)
@@ -86,6 +90,18 @@ func BuildFieldsResources(ns, name string, src *devhubv1alpha1.FieldsSource, env
 	}
 
 	var objs []client.Object
+
+	if len(src.Env) > 0 {
+		stringData := make(map[string]string, len(src.Env))
+		for _, e := range src.Env {
+			stringData[e.Name] = e.Value
+		}
+		objs = append(objs, &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: envSecretName, Namespace: ns, Labels: lbs},
+			Type:       corev1.SecretTypeOpaque,
+			StringData: stringData,
+		})
+	}
 
 	if src.Storage != "" {
 		objs = append(objs, pvc(ns, name, src.Storage))

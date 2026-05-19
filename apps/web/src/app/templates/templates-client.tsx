@@ -17,15 +17,21 @@ import { toast } from "sonner";
 import { href } from "@/lib/href";
 import { trpc } from "@/utils/trpc";
 
-type SourceFilter = "All" | "builtin" | "fields" | "helm" | "manifest";
-const SOURCE_OPTIONS: readonly SourceFilter[] = ["All", "builtin", "fields", "helm", "manifest"] as const;
+type SourceFilter = "All" | "builtin" | "custom";
+const SOURCE_OPTIONS: readonly SourceFilter[] = ["All", "builtin", "custom"] as const;
 
 const SOURCE_ICON: Record<string, string> = {
   builtin: "cube",
-  fields: "server",
+  custom: "server",
   helm: "globe",
   manifest: "code",
 };
+
+// Catalog groups every user-defined source (custom/helm/manifest) under "custom".
+// The create form still distinguishes between them; this is display-only.
+function displaySourceType(sourceType: string): string {
+  return sourceType === "builtin" ? "builtin" : "custom";
+}
 
 export default function TemplatesClient({
   isAdmin,
@@ -57,7 +63,7 @@ export default function TemplatesClient({
   const filtered = useMemo(() => {
     const data = templates.data ?? [];
     return data.filter((t) => {
-      if (filter !== "All" && t.sourceType !== filter) return false;
+      if (filter !== "All" && displaySourceType(t.sourceType) !== filter) return false;
       if (q && !(t.displayName + t.name + t.description).toLowerCase().includes(q.toLowerCase())) return false;
       return true;
     });
@@ -68,9 +74,7 @@ export default function TemplatesClient({
     return {
       All: data.length,
       builtin: data.filter((t) => t.sourceType === "builtin").length,
-      fields: data.filter((t) => t.sourceType === "fields").length,
-      helm: data.filter((t) => t.sourceType === "helm").length,
-      manifest: data.filter((t) => t.sourceType === "manifest").length,
+      custom: data.filter((t) => t.sourceType !== "builtin").length,
     } as Record<SourceFilter, number>;
   }, [templates.data]);
 
@@ -199,7 +203,7 @@ export default function TemplatesClient({
                 )}
 
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: "auto" }}>
-                  <Tag size="sm">{t.sourceType}</Tag>
+                  <Tag size="sm">{displaySourceType(t.sourceType)}</Tag>
                   {t.builtin && <Tag size="sm" icon="cube">built-in</Tag>}
                   {t.exposesWebUi && <Tag size="sm" icon="globe">web UI</Tag>}
                   {t.preset && <Tag size="sm">{t.preset}</Tag>}

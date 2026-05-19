@@ -67,7 +67,7 @@ spec:
                   backendServiceName:
                     description: |-
                       BackendServiceName names the Service the HTTPRoute should forward to.
-                      For builtin and fields sources, leave empty — the operator creates
+                      For builtin and custom sources, leave empty — the operator creates
                       exactly one Service named after the AppInstance and uses that by
                       default. For helm and manifest sources this MUST be set, because the
                       chart or YAML may create multiple Services with arbitrary names; the
@@ -108,7 +108,7 @@ spec:
                     required:
                     - preset
                     type: object
-                  fields:
+                  custom:
                     properties:
                       env:
                         items:
@@ -173,9 +173,9 @@ spec:
                     type: object
                 type: object
                 x-kubernetes-validations:
-                - message: exactly one of builtin, fields, helm, or manifest must
+                - message: exactly one of builtin, custom, helm, or manifest must
                     be set
-                  rule: '(has(self.builtin) ? 1 : 0) + (has(self.fields) ? 1 : 0)
+                  rule: '(has(self.builtin) ? 1 : 0) + (has(self.custom) ? 1 : 0)
                     + (has(self.helm) ? 1 : 0) + (has(self.manifest) ? 1 : 0) == 1'
             required:
             - displayName

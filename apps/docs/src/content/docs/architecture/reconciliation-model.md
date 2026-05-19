@@ -12,8 +12,8 @@ The four reconcilers all follow the same pattern, with two helpers in `internal/
 Every reconciler captures a `DeepCopy()` of the CR at entry and then `defer`s a single status patch:
 
 ```go
-orig := devEnv.DeepCopy()
-defer patcher.DeferStatus(ctx, r.Client, devEnv, orig)()
+orig := env.DeepCopy()
+defer patcher.DeferStatus(ctx, r.Client, env, orig)()
 ```
 
 Source: `internal/patcher/`. The helper diffs the original against the in-memory CR when the function returns and issues exactly one `Status().Patch()` if anything changed. This kills three classes of bug:
@@ -40,9 +40,9 @@ condition.Set(&inst.Status.Conditions, inst.Generation,
 
 | CR | Finalizer? | Why |
 |---|---|---|
-| `DeveloperEnvironment` | Yes | Emits a `Deleted` event for the audit trail; the actual cleanup is OwnerReferences cascade-GC'ing the namespace and everything in it. |
+| `Environment` | Yes | Emits a `Deleted` event for the audit trail; the actual cleanup is OwnerReferences cascade-GC'ing the namespace and everything in it. |
 | `AppInstance` | Yes | Helm-source instances need `HelmUninstall` to delete the chart's resources — the Helm SDK manages those separately from K8s OwnerReferences. Other source types don't strictly need a finalizer but share one for symmetry. |
-| `Workspace` | Yes | Same as DevEnv — event emission. Resources are GC'd via OwnerReferences. |
+| `Workspace` | Yes | Same as Environment — event emission. Resources are GC'd via OwnerReferences. |
 | `AppTemplate` | No | Pure validation logic. Nothing external to clean up. |
 
 The plumbing is the same shape in all three: add the finalizer before doing any real work, run cleanup in `finalize()` on the deletion path, remove the finalizer when cleanup succeeds.
@@ -75,7 +75,7 @@ Helm-source AppInstances are an exception to the Owns-watch model. The Helm SDK 
 
 Workaround: when `HelmReleaseReady()` returns `false`, the Helm reconciler returns `ctrl.Result{RequeueAfter: 15 * time.Second}` (see `helmPendingRequeue` in `appinstance_helm.go`). The 15s loop ends when the release transitions to `deployed`. Without the requeue, a pending install would stick in `Provisioning` forever until the user touched the spec.
 
-The other source types (`builtin`, `fields`, `manifest`) don't need this — they own their resources via OwnerReferences and the Owns watch fires correctly.
+The other source types (`builtin`, `custom`, `manifest`) don't need this — they own their resources via OwnerReferences and the Owns watch fires correctly.
 
 ## Apply: why we don't do `t.Spec = d.Spec`
 

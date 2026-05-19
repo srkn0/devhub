@@ -24,7 +24,7 @@ type ExposeSpec struct {
 	// Path is the optional HTTP path prefix (default "/").
 	Path string `json:"path,omitempty"`
 	// BackendServiceName names the Service the HTTPRoute should forward to.
-	// For builtin and fields sources, leave empty — the operator creates
+	// For builtin and custom sources, leave empty — the operator creates
 	// exactly one Service named after the AppInstance and uses that by
 	// default. For helm and manifest sources this MUST be set, because the
 	// chart or YAML may create multiple Services with arbitrary names; the
@@ -35,10 +35,10 @@ type ExposeSpec struct {
 // AppTemplateSource is a tagged union: exactly one of the four source kinds
 // must be set. Enforced at admission via CEL so the controller never has to
 // reach the "no source configured" branch from a valid object.
-// +kubebuilder:validation:XValidation:rule="(has(self.builtin) ? 1 : 0) + (has(self.fields) ? 1 : 0) + (has(self.helm) ? 1 : 0) + (has(self.manifest) ? 1 : 0) == 1",message="exactly one of builtin, fields, helm, or manifest must be set"
+// +kubebuilder:validation:XValidation:rule="(has(self.builtin) ? 1 : 0) + (has(self.custom) ? 1 : 0) + (has(self.helm) ? 1 : 0) + (has(self.manifest) ? 1 : 0) == 1",message="exactly one of builtin, custom, helm, or manifest must be set"
 type AppTemplateSource struct {
 	Builtin  *BuiltinSource  `json:"builtin,omitempty"`
-	Fields   *FieldsSource   `json:"fields,omitempty"`
+	Custom   *CustomSource   `json:"custom,omitempty"`
 	Helm     *HelmSource     `json:"helm,omitempty"`
 	Manifest *ManifestSource `json:"manifest,omitempty"`
 }
@@ -48,7 +48,7 @@ type BuiltinSource struct {
 	Preset string `json:"preset"`
 }
 
-type FieldsSource struct {
+type CustomSource struct {
 	// +kubebuilder:validation:Required
 	Image     string        `json:"image"`
 	Ports     []PortSpec    `json:"ports,omitempty"`
@@ -105,7 +105,7 @@ type AppTemplateStatus struct {
 
 // AppTemplate is the Schema for the apptemplates API.
 // It defines a blueprint for deployable services, supporting builtin presets,
-// custom container images (fields), Helm charts, and raw Kubernetes manifests.
+// custom container images, Helm charts, and raw Kubernetes manifests.
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster,shortName=apptmpl

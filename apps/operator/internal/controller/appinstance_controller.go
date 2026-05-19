@@ -165,8 +165,8 @@ func (r *AppInstanceReconciler) dispatchSource(ctx context.Context, instance *de
 	switch {
 	case tmpl.Spec.Source.Builtin != nil:
 		return r.reconcileBuiltin(ctx, instance, tmpl)
-	case tmpl.Spec.Source.Fields != nil:
-		return r.reconcileFields(ctx, instance, tmpl)
+	case tmpl.Spec.Source.Custom != nil:
+		return r.reconcileCustom(ctx, instance, tmpl)
 	case tmpl.Spec.Source.Helm != nil:
 		return r.reconcileHelm(ctx, instance, tmpl)
 	case tmpl.Spec.Source.Manifest != nil:
@@ -258,7 +258,7 @@ func (r *AppInstanceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return b.Complete(r)
 }
 
-// envOverridesToCore is shared by reconcileBuiltin / reconcileFields.
+// envOverridesToCore is shared by reconcileBuiltin / reconcileCustom.
 func envOverridesToCore(in []devhubv1alpha1.EnvVarSpec) []corev1.EnvVar {
 	if len(in) == 0 {
 		return nil

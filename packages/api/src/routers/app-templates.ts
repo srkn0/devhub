@@ -25,7 +25,7 @@ interface AppTemplateObject {
     expose?: { httpPort?: number; path?: string; backendServiceName?: string };
     source: {
       builtin?: { preset: string };
-      fields?: {
+      custom?: {
         image: string;
         ports?: { name: string; port: number }[];
         env?: { name: string; value: string }[];
@@ -106,11 +106,11 @@ function validateHelmValues(values: string): void {
 
 // Auto-exposure declared by the template creator. The CRD's ExposeSpec
 // allows backendServiceName at the type level; here we split it by source
-// type because builtin + fields create exactly one Service named after
+// type because builtin + custom create exactly one Service named after
 // the AppInstance (backendServiceName defaults to that), while helm /
 // manifest may create Services with arbitrary names — so the field is
 // required to disambiguate which one to route to.
-const exposeFieldsLike = z
+const exposeCustomLike = z
   .object({
     httpPort: z.number().int().min(1).max(65535),
     path: z.string().max(2048).optional(),
@@ -131,13 +131,13 @@ const exposeArbitraryBackend = z
 const createInput = z.discriminatedUnion("sourceType", [
   z.object({
     ...commonFields,
-    sourceType: z.literal("fields"),
+    sourceType: z.literal("custom"),
     image: z.string().min(1, "Image is required").max(512),
     ports: z.array(z.object({ name: z.string().max(63), port: z.number().int().min(1).max(65535) })).max(16).optional(),
     env: z.array(z.object({ name: z.string().max(256), value: z.string().max(8192) })).max(64).optional(),
     storage: z.string().max(32).optional(),
     resources: z.object({ cpu: z.string().max(32).optional(), memory: z.string().max(32).optional() }).optional(),
-    expose: exposeFieldsLike,
+    expose: exposeCustomLike,
   }),
   z.object({
     ...commonFields,
@@ -158,7 +158,7 @@ const createInput = z.discriminatedUnion("sourceType", [
 
 function sourceTypeOf(src: AppTemplateObject["spec"]["source"]): string {
   if (src.builtin) return "builtin";
-  if (src.fields) return "fields";
+  if (src.custom) return "custom";
   if (src.helm) return "helm";
   if (src.manifest) return "manifest";
   return "unknown";
@@ -178,7 +178,7 @@ export const appTemplatesRouter = router({
         needsPassword: t.spec.needsPassword ?? false,
         sourceType: sourceTypeOf(t.spec.source),
         preset: t.spec.source.builtin?.preset ?? "",
-        image: t.spec.source.fields?.image ?? "",
+        image: t.spec.source.custom?.image ?? "",
         repo: t.spec.source.helm?.repo ?? "",
         chart: t.spec.source.helm?.chart ?? "",
         builtin: isBuiltin(t),
@@ -196,9 +196,9 @@ export const appTemplatesRouter = router({
   create: adminProcedure.input(createInput).mutation(async ({ ctx, input }) => {
     let source: Record<string, unknown>;
 
-    if (input.sourceType === "fields") {
+    if (input.sourceType === "custom") {
       source = {
-        fields: {
+        custom: {
           image: input.image,
           ports: input.ports,
           env: input.env,
@@ -335,7 +335,7 @@ export const appTemplatesRouter = router({
           needsPassword: t.spec.needsPassword ?? false,
           sourceType: sourceTypeOf(t.spec.source),
           preset: t.spec.source.builtin?.preset ?? "",
-          fields: t.spec.source.fields ?? null,
+          custom: t.spec.source.custom ?? null,
           helm: t.spec.source.helm ?? null,
           manifest: t.spec.source.manifest ?? null,
           expose: t.spec.expose ?? null,

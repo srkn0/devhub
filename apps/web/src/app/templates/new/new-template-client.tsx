@@ -16,7 +16,7 @@ import { href } from "@/lib/href";
 import { slugify } from "@/lib/slug";
 import { trpc } from "@/utils/trpc";
 
-type SourceType = "fields" | "helm" | "manifest";
+type SourceType = "custom" | "helm" | "manifest";
 type CreateInput = RouterInputs["appTemplate"]["create"];
 
 export default function NewTemplateClient() {
@@ -24,8 +24,7 @@ export default function NewTemplateClient() {
   const [name, setName] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [description, setDescription] = useState("");
-  const [needsPassword, setNeedsPassword] = useState(false);
-  const [sourceType, setSourceType] = useState<SourceType>("fields");
+  const [sourceType, setSourceType] = useState<SourceType>("custom");
 
   const [image, setImage] = useState("");
   const [portsStr, setPortsStr] = useState("");
@@ -42,7 +41,7 @@ export default function NewTemplateClient() {
   const [manifestInline, setManifestInline] = useState("");
 
   // Auto-exposure (HTTPRoute) opt-in. Two flavours:
-  //   - fields source: backend Service name defaults to the AppInstance name
+  //   - custom source: backend Service name defaults to the AppInstance name
   //     (the operator creates exactly one Service of that name).
   //   - helm / manifest sources: the chart or YAML may create Services with
   //     arbitrary names, so the creator must name which one.
@@ -62,16 +61,16 @@ export default function NewTemplateClient() {
   );
 
   function buildInput(): CreateInput {
-    const common = { name, displayName, description: description || undefined, needsPassword };
+    const common = { name, displayName, description: description || undefined };
     const port = parseInt(exposePort, 10);
-    const exposeFields = exposeEnabled && port > 0
+    const exposeCustom = exposeEnabled && port > 0
       ? { httpPort: port, ...(exposePath ? { path: exposePath } : {}) }
       : undefined;
     const exposeBackended = exposeEnabled && port > 0 && exposeBackend
       ? { httpPort: port, ...(exposePath ? { path: exposePath } : {}), backendServiceName: exposeBackend }
       : undefined;
 
-    if (sourceType === "fields") {
+    if (sourceType === "custom") {
       const ports = portsStr
         .split(",")
         .map((s) => s.trim())
@@ -90,13 +89,13 @@ export default function NewTemplateClient() {
         });
       return {
         ...common,
-        sourceType: "fields" as const,
+        sourceType: "custom" as const,
         image,
         ports: ports.length ? ports : undefined,
         env: env.length ? env : undefined,
         storage: storage || undefined,
         resources: cpu || memory ? { cpu: cpu || undefined, memory: memory || undefined } : undefined,
-        expose: exposeFields,
+        expose: exposeCustom,
       };
     }
     if (sourceType === "helm") {
@@ -125,13 +124,13 @@ export default function NewTemplateClient() {
       exposePortNum <= 65535 &&
       // backendServiceName is required for helm + manifest (the chart or YAML
       // may create multiple Services; the operator needs to know which one).
-      (sourceType === "fields" || !!exposeBackend));
+      (sourceType === "custom" || !!exposeBackend));
 
   const canSubmit =
     !!name &&
     !!displayName &&
     exposeValid &&
-    (sourceType === "fields"
+    (sourceType === "custom"
       ? !!image
       : sourceType === "helm"
         ? !!(helmRepo && helmChart)
@@ -168,14 +167,14 @@ export default function NewTemplateClient() {
           value={sourceType}
           onChange={(v) => setSourceType(v as SourceType)}
           tabs={[
-            { value: "fields", label: "Custom image", icon: "server" },
+            { value: "custom", label: "Custom image", icon: "server" },
             { value: "helm", label: "Helm chart", icon: "globe" },
             { value: "manifest", label: "Raw manifest", icon: "code" },
           ]}
           style={{ padding: "0 18px" }}
         />
         <div style={{ padding: 18, display: "flex", flexDirection: "column", gap: 14 }}>
-          {sourceType === "fields" && (
+          {sourceType === "custom" && (
             <>
               <div
                 style={{
@@ -217,7 +216,6 @@ export default function NewTemplateClient() {
                   <DhInput value={memory} onChange={setMemory} placeholder="256Mi" mono />
                 </Field>
               </div>
-              <Checkbox checked={needsPassword} onChange={setNeedsPassword} label="Auto-generate credentials secret" />
             </>
           )}
 
@@ -281,7 +279,7 @@ export default function NewTemplateClient() {
                   <DhInput value={exposePath} onChange={setExposePath} placeholder="/" mono />
                 </Field>
               </div>
-              {sourceType !== "fields" && (
+              {sourceType !== "custom" && (
                 <Field
                   label="Backend Service name *"
                   hint={

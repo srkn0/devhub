@@ -84,17 +84,17 @@ func validateAppTemplateSource(tmpl *devhubv1alpha1.AppTemplate) (metav1.Conditi
 		}
 		return metav1.ConditionTrue, "ValidPreset", "Builtin preset is valid"
 
-	case tmpl.Spec.Source.Fields != nil:
-		src := tmpl.Spec.Source.Fields
+	case tmpl.Spec.Source.Custom != nil:
+		src := tmpl.Spec.Source.Custom
 		if src.Image == "" {
-			return metav1.ConditionFalse, "MissingImage", "fields source requires a non-empty image"
+			return metav1.ConditionFalse, "MissingImage", "custom source requires a non-empty image"
 		}
 		if src.Resources != nil {
 			if msg := validateResourceQuantities(src.Resources); msg != "" {
 				return metav1.ConditionFalse, "InvalidResource", msg
 			}
 		}
-		return metav1.ConditionTrue, "ValidFields", "Fields source is valid"
+		return metav1.ConditionTrue, "ValidCustom", "Custom source is valid"
 
 	case tmpl.Spec.Source.Helm != nil:
 		src := tmpl.Spec.Source.Helm

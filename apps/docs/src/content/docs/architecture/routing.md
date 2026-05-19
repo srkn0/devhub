@@ -20,13 +20,13 @@ This is encoded in `internal/templates/builtin.go`'s `Presets` map: each preset 
 
 For Postgres etc. there's no good external exposure story without a per-instance LB or a protocol-aware proxy. Dev environments live **in** the cluster — the workspace pod talks to `postgres.devhub-alice.svc.cluster.local:5432` directly, and the UI shows that connection string. For developers running an IDE off-cluster, `kubectl port-forward` covers the gap.
 
-## Creator-defined exposure (fields / helm / manifest)
+## Creator-defined exposure (custom / helm / manifest)
 
 Custom AppTemplates can opt their own services into the same HTTPRoute mechanism by setting `spec.expose` at create time. The form on `/templates/new` surfaces a checkbox per source type:
 
 | Source | `spec.expose` shape | Notes |
 |---|---|---|
-| `fields` | `{ httpPort, path? }` | `backendServiceName` defaults to the AppInstance name — the operator creates exactly one Service of that name. |
+| `custom` | `{ httpPort, path? }` | `backendServiceName` defaults to the AppInstance name — the operator creates exactly one Service of that name. |
 | `helm` | `{ httpPort, path?, backendServiceName }` | The Service the chart renders is named by the chart's own conventions (release fullname, etc.). The creator names which Service to route to. |
 | `manifest` | `{ httpPort, path?, backendServiceName }` | Same as helm — raw YAML may declare several Services. |
 
@@ -65,7 +65,7 @@ No `ReferenceGrant` is needed: routes reference Services in the **same** namespa
 
 `Config.HostnameTemplate` (default `{{ .Name }}-{{ .Namespace }}.{{ .BaseDomain }}`) is parsed once at `routing.Load()` time (see `internal/routing/config.go`). For an AppInstance named `postgres` in namespace `devhub-alice` with `BaseDomain = "apps.example.com"`, you get `postgres-alice.apps.example.com`.
 
-That shape is deliberate — every tenant + every instance gets a unique subdomain under one shared parent, so a **single-level wildcard cert** (`*.apps.example.com`) covers every developer environment. No per-tenant cert provisioning, no DNS roundtrip per workspace.
+That shape is deliberate — every tenant + every instance gets a unique subdomain under one shared parent, so a **single-level wildcard cert** (`*.apps.example.com`) covers every environment. No per-tenant cert provisioning, no DNS roundtrip per workspace.
 
 The template is a `text/template`, so the BYO config can change the layout — e.g. `{{ .Namespace }}.dev.example.com/{{ .Name }}` to nest by tenant. The variables available:
 

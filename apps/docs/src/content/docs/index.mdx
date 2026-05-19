@@ -3,7 +3,7 @@ title: devhub
 description: Kubernetes developer self-service platform. Go operator + tRPC API + Next.js UI.
 template: splash
 hero:
-  tagline: Self-service developer environments on Kubernetes. Tenant-isolated namespaces, deployable backing services, vscode-server workspaces — through a UI, no kubeconfig handed out.
+  tagline: Self-service environments on Kubernetes. Tenant-isolated namespaces, deployable backing services, vscode-server workspaces — through a UI, no kubeconfig handed out.
   actions:
     - text: Architecture
       link: /architecture/overview/
@@ -37,8 +37,8 @@ Web (Next.js)  ──tRPC──►  API (Hono)  ──K8s API──►  Operator
 
 | CRD | Scope | Purpose |
 |---|---|---|
-| `DeveloperEnvironment` | cluster | One per tenant. Provisions Namespace + NetworkPolicy + ResourceQuota. |
-| `AppTemplate` | cluster | Blueprint. Source = builtin preset / fields / Helm chart / raw manifest. |
+| `Environment` | cluster | One per tenant. Provisions Namespace + NetworkPolicy + ResourceQuota. |
+| `AppTemplate` | cluster | Blueprint. Source = builtin preset / custom image / Helm chart / raw manifest. |
 | `AppInstance` | namespaced | Materialised AppTemplate in a tenant namespace. Owns Deployment / Service / PVC / Secret. |
 | `Workspace` | namespaced | vscode-server with attached git repos + SSH key. Auto-exposed via HTTPRoute. |
 

@@ -49,32 +49,32 @@ func TestValidateAppTemplateSource(t *testing.T) {
 			wantStatus: metav1.ConditionFalse,
 			wantReason: "UnknownPreset",
 		},
-		// fields
+		// custom
 		{
-			name: "fields/minimal valid spec",
+			name: "custom/minimal valid spec",
 			spec: devhubv1alpha1.AppTemplateSpec{
 				Source: devhubv1alpha1.AppTemplateSource{
-					Fields: &devhubv1alpha1.FieldsSource{Image: "nginx:1.25"},
+					Custom: &devhubv1alpha1.CustomSource{Image: "nginx:1.25"},
 				},
 			},
 			wantStatus: metav1.ConditionTrue,
-			wantReason: "ValidFields",
+			wantReason: "ValidCustom",
 		},
 		{
-			name: "fields/missing image is rejected",
+			name: "custom/missing image is rejected",
 			spec: devhubv1alpha1.AppTemplateSpec{
 				Source: devhubv1alpha1.AppTemplateSource{
-					Fields: &devhubv1alpha1.FieldsSource{Image: ""},
+					Custom: &devhubv1alpha1.CustomSource{Image: ""},
 				},
 			},
 			wantStatus: metav1.ConditionFalse,
 			wantReason: "MissingImage",
 		},
 		{
-			name: "fields/invalid CPU quantity is rejected",
+			name: "custom/invalid CPU quantity is rejected",
 			spec: devhubv1alpha1.AppTemplateSpec{
 				Source: devhubv1alpha1.AppTemplateSource{
-					Fields: &devhubv1alpha1.FieldsSource{
+					Custom: &devhubv1alpha1.CustomSource{
 						Image:     "nginx:1.25",
 						Resources: &devhubv1alpha1.ResourceSpec{CPU: "potato"},
 					},
@@ -84,10 +84,10 @@ func TestValidateAppTemplateSource(t *testing.T) {
 			wantReason: "InvalidResource",
 		},
 		{
-			name: "fields/invalid memory quantity is rejected",
+			name: "custom/invalid memory quantity is rejected",
 			spec: devhubv1alpha1.AppTemplateSpec{
 				Source: devhubv1alpha1.AppTemplateSource{
-					Fields: &devhubv1alpha1.FieldsSource{
+					Custom: &devhubv1alpha1.CustomSource{
 						Image:     "nginx:1.25",
 						Resources: &devhubv1alpha1.ResourceSpec{Memory: "lots"},
 					},
