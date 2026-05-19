@@ -14,6 +14,7 @@ commands:
     flux suspend kustomization app -n devhub-operator-system
     make -C apps/operator install
     kubectl apply -k apps/operator/config/default
+    kubectl apply -f dev/pvcs.yaml
     devspace dev
   down: |-
     devspace reset pods && flux resume kustomization app -n devhub-operator-system
@@ -67,6 +68,12 @@ dev:
           - .gitignore
         initialSync: mirrorLocal
         startContainer: true
+    patches:
+      - op: replace
+        path: spec.securityContext.runAsNonRoot
+        value: false
+    persistenceOptions:
+      name: devhub-web-devspace
     persistPaths:
       - path: /app/node_modules
       - path: /app/apps/web/node_modules
@@ -120,6 +127,12 @@ dev:
           - .gitignore
         initialSync: mirrorLocal
         startContainer: true
+    patches:
+      - op: replace
+        path: spec.securityContext.runAsNonRoot
+        value: false
+    persistenceOptions:
+      name: devhub-server-devspace
     persistPaths:
       - path: /app/node_modules
       - path: /app/apps/server/node_modules
@@ -148,6 +161,12 @@ dev:
           - "**/*_test.go"
         initialSync: mirrorLocal
         startContainer: true
+    patches:
+      - op: replace
+        path: spec.securityContext.runAsNonRoot
+        value: false
+    persistenceOptions:
+      name: devhub-operator-devspace
     persistPaths:
       - path: /go/pkg/mod
       - path: /root/.cache/go-build
