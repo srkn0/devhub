@@ -59,12 +59,31 @@ metrics:
     tlsConfig:
       insecureSkipVerify: true
 
+  # Restrict ingress on the metrics port to scrapers running in namespaces
+  # the cluster admin has labeled. Silently a no-op on clusters without an
+  # NP controller. Off by default — many clusters scrape from a Prometheus
+  # in a known namespace and would rather configure that case-by-case.
+  networkPolicy:
+    enabled: false
+    from:
+      - namespaceSelector:
+          matchLabels:
+            metrics: enabled
+
   # Optional separate ClusterRole granting GET on /metrics. Bind it to
   # Prometheus's ServiceAccount when metrics.secure is true. Off by default
   # — many setups already have a kube-prometheus-stack ClusterRole they
   # prefer to reuse.
   reader:
     create: false
+
+# Aggregated ClusterRoles that hang Workspace permissions onto the
+# standard view/edit/admin ClusterRoles via aggregation labels. Off by
+# default — only meaningful when cluster admins use the built-in roles to
+# delegate access. The operator itself doesn't consume these.
+rbac:
+  aggregatedRoles:
+    enabled: false
 
 podSecurityContext:
   runAsNonRoot: true

@@ -1,0 +1,56 @@
+{{- if .Values.rbac.aggregatedRoles.enabled -}}
+{{- /*
+Aggregation-target ClusterRoles that hang Workspace permissions onto the
+standard view/edit/admin roles. Cluster admins giving a developer the
+built-in `view` ClusterRoleBinding then transparently get
+`kubectl get workspaces -A` without a separate per-team grant.
+The operator itself doesn't use these — they exist purely for human RBAC.
+*/ -}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "operator.fullname" . }}-workspace-viewer
+  labels:
+    {{- include "operator.labels" . | nindent 4 }}
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+    rbac.authorization.k8s.io/aggregate-to-edit: "true"
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+rules:
+  - apiGroups: ["devhub.srkn.me"]
+    resources: ["workspaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["devhub.srkn.me"]
+    resources: ["workspaces/status"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "operator.fullname" . }}-workspace-editor
+  labels:
+    {{- include "operator.labels" . | nindent 4 }}
+    rbac.authorization.k8s.io/aggregate-to-edit: "true"
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+rules:
+  - apiGroups: ["devhub.srkn.me"]
+    resources: ["workspaces"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  - apiGroups: ["devhub.srkn.me"]
+    resources: ["workspaces/status"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "operator.fullname" . }}-workspace-admin
+  labels:
+    {{- include "operator.labels" . | nindent 4 }}
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+rules:
+  - apiGroups: ["devhub.srkn.me"]
+    resources: ["workspaces"]
+    verbs: ["*"]
+  - apiGroups: ["devhub.srkn.me"]
+    resources: ["workspaces/status"]
+    verbs: ["get"]
+{{- end -}}

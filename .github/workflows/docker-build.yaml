@@ -285,6 +285,14 @@ jobs:
           fi
           echo "CRDs in sync."
 
+      # Same idea for RBAC: compares rule SETS (apiGroup×resource×verb)
+      # so chart templating is free to group/split rules. Catches a perm
+      # added to config/rbac/role.yaml without a matching chart edit.
+      - name: Verify chart RBAC sync
+        run: |
+          pip install --quiet pyyaml
+          python3 apps/operator/hack/check-chart-rbac-sync.py
+
       - name: Lint chart
         run: |
           helm lint packages/charts/devhub \

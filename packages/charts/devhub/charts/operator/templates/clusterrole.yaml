@@ -35,10 +35,9 @@ rules:
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies"]
     verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
-  # Leader election
-  - apiGroups: ["coordination.k8s.io"]
-    resources: ["leases"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Leader-election leases live in the operator's own namespace — granted
+  # via the namespaced Role at leader-election-role.yaml, not here. Removing
+  # the cluster-wide leases verb keeps the manager ClusterRole minimal.
   # ResourceQuota — created per Environment namespace.
   - apiGroups: [""]
     resources: ["resourcequotas"]
