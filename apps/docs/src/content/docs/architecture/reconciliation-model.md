@@ -7,6 +7,49 @@ sidebar:
 
 The four reconcilers all follow the same pattern, with two helpers in `internal/` that absorb the painful parts of writing a reconciler by hand. Reading one (`workspace_controller.go` is a good start) and the two helpers gets you the model.
 
+## One reconcile pass
+
+```mermaid
+flowchart TD
+    start([Reconcile fires])
+    get["Get CR by name"]
+    notfound{NotFound?}
+    deleted{deletionTimestamp set?}
+    addfin["AddFinalizer + Update"]
+    deepcopy["orig := cr.DeepCopy()"]
+    deferpatch["defer DeferStatus(ctx, cr, orig)"]
+    dispatch["dispatch by source type<br/>(AppInstance) /<br/>do work (Env, Workspace)"]
+    builds["templates.Build*()<br/>returns []client.Object"]
+    apply["applyObjects()<br/>CreateOrUpdate each<br/>with OwnerReference"]
+    readyfn["readyFn() probe"]
+    setcond["set conditions[Ready] / phase<br/>on the in-memory CR"]
+    ret([return ctrl.Result{}, nil])
+    fin["finalize: HelmUninstall etc."]
+    rmfin["RemoveFinalizer + Update"]
+    requeue([return — manager backoff handles retry])
+
+    start --> get
+    get --> notfound
+    notfound -->|yes| ret
+    notfound -->|no| deleted
+    deleted -->|yes| fin
+    fin --> rmfin
+    rmfin --> ret
+    deleted -->|no| addfin
+    addfin --> deepcopy
+    deepcopy --> deferpatch
+    deferpatch --> dispatch
+    dispatch --> builds
+    builds --> apply
+    apply --> readyfn
+    readyfn --> setcond
+    setcond -->|on function return| deferpatch_eval["DeferStatus<br/>diffs orig vs cr<br/>issues one Status().Patch()<br/>if anything changed"]
+    deferpatch_eval --> ret
+    apply -.->|error| requeue
+```
+
+The dashed edge is the error path: any returned error short-circuits to the manager's backoff queue, but the deferred status patch still runs (capturing the error in `conditions`). That's how the UI sees `phase: Failed` even on a controller crash mid-reconcile — the `defer` is the load-bearing piece.
+
 ## The deferred status patch
 
 Every reconciler captures a `DeepCopy()` of the CR at entry and then `defer`s a single status patch:

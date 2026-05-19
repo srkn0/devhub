@@ -1,0 +1,32 @@
+---
+// Client-side mermaid runtime. rehype-mermaid (strategy: pre-mermaid)
+// rewrites fenced ```mermaid blocks into <pre class="mermaid"> nodes
+// containing the raw diagram source. This script loads the mermaid
+// library and renders them after each page navigation. Picked client-
+// side over the inline-svg/img-svg strategies to avoid pulling
+// Playwright into the docs build.
+---
+<script>
+  import mermaid from "mermaid";
+
+  const isDark = () =>
+    document.documentElement.getAttribute("data-theme") === "dark";
+
+  function render() {
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: isDark() ? "dark" : "default",
+      securityLevel: "loose",
+    });
+    mermaid.run({ querySelector: "pre.mermaid" });
+  }
+
+  render();
+  // Re-render after Astro view transitions.
+  document.addEventListener("astro:after-swap", render);
+  // Re-render when Starlight's theme switcher fires.
+  new MutationObserver(render).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme"],
+  });
+</script>

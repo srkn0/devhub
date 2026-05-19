@@ -7,6 +7,52 @@ sidebar:
 
 A "tenant" in devhub is a `Environment` CR. It maps 1:1 to a Better-Auth `organization`. Membership in the org grants access to the environment, with `owner` / `admin` / `member` role gates enforced both at the API (`tenantProcedure` in `packages/api/src/lib/tenancy.ts`) and at the data layer (Prisma queries scoped by `organizationId`).
 
+## A tenant namespace from above
+
+```mermaid
+flowchart LR
+    subgraph admin["admin namespace"]
+        GW["Gateway<br/>(Traefik / Envoy)"]
+    end
+
+    subgraph other["devhub-other (another tenant)"]
+        other_pg["postgres pod"]
+    end
+
+    subgraph tenant["devhub-alice (Alice's Environment)"]
+        WS["workspace pod<br/>(vscode-server)"]
+        PG["postgres AppInstance<br/>(Deployment + Service)"]
+        APP["nginx AppInstance<br/>(Deployment + Service + HTTPRoute)"]
+
+        NP["NetworkPolicy<br/>devhub-env-policy"]
+        RQ["ResourceQuota<br/>devhub-env-quota"]
+        LR["LimitRange<br/>devhub-env-defaults"]
+    end
+
+    user(["Alice's browser"])
+    internet(("Internet"))
+    imds[["169.254.169.254<br/>cloud metadata"]]
+
+    user -->|HTTPS, wildcard cert| GW
+    GW -->|HTTPRoute parentRef<br/>cross-namespace| APP
+    WS -->|same-ns DNS<br/>'psql -h postgres'| PG
+    WS -.->|"DNS resolves"| other_pg
+    WS -.->|"TCP blocked (RFC1918 except)"| other_pg
+    WS -->|"git, apt, pip<br/>any port"| internet
+    WS -.->|"blocked (169.254/16 except)"| imds
+
+    classDef tenant fill:#eef,stroke:#446,color:#000
+    classDef ctrl fill:#ffd,stroke:#a82,color:#000
+    classDef ext fill:#fff,stroke:#888,color:#000
+    classDef warn fill:#fee,stroke:#a44,color:#000
+    class WS,PG,APP tenant
+    class NP,RQ,LR ctrl
+    class user,internet,GW,other_pg ext
+    class imds warn
+```
+
+Solid arrows reach their target; dotted arrows are blocked by the NetworkPolicy.
+
 ## What isolation buys you
 
 Per tenant, the operator provisions:

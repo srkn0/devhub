@@ -1,109 +1,50 @@
 # devhub
 
-This project was created with [Better-T-Stack](https://github.com/AmanVarshney01/create-better-t-stack), a modern TypeScript stack that combines Next.js, Hono, TRPC, and more.
+A Kubernetes self-service platform. Developers deploy databases, services, and IDE workspaces from a browser — no kubeconfig, no helm install, no kubectl.
 
-## Features
+### 👀 Quick look
 
-- **TypeScript** - For type safety and improved developer experience
-- **Next.js** - Full-stack React framework
-- **TailwindCSS** - Utility-first CSS for rapid UI development
-- **Shared UI package** - shadcn/ui primitives live in `packages/ui`
-- **Hono** - Lightweight, performant server framework
-- **tRPC** - End-to-end type-safe APIs
-- **Node.js** - Runtime environment
-- **Prisma** - TypeScript-first ORM
-- **PostgreSQL** - Database engine
-- **Authentication** - Better-Auth
-- **Turborepo** - Optimized monorepo build system
-- **Biome** - Linting and formatting
-- **Starlight** - Documentation site with Astro
+_(screenshot placeholder)_
 
-## Getting Started
+### ⭐ devhub features
 
-First, install the dependencies:
+**Tenancy**
+- 🔒 **One Environment per team.** Maps 1:1 to a Better-Auth organization. Owner / admin / member roles, enforced at API and DB layers.
+- 🧱 **Namespace-scoped isolation.** Each Environment gets its own Namespace, NetworkPolicy (egress-restricted), ResourceQuota, and LimitRange.
+- 📊 **Per-Environment quotas.** Admins tune CPU/memory caps and per-pod defaults from `/admin/environments/<name>` — no kubectl needed.
 
-```bash
-pnpm install
-```
+**Workloads**
+- 📦 **AppTemplates.** Four source types: built-in presets (postgres, mysql, mongodb, redis, nats, rabbitmq, elasticsearch, minio), custom container images, Helm charts (HTTP and OCI), or raw Kubernetes manifests.
+- 🚀 **AppInstances.** One-click deploy from any template. Status updates flow back live; click into an instance to see logs, credentials, and connection strings.
+- 🔌 **Auto-exposure via Gateway API.** Templates can opt their HTTP services into an `HTTPRoute` — one wildcard cert covers every tenant subdomain.
 
-## Database Setup
+**Workspaces**
+- 💻 **vscode-server in-cluster.** Per-user workspace pod with attached PVC, git repos cloned on first boot, optional SSH key for private repos.
+- 🔗 **Direct service DNS.** From a workspace shell, `psql -h postgres` reaches the AppInstance's Postgres in the same namespace.
 
-This project uses PostgreSQL with Prisma.
+**Admin**
+- 👥 **User management.** List, search, role-change, ban, delete — gated behind the platform admin role.
+- 📜 **Audit log.** Every mutation (`env.create`, `appInstance.delete`, `admin.user.ban`, …) recorded with actor + resource + metadata.
+- 🩺 **Cluster overview.** Counts and recent activity across all tenants on `/admin`.
 
-1. Make sure you have a PostgreSQL database set up.
-2. Update your `apps/server/.env` file with your PostgreSQL connection details.
+**Technical**
+- ⚡ **Live updates.** TanStack Query polls at 5s while anything is provisioning, 30s when idle.
+- 📝 **Streaming logs.** Server-Sent Events from the Kubernetes pod log API straight into the browser.
+- 🧩 **Three-layer architecture.** Next.js UI → Hono + tRPC API → Go operator. The UI never talks to the Kubernetes API directly.
 
-3. Apply the schema to your database:
+### 📋 Requirements
 
-```bash
-pnpm run db:push
-```
+- **Kubernetes 1.28+** with the Gateway API standard-channel CRDs installed.
+- **A `GatewayClass` and `Gateway`** you bring yourself (Traefik, Envoy Gateway, contour, Istio, …). devhub never creates the Gateway — TLS strategy stays where it already lives.
+- **Wildcard DNS + TLS** for a base domain like `*.apps.example.com`.
+- **PostgreSQL.** Bundled single-replica is fine for demos; bring an external Postgres (RDS, Cloud SQL, CloudNativePG) for anything real.
 
-Then, run the development server:
+### 📚 Documentation
 
-```bash
-pnpm run dev
-```
+Want to learn how it works? See the [devhub documentation](https://docs.devhub.example.com) — architecture, CRD reference, multi-tenancy, deploying, and the local-cluster onboarding walkthrough.
 
-Open [http://localhost:3001](http://localhost:3001) in your browser to see the web application.
-The API is running at [http://localhost:3000](http://localhost:3000).
+### 🚀 Deployments
 
-## UI Customization
-
-React web apps in this stack share shadcn/ui primitives through `packages/ui`.
-
-- Change design tokens and global styles in `packages/ui/src/styles/globals.css`
-- Update shared primitives in `packages/ui/src/components/*`
-- Adjust shadcn aliases or style config in `packages/ui/components.json` and `apps/web/components.json`
-
-### Add more shared components
-
-Run this from the project root to add more primitives to the shared UI package:
-
-```bash
-npx shadcn@latest add accordion dialog popover sheet table -c packages/ui
-```
-
-Import shared components like this:
-
-```tsx
-import { Button } from "@devhub/ui/components/button";
-```
-
-### Add app-specific blocks
-
-If you want to add app-specific blocks instead of shared primitives, run the shadcn CLI from `apps/web`.
-
-## Git Hooks and Formatting
-
-- Format and lint fix: `pnpm run check`
-
-## Project Structure
-
-```
-devhub/
-├── apps/
-│   ├── web/         # Frontend application (Next.js)
-│   ├── docs/        # Documentation site (Astro Starlight)
-│   └── server/      # Backend API (Hono, TRPC)
-├── packages/
-│   ├── ui/          # Shared shadcn/ui components and styles
-│   ├── api/         # API layer / business logic
-│   ├── auth/        # Authentication configuration & logic
-│   └── db/          # Database schema & queries
-```
-
-## Available Scripts
-
-- `pnpm run dev`: Start all applications in development mode
-- `pnpm run build`: Build all applications
-- `pnpm run dev:web`: Start only the web application
-- `pnpm run dev:server`: Start only the server
-- `pnpm run check-types`: Check TypeScript types across all apps
-- `pnpm run db:push`: Push schema changes to database
-- `pnpm run db:generate`: Generate database client/types
-- `pnpm run db:migrate`: Run database migrations
-- `pnpm run db:studio`: Open database studio UI
-- `pnpm run check`: Run Biome formatting and linting
-- `cd apps/docs && pnpm run dev`: Start documentation site
-- `cd apps/docs && pnpm run build`: Build documentation site
+- ☸️ [**Helm chart**](./packages/charts/devhub/) — OCI release at `oci://ghcr.io/srkn0/charts/devhub`. Three subcharts (operator, server, web) — toggle any of them off.
+- 🛠️ [**Local kind cluster**](./apps/docs/src/content/docs/developing/) — one-script bootstrap; reach a working dashboard at `https://app.apps.127-0-0-1.sslip.io` in under 15 minutes.
+- 🔁 [**DevSpace inner loop**](./devspace.yaml) — `devspace dev` syncs source into a running pod with hot reload (air for Go, `next dev` for web).

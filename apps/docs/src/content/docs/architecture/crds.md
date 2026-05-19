@@ -7,11 +7,69 @@ sidebar:
 
 Four CRDs in API group `devhub.srkn.me/v1alpha1`. Types live in `apps/operator/api/v1alpha1/`; CRD YAML is generated from `+kubebuilder` markers via `make manifests` and synced into the Helm chart's `crds/` directory (CI fails the build on drift — see `.github/workflows/docker-build.yaml`).
 
+## Ownership at a glance
+
+```mermaid
+flowchart LR
+    Env["Environment<br/>(cluster-scoped)"]
+    NS["Namespace<br/>devhub-&lt;envName&gt;"]
+    NP["NetworkPolicy"]
+    RQ["ResourceQuota"]
+    LR["LimitRange"]
+
+    AT["AppTemplate<br/>(cluster-scoped)"]
+
+    AI["AppInstance<br/>(namespaced)"]
+    AID["Deployment"]
+    AIS["Service"]
+    AIP["PVC"]
+    AISC["Secret"]
+    AIR["HTTPRoute<br/>(if spec.expose)"]
+
+    WS["Workspace<br/>(namespaced)"]
+    WSD["Deployment"]
+    WSS["Service"]
+    WSP["PVC"]
+    WSR["HTTPRoute"]
+
+    Env -->|"owns (cascade)"| NS
+    NS -.->|contains| NP
+    NS -.->|contains| RQ
+    NS -.->|contains| LR
+    NS -.->|contains| AI
+    NS -.->|contains| WS
+
+    AT -.->|spec.templateRef| AI
+
+    AI -->|"owns"| AID
+    AI -->|"owns"| AIS
+    AI -->|"owns"| AIP
+    AI -->|"owns"| AISC
+    AI -->|"owns"| AIR
+
+    WS -->|"owns"| WSD
+    WS -->|"owns"| WSS
+    WS -->|"owns"| WSP
+    WS -->|"owns"| WSR
+
+    classDef cluster fill:#fef,stroke:#849,color:#000
+    classDef ns fill:#eef,stroke:#446,color:#000
+    classDef leaf fill:#efe,stroke:#464,color:#000
+    class Env,AT cluster
+    class NS,AI,WS ns
+    class NP,RQ,LR,AID,AIS,AIP,AISC,AIR,WSD,WSS,WSP,WSR leaf
+```
+
+Solid arrows are K8s `OwnerReferences` (delete cascades). Dotted arrows are
+logical containment or references-by-name. Deleting an `Environment`
+removes the namespace and everything in it transitively — no manual
+cleanup needed.
+
 ## Environment
 
-**Scope:** cluster.
-**Source:** `apps/operator/api/v1alpha1/environment_types.go`.
-**Reconciler:** `internal/controller/environment_controller.go`.
+- **Scope:** cluster
+- **Source:** `apps/operator/api/v1alpha1/environment_types.go`
+- **Reconciler:** `internal/controller/environment_controller.go`
 
 One per tenant. The reconciler provisions:
 
@@ -41,9 +99,9 @@ status:
 
 ## AppTemplate
 
-**Scope:** cluster.
-**Source:** `apps/operator/api/v1alpha1/apptemplate_types.go`.
-**Reconciler:** `internal/controller/apptemplate_controller.go` (validation only — see below).
+- **Scope:** cluster
+- **Source:** `apps/operator/api/v1alpha1/apptemplate_types.go`
+- **Reconciler:** `internal/controller/apptemplate_controller.go` (validation only — see below)
 
 A blueprint. Four mutually-exclusive source types (CEL-enforced at admission):
 
@@ -71,9 +129,9 @@ The controller's only job is to validate the source and stamp a `Ready` conditio
 
 ## AppInstance
 
-**Scope:** namespaced (in a tenant's `devhub-<envName>`).
-**Source:** `apps/operator/api/v1alpha1/appinstance_types.go`.
-**Reconciler:** `internal/controller/appinstance_controller.go` + per-source-type files: `appinstance_builtin.go`, `appinstance_custom.go`, `appinstance_helm.go`, `appinstance_manifest.go`.
+- **Scope:** namespaced (in a tenant's `devhub-<envName>`)
+- **Source:** `apps/operator/api/v1alpha1/appinstance_types.go`
+- **Reconciler:** `internal/controller/appinstance_controller.go` + per-source-type files: `appinstance_builtin.go`, `appinstance_custom.go`, `appinstance_helm.go`, `appinstance_manifest.go`
 
 A materialised AppTemplate. Spec is small:
 
@@ -87,25 +145,17 @@ spec:
 
 Lifecycle:
 
-```
-       ┌───────────┐                                ┌────────┐
-       │ created   │ ──reconcile──► AddFinalizer ──►│Pending │
-       └───────────┘                                └──┬─────┘
-                                                       │ dispatch by source type
-                                                       ▼
-                                              ┌────────────────┐
-                                              │ Provisioning   │ ◄────── Owns watch fires
-                                              └──┬─────────────┘            on Deployment ready
-                                                 │  readyFn() == true
-                                                 ▼
-                                              ┌────────┐
-                                              │ Ready  │
-                                              └──┬─────┘
-                                                 │ spec edited / Helm transient failure
-                                                 ▼
-                                              ┌─────────┐
-                                              │ Failed  │ ── error returned ──► manager backoff
-                                              └─────────┘
+```mermaid
+stateDiagram-v2
+    [*] --> Pending : create CR
+    Pending --> Provisioning : finalizer added,<br/>dispatch by source type
+    Provisioning --> Ready : Owns(&Deployment) watch<br/>+ readyFn() == true
+    Provisioning --> Failed : build error /<br/>helm install failure
+    Ready --> Provisioning : spec edited<br/>(GenerationChangedPredicate)
+    Ready --> Failed : transient reconcile error
+    Failed --> Provisioning : retry (manager backoff)
+    Ready --> [*] : delete (finalizer runs)
+    Failed --> [*] : delete (finalizer runs)
 ```
 
 Helm-source instances additionally requeue every 15s while `status != deployed` because the chart's resources aren't covered by an `Owns()` watch — see `appinstance_helm.go`'s `helmPendingRequeue`.
@@ -133,9 +183,9 @@ status:
 
 ## Workspace
 
-**Scope:** namespaced.
-**Source:** `apps/operator/api/v1alpha1/workspace_types.go`.
-**Reconciler:** `internal/controller/workspace_controller.go` + `workspace_resources.go`, `workspace_route.go`.
+- **Scope:** namespaced
+- **Source:** `apps/operator/api/v1alpha1/workspace_types.go`
+- **Reconciler:** `internal/controller/workspace_controller.go` + `workspace_resources.go`, `workspace_route.go`
 
 A vscode-server pod with attached git repos and an optional SSH key. Always auto-exposed via HTTPRoute (unlike AppInstance, where exposure is opt-in via `spec.expose`).
 
