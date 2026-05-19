@@ -64,15 +64,41 @@ func (r *EnvironmentReconciler) reconcileNamespace(ctx context.Context, env *dev
 	return err
 }
 
-// reconcileNetworkPolicy creates the egress-only policy that keeps dev
-// workloads from reaching arbitrary cluster-internal services. Ingress is
-// unrestricted so Traefik / Gateway controllers can reach pods directly.
+// reconcileNetworkPolicy creates the egress policy for the env namespace.
+//
+// Trust shape: maximum restriction that still lets developers do useful
+// work. From inside a workspace pod you can:
+//
+//   - resolve any cluster DNS name (UDP/TCP 53 to anywhere — needed for
+//     `psql -h postgres.devhub-other.svc.cluster.local` to even return
+//     an IP; CoreDNS sees the query, the answer comes back)
+//   - reach pods in YOUR OWN env namespace (workspace ↔ sibling AppInstance)
+//   - reach the public internet on any port (git clone, apt update,
+//     pip install — anything routable on the open net)
+//
+// Everything else is denied by absence of a matching rule:
+//
+//   - cross-namespace pod/Service traffic (other tenants stay unreachable
+//     — DNS resolves their Service IPs but TCP connections time out)
+//   - the apiserver (a ClusterIP service inside the cluster CIDR)
+//   - cloud metadata IPs (169.254.169.254 etc. — credential-theft risk)
+//   - the NodeLocal DNSCache on any port other than 53
+//
+// Encoded as "allow DNS, allow same-namespace pods, allow 0.0.0.0/0
+// minus RFC1918 minus 169.254/16" — the RFC1918 carve-out is what gives
+// the tight cross-namespace isolation since every common cluster install
+// uses RFC1918 for pod + service CIDR. Ingress is unrestricted so kubelet
+// probes and the Gateway/Ingress controllers can reach pods directly.
+//
+// Earlier revisions tried "allow only TCP 443 + DNS to kube-system pods".
+// 443-only broke git-over-SSH and HTTP package mirrors; the kube-system
+// selector missed NodeLocal DNSCache (link-local, host network — pod-
+// network selectors don't match it).
 func (r *EnvironmentReconciler) reconcileNetworkPolicy(ctx context.Context, nsName string) error {
 	tcp := corev1.ProtocolTCP
 	udp := corev1.ProtocolUDP
 	port53TCP := intstr.FromInt32(53)
 	port53UDP := intstr.FromInt32(53)
-	port443 := intstr.FromInt32(443)
 
 	np := &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: envNetworkPolicyName, Namespace: nsName},
@@ -86,22 +112,40 @@ func (r *EnvironmentReconciler) reconcileNetworkPolicy(ctx context.Context, nsNa
 			PodSelector: metav1.LabelSelector{},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
 			Egress: []networkingv1.NetworkPolicyEgressRule{
-				// DNS to kube-system.
+				// DNS port 53 to anywhere. Works for in-cluster CoreDNS
+				// (cluster-CIDR service IP), NodeLocal DNSCache (link-local
+				// IP via host network — pod selectors don't match it), and
+				// external resolvers. Resolution is allowed for ANY name,
+				// including cross-namespace services; actual TCP to those
+				// resolved Service IPs is denied by the public-internet
+				// rule's RFC1918 except below.
 				{
-					To: []networkingv1.NetworkPolicyPeer{{
-						NamespaceSelector: &metav1.LabelSelector{
-							MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"},
-						},
-					}},
 					Ports: []networkingv1.NetworkPolicyPort{
-						{Protocol: &tcp, Port: &port53TCP},
 						{Protocol: &udp, Port: &port53UDP},
+						{Protocol: &tcp, Port: &port53TCP},
 					},
 				},
-				// Outbound HTTPS to the internet.
-				{Ports: []networkingv1.NetworkPolicyPort{{Protocol: &tcp, Port: &port443}}},
 				// Same-namespace pod-to-pod (workspace ↔ AppInstance).
 				{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}},
+				// Public internet: everything routable that isn't cluster-
+				// internal (RFC1918 — covers pod + service CIDR on every
+				// common install) or link-local (covers cloud metadata IPs
+				// + NodeLocal DNSCache on non-DNS ports). This is what
+				// blocks cross-namespace Service IPs, the apiserver, and
+				// the IMDS, while leaving the open internet reachable.
+				{
+					To: []networkingv1.NetworkPolicyPeer{{
+						IPBlock: &networkingv1.IPBlock{
+							CIDR: "0.0.0.0/0",
+							Except: []string{
+								"10.0.0.0/8",
+								"172.16.0.0/12",
+								"192.168.0.0/16",
+								"169.254.0.0/16",
+							},
+						},
+					}},
+				},
 			},
 		}
 		return nil

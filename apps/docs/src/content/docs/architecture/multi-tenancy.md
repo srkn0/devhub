@@ -12,12 +12,12 @@ A "tenant" in devhub is a `Environment` CR. It maps 1:1 to a Better-Auth `organi
 Per tenant, the operator provisions:
 
 - A **Namespace** `devhub-<envName>`. Everything the tenant deploys lives here.
-- A **NetworkPolicy** (`devhub-env-policy`) — egress-only:
-  - Allow DNS (cluster `kube-dns`).
-  - Allow HTTPS / TCP 443 + 587 + 465 out to the world.
-  - Allow same-namespace pod-to-pod (so the workspace can reach its postgres etc.).
-  - **Deny** everything else: no cross-namespace traffic, no apiserver access, no metadata-IP egress.
-  - Ingress is **unrestricted** so kubelet probes and the cluster's ingress controller / Gateway can reach pods directly.
+- A **NetworkPolicy** (`devhub-env-policy`) — egress-only, three allow rules; everything not matched is denied:
+  - **DNS** to anywhere on UDP/TCP 53. Works with regular CoreDNS (cluster service IP), NodeLocal DNSCache (link-local IP, host-network DaemonSet — pod-network selectors miss it), or external resolvers. DNS resolution itself is allowed for any name; the *traffic* to the resolved IP is gated by the two rules below.
+  - **Same-namespace pod-to-pod** via `podSelector: {}`. Workspace ↔ sibling AppInstance (`psql -h postgres`).
+  - **Public internet** via `ipBlock: 0.0.0.0/0` with RFC1918 + 169.254/16 in `except`. Developers can `git clone`, `apt-get update`, `pip install`, talk to any external service on any port. The carve-out is what gives the cross-namespace isolation: every common K8s install puts pod + service CIDR inside RFC1918, so the rule covers them by absence.
+  - **Implicit deny**: cross-namespace pod traffic (other tenants), the apiserver, every ClusterIP service in any other namespace, the cloud metadata endpoint (`169.254.169.254`). Notably, DNS to `foo.other-ns.svc.cluster.local` resolves and returns the Service IP — but a TCP connect to that IP times out. That's by design; resolution is cheap and gives developers a clear "I can see this but can't reach it" signal.
+  - **Ingress** is unrestricted so kubelet probes and the cluster's ingress controller / Gateway can reach pods directly.
 - A **ResourceQuota** (`devhub-env-quota`) capping `limits.cpu` / `limits.memory` / `requests.storage` / `pods`. Every container the tenant spawns must declare `limits.cpu` and `limits.memory` (otherwise admission rejects), so a runaway pod can't starve the cluster.
 - A **LimitRange** (`devhub-env-defaults`) supplying per-container `default` + `defaultRequest` for cpu/memory. Pairs with the quota: charts that ship without explicit resources still satisfy the quota's "must declare limits" rule because admission stamps them with the LimitRange defaults first.
 
