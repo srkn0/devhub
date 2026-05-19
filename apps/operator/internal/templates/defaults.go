@@ -166,6 +166,20 @@ func hardenPodSpec(spec *corev1.PodSpec) {
 			Type: corev1.SeccompProfileTypeRuntimeDefault,
 		}
 	}
+	// Don't auto-mount the namespace's `default` ServiceAccount token.
+	// Operator-built pods (workspaces, custom-source AppInstances) never
+	// talk to the apiserver, so the token is just a credential a compromised
+	// pod could use to enumerate cluster state. Closes the only meaningful
+	// hole left by Calico+kube-proxy letting through TCP to the
+	// `kubernetes.default` Service IP (which our NetworkPolicy can't block
+	// without Calico-specific GlobalNetworkPolicy plumbing).
+	//
+	// Helm- and manifest-source pods build their own PodSpec from the chart
+	// and bypass this helper — charts that legitimately need apiserver
+	// access set automountServiceAccountToken themselves.
+	if spec.AutomountServiceAccountToken == nil {
+		spec.AutomountServiceAccountToken = ptr.To(false)
+	}
 	for i := range spec.Containers {
 		hardenContainer(&spec.Containers[i])
 	}
