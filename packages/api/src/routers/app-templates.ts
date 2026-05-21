@@ -8,6 +8,7 @@ import {
   APPTEMPLATE_VERSION,
 } from "../k8s-constants";
 import { writeAudit } from "../lib/audit";
+import { AUDIT_ACTIONS } from "../lib/audit-actions";
 import { k8sErrorToTRPC } from "../lib/k8s-errors";
 import { k8sName } from "../lib/k8s-names";
 
@@ -283,7 +284,7 @@ export const appTemplatesRouter = router({
     }
     await writeAudit({
       userId: ctx.session.user.id,
-      action: "template.create",
+      action: AUDIT_ACTIONS.templateCreate,
       resourceId: input.name,
       metadata: {
         sourceType: input.sourceType,
@@ -330,7 +331,7 @@ export const appTemplatesRouter = router({
     }
     await writeAudit({
       userId,
-      action: "template.delete",
+      action: AUDIT_ACTIONS.templateDelete,
       resourceId: input.name,
     });
     return { name: input.name };
@@ -489,7 +490,7 @@ export const appTemplatesRouter = router({
     }
     await writeAudit({
       userId,
-      action: "template.update",
+      action: AUDIT_ACTIONS.templateUpdate,
       resourceId: input.name,
       metadata: {
         sourceType: input.sourceType,

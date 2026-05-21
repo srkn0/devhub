@@ -12,6 +12,7 @@ import {
   APPTEMPLATE_VERSION,
 } from "../k8s-constants";
 import { writeAudit } from "../lib/audit";
+import { AUDIT_ACTIONS } from "../lib/audit-actions";
 import { readObjectEvents } from "../lib/k8s-events";
 import { k8sErrorToTRPC } from "../lib/k8s-errors";
 import { formatBytes, formatCpuMilli, readPodMetrics } from "../lib/k8s-metrics";
@@ -310,7 +311,7 @@ export const appInstancesRouter = router({
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: ctx.env.orgId,
-        action: "instance.create",
+        action: AUDIT_ACTIONS.instanceCreate,
         resourceId: input.name,
         metadata: {
           envName: ctx.env.envName,
@@ -438,7 +439,7 @@ export const appInstancesRouter = router({
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: ctx.env.orgId,
-        action: "instance.update",
+        action: AUDIT_ACTIONS.instanceUpdate,
         resourceId: input.name,
         metadata: {
           envName: ctx.env.envName,
@@ -469,7 +470,7 @@ export const appInstancesRouter = router({
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: ctx.env.orgId,
-        action: "instance.delete",
+        action: AUDIT_ACTIONS.instanceDelete,
         resourceId: input.name,
         metadata: { envName: ctx.env.envName },
       });
@@ -544,7 +545,7 @@ export const appInstancesRouter = router({
         await writeAudit({
           userId: ctx.session.user.id,
           organizationId: ctx.env.orgId,
-          action: "instance.credentials.read",
+          action: AUDIT_ACTIONS.instanceCredentialsRead,
           resourceId: input.name,
           metadata: { envName: ctx.env.envName },
         });
@@ -661,7 +662,7 @@ export const appInstancesRouter = router({
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: ctx.env.orgId,
-        action: "instance.restart",
+        action: AUDIT_ACTIONS.instanceRestart,
         resourceId: input.name,
         metadata: { envName: ctx.env.envName },
       });

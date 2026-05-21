@@ -2,6 +2,7 @@ import prisma from "@devhub/db";
 import { createContext } from "@devhub/api/context";
 import { appRouter } from "@devhub/api/routers/index";
 import { writeAudit } from "@devhub/api/lib/audit";
+import { AUDIT_ACTIONS } from "@devhub/api/lib/audit-actions";
 import { resolveTenant, TenantError } from "@devhub/api/lib/tenancy";
 import { k8sAppsV1, k8sCustomObjects, k8sCoreV1, k8sLog } from "./k8s";
 import { auth } from "@devhub/auth";
@@ -68,6 +69,14 @@ const TENANT_ERROR_STATUS: Record<TenantError["code"], 400 | 403 | 404> = {
   NOT_FOUND: 404,
 };
 
+// Per-user cap on concurrent SSE log streams. Each open stream pins a Node
+// socket and a Kubernetes apiserver watch connection; this endpoint is a bare
+// Hono route, so it never passes through the tRPC mutation rate-limiter and
+// nothing else bounds it. The counter is in-memory (single-replica scope, like
+// the tRPC limiter) — swap for Redis if the server is scaled out.
+const MAX_LOG_STREAMS_PER_USER = parseInt(process.env.MAX_LOG_STREAMS_PER_USER ?? "5", 10);
+const activeLogStreams = new Map<string, number>();
+
 app.get("/api/logs/:pod", async (c) => {
   const session = await auth.api.getSession({ headers: c.req.raw.headers });
   if (!session?.user) return c.text("Unauthorized", 401);
@@ -113,12 +122,22 @@ app.get("/api/logs/:pod", async (c) => {
     return c.text("Failed to read pod", 500);
   }
 
+  // Enforce the per-user concurrent-stream cap before opening anything. The
+  // counter is incremented here and decremented exactly once in the stream
+  // handler's finally block below.
+  const streamUserId = session.user.id;
+  const activeCount = activeLogStreams.get(streamUserId) ?? 0;
+  if (activeCount >= MAX_LOG_STREAMS_PER_USER) {
+    return c.text("Too many concurrent log streams", 429);
+  }
+  activeLogStreams.set(streamUserId, activeCount + 1);
+
   // Best-effort audit row. writeAudit swallows DB errors so a hiccup never
   // breaks the stream.
   void writeAudit({
     userId: session.user.id,
     organizationId: tenant.env.orgId,
-    action: "instance.logs.read",
+    action: AUDIT_ACTIONS.instanceLogsRead,
     resourceId: pod,
     metadata: { envName: tenant.env.envName, container },
   });
@@ -181,6 +200,12 @@ app.get("/api/logs/:pod", async (c) => {
           data: "[devhub] log stream ended unexpectedly — see server logs",
           event: "error",
         });
+      } finally {
+        // Release the per-user stream slot. Runs exactly once — whether the
+        // stream ended cleanly, the client disconnected, or k8sLog.log threw.
+        const remaining = (activeLogStreams.get(streamUserId) ?? 1) - 1;
+        if (remaining <= 0) activeLogStreams.delete(streamUserId);
+        else activeLogStreams.set(streamUserId, remaining);
       }
     },
     async (err, stream) => {

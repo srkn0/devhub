@@ -2,6 +2,7 @@ import { initTRPC, TRPCError } from "@trpc/server";
 
 import type { Context } from "./context";
 import { writeAudit } from "./lib/audit";
+import { AUDIT_ACTIONS } from "./lib/audit-actions";
 
 // NOTE: do NOT add an `errorFormatter` here that serializes `error.cause`.
 // k8s-errors.ts stores raw Kubernetes apiserver errors on `cause`, and the
@@ -124,7 +125,7 @@ export const denialAuditMiddleware = t.middleware(async ({ ctx, path, type, next
     const userId = ctx.session?.user?.id ?? "anonymous";
     await writeAudit({
       userId,
-      action: "access.denied",
+      action: AUDIT_ACTIONS.accessDenied,
       resourceId: path,
       metadata: { path, type, code: error.code },
     });

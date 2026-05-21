@@ -8,6 +8,7 @@ import {
   WORKSPACE_PLURAL,
 } from "../../k8s-constants";
 import { writeAudit } from "../../lib/audit";
+import { AUDIT_ACTIONS, AUDIT_PREFIX } from "../../lib/audit-actions";
 import { isK8sNotFound, k8sErrorToTRPC } from "../../lib/k8s-errors";
 import { k8sName } from "../../lib/k8s-names";
 import { listAcrossEnvs, namespaceForEnv, type NamespacedCR } from "./_shared";
@@ -44,7 +45,7 @@ export const workspacesRouter = router({
       }
 
       const recentAudit = await prisma.auditLog.findMany({
-        where: { resourceId: input.name, action: { startsWith: "workspace." } },
+        where: { resourceId: input.name, action: { startsWith: AUDIT_PREFIX.workspace } },
         orderBy: { createdAt: "desc" },
         take: 20,
         select: { id: true, userId: true, action: true, createdAt: true },
@@ -99,7 +100,7 @@ export const workspacesRouter = router({
       }
       await writeAudit({
         userId: ctx.session.user.id,
-        action: "admin.workspace.delete",
+        action: AUDIT_ACTIONS.adminWorkspaceDelete,
         resourceId: input.name,
         metadata: { envName: input.envName },
       });

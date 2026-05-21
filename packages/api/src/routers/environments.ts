@@ -6,6 +6,7 @@ import z from "zod";
 import { protectedProcedure, router } from "../index";
 import { ENVIRONMENT_GROUP, ENVIRONMENT_PLURAL, ENVIRONMENT_VERSION } from "../k8s-constants";
 import { writeAudit } from "../lib/audit";
+import { AUDIT_ACTIONS } from "../lib/audit-actions";
 import { isK8sAlreadyExists, isK8sNotFound, k8sErrorToTRPC } from "../lib/k8s-errors";
 
 interface EnvironmentObject {
@@ -150,13 +151,15 @@ export const environmentsRouter = router({
         // The CR exists. GET it and decide: a CR backed by a DB Environment
         // row is a genuine duplicate (CONFLICT); a CR with no DB row is an
         // orphan from an earlier crashed create — adopt it and proceed.
+        let crBody: EnvironmentObject;
         try {
-          await ctx.k8sCustomObjects.getClusterCustomObject(
+          const got = await ctx.k8sCustomObjects.getClusterCustomObject(
             ENVIRONMENT_GROUP,
             ENVIRONMENT_VERSION,
             ENVIRONMENT_PLURAL,
             input.name,
           );
+          crBody = got.body as EnvironmentObject;
         } catch (getErr) {
           // CR vanished between create and GET — treat as the original
           // AlreadyExists failure rather than guessing.
@@ -171,7 +174,21 @@ export const environmentsRouter = router({
             message: `Environment "${input.name}" already exists`,
           });
         }
-        // No DB row → orphan. Fall through and create the DB rows to adopt it.
+        // No DB row → the CR is an orphan. Only adopt it if it was
+        // provisioned for THIS caller. A CR whose spec.ownerEmail belongs to
+        // someone else is either a concurrent create still racing its own DB
+        // transaction or a genuine cross-user orphan — adopting it would make
+        // the caller owner of an environment created under another identity,
+        // and the original creator's compensating delete could then destroy
+        // it. Refuse; an admin can clean up a true cross-user orphan.
+        if (crBody.spec?.ownerEmail !== ownerEmail) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: `Environment "${input.name}" already exists`,
+          });
+        }
+        // Orphan provisioned for this caller → fall through and create the
+        // DB rows to adopt it.
       }
 
       // K8s CR is already created (or adopted) above. Wrap the DB writes in a
@@ -223,7 +240,7 @@ export const environmentsRouter = router({
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: orgId,
-        action: "env.create",
+        action: AUDIT_ACTIONS.envCreate,
         resourceId: input.name,
         metadata: { ownerEmail },
       });
@@ -266,7 +283,7 @@ export const environmentsRouter = router({
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: env?.orgId,
-        action: "env.delete",
+        action: AUDIT_ACTIONS.envDelete,
         resourceId: input.name,
       });
 
@@ -345,7 +362,7 @@ export const environmentsRouter = router({
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: env.orgId,
-        action: "env.member.add",
+        action: AUDIT_ACTIONS.envMemberAdd,
         resourceId: input.name,
         metadata: { email: input.email, role: input.role },
       });
@@ -382,7 +399,7 @@ export const environmentsRouter = router({
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: env.orgId,
-        action: "env.member.remove",
+        action: AUDIT_ACTIONS.envMemberRemove,
         resourceId: input.name,
         metadata: { memberId: input.memberId },
       });
@@ -404,7 +421,7 @@ export const environmentsRouter = router({
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: env.orgId,
-        action: "env.member.leave",
+        action: AUDIT_ACTIONS.envMemberLeave,
         resourceId: input.name,
       });
       return { left: input.name };

@@ -1,11 +1,15 @@
 import prisma from "@devhub/db";
 
+import type { AuditAction } from "./audit-actions";
+
 interface WriteAuditOpts {
   userId: string;
   /** Active org for tenant-scoped actions. Null/undefined for cluster-scoped
    *  ones (template create/delete/update, environment.create). */
   organizationId?: string | null;
-  action: string;
+  /** Must be an AUDIT_ACTIONS constant — a literal won't type-check, which is
+   *  what keeps reader filters and writer strings from drifting apart. */
+  action: AuditAction;
   resourceId: string;
   metadata?: Record<string, unknown>;
 }

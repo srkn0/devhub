@@ -6,6 +6,7 @@ import z from "zod";
 import { router } from "../index";
 import { WORKSPACE_GROUP, WORKSPACE_PLURAL, WORKSPACE_VERSION } from "../k8s-constants";
 import { writeAudit } from "../lib/audit";
+import { AUDIT_ACTIONS } from "../lib/audit-actions";
 import { readObjectEvents } from "../lib/k8s-events";
 import { isK8sNotFound, k8sErrorToTRPC } from "../lib/k8s-errors";
 import { formatBytes, formatCpuMilli, readPodMetrics } from "../lib/k8s-metrics";
@@ -151,7 +152,7 @@ export const workspacesRouter = router({
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: ctx.env.orgId,
-        action: "workspace.create",
+        action: AUDIT_ACTIONS.workspaceCreate,
         resourceId: input.name,
         metadata: {
           envName: ctx.env.envName,
@@ -196,7 +197,7 @@ export const workspacesRouter = router({
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: ctx.env.orgId,
-        action: "workspace.delete",
+        action: AUDIT_ACTIONS.workspaceDelete,
         resourceId: input.name,
         metadata: { envName: ctx.env.envName },
       });
@@ -288,7 +289,7 @@ export const workspacesRouter = router({
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: ctx.env.orgId,
-        action: "workspace.update",
+        action: AUDIT_ACTIONS.workspaceUpdate,
         resourceId: input.name,
         metadata: {
           envName: ctx.env.envName,
@@ -392,7 +393,7 @@ export const workspacesRouter = router({
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: ctx.env.orgId,
-        action: "workspace.restart",
+        action: AUDIT_ACTIONS.workspaceRestart,
         resourceId: input.name,
         metadata: { envName: ctx.env.envName },
       });

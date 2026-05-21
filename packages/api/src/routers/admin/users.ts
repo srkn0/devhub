@@ -4,6 +4,7 @@ import z from "zod";
 
 import { adminProcedure, router } from "../../index";
 import { writeAudit } from "../../lib/audit";
+import { AUDIT_ACTIONS } from "../../lib/audit-actions";
 import { cuid } from "../../lib/k8s-names";
 
 const ROLE_VALUES = ["admin", "user"] as const;
@@ -85,7 +86,7 @@ export const usersRouter = router({
       });
       await writeAudit({
         userId: ctx.session.user.id,
-        action: "admin.user.setRole",
+        action: AUDIT_ACTIONS.adminUserSetRole,
         resourceId: input.userId,
         metadata: { role: input.role },
       });
@@ -118,7 +119,7 @@ export const usersRouter = router({
       }
       await writeAudit({
         userId: ctx.session.user.id,
-        action: input.banned ? "admin.user.ban" : "admin.user.unban",
+        action: input.banned ? AUDIT_ACTIONS.adminUserBan : AUDIT_ACTIONS.adminUserUnban,
         resourceId: input.userId,
         metadata: input.reason ? { reason: input.reason } : undefined,
       });
@@ -138,7 +139,7 @@ export const usersRouter = router({
       await prisma.user.delete({ where: { id: input.userId } });
       await writeAudit({
         userId: ctx.session.user.id,
-        action: "admin.user.delete",
+        action: AUDIT_ACTIONS.adminUserDelete,
         resourceId: input.userId,
       });
       return { ok: true as const };

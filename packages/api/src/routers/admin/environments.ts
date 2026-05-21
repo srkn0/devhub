@@ -11,6 +11,7 @@ import {
   WORKSPACE_PLURAL,
 } from "../../k8s-constants";
 import { writeAudit } from "../../lib/audit";
+import { AUDIT_ACTIONS } from "../../lib/audit-actions";
 import { isK8sNotFound, k8sErrorToTRPC } from "../../lib/k8s-errors";
 import { k8sName } from "../../lib/k8s-names";
 
@@ -307,7 +308,7 @@ export const environmentsRouter = router({
       await writeAudit({
         userId: ctx.session.user.id,
         organizationId: env?.orgId,
-        action: "admin.environment.delete",
+        action: AUDIT_ACTIONS.adminEnvironmentDelete,
         resourceId: input.envName,
       });
 
@@ -383,7 +384,7 @@ export const environmentsRouter = router({
 
       await writeAudit({
         userId: ctx.session.user.id,
-        action: "admin.environment.setQuota",
+        action: AUDIT_ACTIONS.adminEnvironmentSetQuota,
         resourceId: input.envName,
         metadata: {
           maxAppInstances: input.maxAppInstances,
