@@ -81,6 +81,11 @@ jobs:
         # (prisma generate) is skipped. Without the generated client, tsc
         # cannot resolve @devhub/db's types and the typecheck fails across
         # every package that touches the database.
+        env:
+          # prisma generate does not connect to the database, but
+          # prisma.config.ts resolves DATABASE_URL eagerly via env() — supply
+          # a placeholder so the config loads (CI has no apps/server/.env).
+          DATABASE_URL: postgresql://placeholder:placeholder@localhost:5432/placeholder
         run: pnpm --filter @devhub/db run db:generate
 
       - name: Typecheck
