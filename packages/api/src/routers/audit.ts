@@ -1,4 +1,5 @@
 import prisma from "@devhub/db";
+import { TRPCError } from "@trpc/server";
 import z from "zod";
 
 import { protectedProcedure, router } from "../index";
@@ -12,6 +13,11 @@ import { protectedProcedure, router } from "../index";
  *
  * Pagination uses a stable cursor over the row id. The first page omits
  * `cursor`; subsequent calls pass the previous response's `nextCursor`.
+ *
+ * Access: passing `envName` requires the caller to be a member of that
+ * environment's organization; omitting it returns the unscoped cross-tenant
+ * log and is restricted to platform admins. Both are enforced server-side —
+ * page-level gating in the web app is not a security boundary.
  */
 export const auditRouter = router({
   list: protectedProcedure
@@ -26,6 +32,12 @@ export const auditRouter = router({
         .default({ limit: 50 }),
     )
     .query(async ({ ctx, input }) => {
+      // Platform admins (Better-Auth user.role, same check as adminProcedure)
+      // may read any environment's log and the unscoped cross-tenant view.
+      // Everyone else is limited to environments they belong to.
+      const isPlatformAdmin =
+        (ctx.session.user as { role?: string }).role === "admin";
+
       let where: { organizationId: string } | undefined;
       if (input.envName) {
         const env = await prisma.environment.findUnique({
@@ -33,7 +45,25 @@ export const auditRouter = router({
           select: { orgId: true },
         });
         if (!env) return { entries: [], nextCursor: null };
+        if (!isPlatformAdmin) {
+          const member = await prisma.member.findFirst({
+            where: { userId: ctx.session.user.id, organizationId: env.orgId },
+            select: { id: true },
+          });
+          if (!member) {
+            throw new TRPCError({
+              code: "FORBIDDEN",
+              message: "You are not a member of this environment.",
+            });
+          }
+        }
         where = { organizationId: env.orgId };
+      } else if (!isPlatformAdmin) {
+        // No envName means the unscoped, cross-tenant log — platform admin only.
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Platform admin access required for the full audit log.",
+        });
       }
 
       const rows = await prisma.auditLog.findMany({

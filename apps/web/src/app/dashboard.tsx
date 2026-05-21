@@ -48,7 +48,9 @@ export function Dashboard() {
   });
   const audit = useQuery({
     ...trpc.audit.list.queryOptions({ envName: activeEnvName ?? undefined, limit: 50 }),
-    enabled: !!session?.user,
+    // The dashboard card is per-environment; without an active env there is
+    // nothing to scope to. (Omitting envName now requires platform admin.)
+    enabled: !!session?.user && !!activeEnvName,
   });
 
   const totals = useMemo(() => {
