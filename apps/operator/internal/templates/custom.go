@@ -13,13 +13,11 @@ import (
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 )
 
-// BuildCustomResources builds a Deployment (+ optional Service, PVC, and env
-// Secret) from a CustomSource. Template-defined env vars land in a Secret
-// mounted via envFrom; envOverrides (set at instance time) are applied as
-// container.Env so they take precedence over the Secret's keys per K8s rules.
+// BuildCustomResources builds a Deployment (+ optional Service and PVC) from a
+// CustomSource. Template-defined env vars and instance-level envOverrides both
+// land inline on the container, overrides winning name collisions.
 func BuildCustomResources(ns, name string, src *devhubv1alpha1.CustomSource, envOverrides []corev1.EnvVar) ([]client.Object, error) {
 	lbs := labels(name)
-	envSecretName := name + "-env"
 
 	container := corev1.Container{
 		Name:  name,
@@ -33,14 +31,17 @@ func BuildCustomResources(ns, name string, src *devhubv1alpha1.CustomSource, env
 		})
 	}
 
-	if len(src.Env) > 0 {
-		container.EnvFrom = append(container.EnvFrom, corev1.EnvFromSource{
-			SecretRef: &corev1.SecretEnvSource{
-				LocalObjectReference: corev1.LocalObjectReference{Name: envSecretName},
-			},
-		})
+	// Env goes inline on the container — not into an envFrom Secret — so that
+	// editing the template's env vars actually propagates. The apply layer
+	// copies a Deployment's containers wholesale each reconcile but treats
+	// Secret data as create-only, which would freeze an envFrom Secret at its
+	// first-created value. Inline env also rolls pods on change, matching how
+	// builtin presets handle env.
+	templateEnv := make([]corev1.EnvVar, 0, len(src.Env))
+	for _, e := range src.Env {
+		templateEnv = append(templateEnv, corev1.EnvVar{Name: e.Name, Value: e.Value})
 	}
-	container.Env = MergeEnv(container.Env, envOverrides)
+	container.Env = MergeEnv(templateEnv, envOverrides)
 
 	if src.Resources != nil {
 		reqs := corev1.ResourceList{}
@@ -90,18 +91,6 @@ func BuildCustomResources(ns, name string, src *devhubv1alpha1.CustomSource, env
 	}
 
 	var objs []client.Object
-
-	if len(src.Env) > 0 {
-		stringData := make(map[string]string, len(src.Env))
-		for _, e := range src.Env {
-			stringData[e.Name] = e.Value
-		}
-		objs = append(objs, &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: envSecretName, Namespace: ns, Labels: lbs},
-			Type:       corev1.SecretTypeOpaque,
-			StringData: stringData,
-		})
-	}
 
 	if src.Storage != "" {
 		objs = append(objs, pvc(ns, name, src.Storage))
