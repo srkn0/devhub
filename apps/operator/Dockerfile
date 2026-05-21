@@ -12,7 +12,10 @@ COPY apps/operator/internal/ internal/
 
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -o manager ./cmd
 
-FROM gcr.io/distroless/static:nonroot
+# Pinned by digest: the `nonroot` tag is fully floating (no version), so it
+# would otherwise change the artifact underneath rebuilds. Refresh with:
+#   docker buildx imagetools inspect gcr.io/distroless/static:nonroot
+FROM gcr.io/distroless/static:nonroot@sha256:963fa6c544fe5ce420f1f54fb88b6fb01479f054c8056d0f74cc2c6000df5240
 WORKDIR /
 COPY --from=builder /workspace/manager .
 USER 65532:65532

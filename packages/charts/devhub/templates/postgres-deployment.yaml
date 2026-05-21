@@ -26,6 +26,9 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/component: database
     spec:
+      # Postgres serves SQL and never calls the Kubernetes API — don't mount
+      # the namespace default ServiceAccount token it has no use for.
+      automountServiceAccountToken: false
       # postgres:16 already runs the server under uid/gid 999. Asserting it
       # here lets PSS `restricted` admit the pod without a per-namespace
       # exception. fsGroup ensures the PVC mount is chown'd so the

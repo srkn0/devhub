@@ -15,6 +15,10 @@ spec:
       labels:
         {{- include "web.selectorLabels" . | nindent 8 }}
     spec:
+      # The web pod proxies to the API server and never calls the Kubernetes
+      # API directly — don't mount the namespace default ServiceAccount token
+      # it has no use for.
+      automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
