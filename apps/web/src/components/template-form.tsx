@@ -109,6 +109,12 @@ export function TemplateForm({
 }: TemplateFormProps) {
   const isEdit = mode === "edit";
 
+  // These fields seed from `initial` exactly once, at mount — they are NOT
+  // re-synced if `initial` changes afterwards. That is safe only because every
+  // caller either renders this form with stable `initial` (the /new page) or
+  // gives it a `key` tied to the template identity so a different `initial`
+  // forces a full remount (see edit-template-client.tsx). Do not rely on prop
+  // updates flowing into this state.
   const [name, setName] = useState(initial?.name ?? "");
   const [displayName, setDisplayName] = useState(initial?.displayName ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
@@ -545,11 +551,7 @@ function Field({
 }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      {label && (
-        <label style={{ fontSize: 12.5, fontWeight: 600, color: "var(--fg)" }}>
-          {label}
-        </label>
-      )}
+      <label style={{ fontSize: 12.5, fontWeight: 600, color: "var(--fg)" }}>{label}</label>
       {hint && <span style={{ fontSize: 11.5, color: "var(--fg-subtle)" }}>{hint}</span>}
       {children}
     </div>

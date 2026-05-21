@@ -4,15 +4,24 @@ import { Icon } from "@devhub/ui/components/icon";
 import { PHASE_META } from "@devhub/ui/components/phase-pill";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
 import { trpc } from "@/utils/trpc";
 
+// The focusable menu items inside the popup — anything carrying role="menuitem".
+function menuItems(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+}
+
 export function EnvSwitcher() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
 
   const { data: session, refetch: refetchSession } = authClient.useSession();
   const activeOrgId = session?.session?.activeOrganizationId;
@@ -25,6 +34,41 @@ export function EnvSwitcher() {
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
+
+  // On open, move focus to the first menu item so keyboard users land inside
+  // the menu; arrow keys then walk the items (handled by handleMenuKeyDown).
+  useEffect(() => {
+    if (!open) return;
+    menuItems(menuRef.current)[0]?.focus();
+  }, [open]);
+
+  function close() {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
+
+  // Arrow-key roving focus over the menu items, plus Escape to close. Items
+  // are queried fresh each keystroke so the count stays correct.
+  function handleMenuKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") {
+      return;
+    }
+    e.preventDefault();
+    const items = menuItems(menuRef.current);
+    if (items.length === 0) return;
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    let next = current;
+    if (e.key === "ArrowDown") next = current < items.length - 1 ? current + 1 : 0;
+    else if (e.key === "ArrowUp") next = current > 0 ? current - 1 : items.length - 1;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = items.length - 1;
+    items[next]?.focus();
+  }
 
   const active = envs?.find((e) => e.orgId === activeOrgId);
 
@@ -65,8 +109,18 @@ export function EnvSwitcher() {
   return (
     <div ref={ref} style={{ position: "relative" }}>
       <button
+        ref={triggerRef}
         type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => {
+          if (!open && (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
         style={{
           width: "100%",
           display: "flex",
@@ -120,6 +174,11 @@ export function EnvSwitcher() {
 
       {open && (
         <div
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          aria-label="Switch environment"
+          onKeyDown={handleMenuKeyDown}
           style={{
             position: "absolute",
             top: "calc(100% + 4px)",
@@ -154,6 +213,7 @@ export function EnvSwitcher() {
               <button
                 key={env.name}
                 type="button"
+                role="menuitem"
                 onClick={() => env.orgId && switchTo(env.orgId, env.name)}
                 // Hover tint only for non-active rows; active sits at
                 // bg-active and would flicker on mouseover.
@@ -185,6 +245,7 @@ export function EnvSwitcher() {
           <div style={{ height: 1, background: "var(--border)", margin: "6px 4px" }} />
           <Link
             href="/environments"
+            role="menuitem"
             onClick={() => setOpen(false)}
             style={{
               width: "100%",

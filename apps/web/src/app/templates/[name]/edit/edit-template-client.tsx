@@ -115,7 +115,14 @@ export default function EditTemplateClient({
           </Link>
         }
       />
+      {/*
+        key on the template name forces a clean remount if `initial` changes
+        identity — TemplateForm seeds ~19 useState fields from `initial` once
+        at mount and never re-syncs them, so a stale form would otherwise
+        survive a switch to a different template.
+      */}
       <TemplateForm
+        key={t.name}
         mode="edit"
         initial={initial}
         lockedSourceType={initial.sourceType}

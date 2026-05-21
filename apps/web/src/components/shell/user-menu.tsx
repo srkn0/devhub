@@ -4,7 +4,7 @@ import { Icon } from "@devhub/ui/components/icon";
 import { Avatar } from "@devhub/ui/components/dh-atoms";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
@@ -12,6 +12,9 @@ import { authClient } from "@/lib/auth-client";
 export function UserMenu({ user }: { user: { name: string; email: string } }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
   const router = useRouter();
 
   useEffect(() => {
@@ -21,6 +24,13 @@ export function UserMenu({ user }: { user: { name: string; email: string } }) {
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
+
+  // On open, move focus to the first menu item so keyboard users land inside
+  // the menu; arrow keys then walk the items (handled by handleMenuKeyDown).
+  useEffect(() => {
+    if (!open) return;
+    menuItems(menuRef.current)[0]?.focus();
+  }, [open]);
 
   async function signOut() {
     setOpen(false);
@@ -34,12 +44,50 @@ export function UserMenu({ user }: { user: { name: string; email: string } }) {
     }
   }
 
+  function close() {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
+
+  // Arrow-key roving focus over the menu items, plus Escape to close. Items
+  // are queried fresh each keystroke so the count stays correct.
+  function handleMenuKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") {
+      return;
+    }
+    e.preventDefault();
+    const items = menuItems(menuRef.current);
+    if (items.length === 0) return;
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    let next = current;
+    if (e.key === "ArrowDown") next = current < items.length - 1 ? current + 1 : 0;
+    else if (e.key === "ArrowUp") next = current > 0 ? current - 1 : items.length - 1;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = items.length - 1;
+    items[next]?.focus();
+  }
+
   return (
     <div ref={ref} style={{ position: "relative" }}>
       <button
+        ref={triggerRef}
         type="button"
         className="dh-row-hover"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => {
+          if (!open && (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
         style={{
           display: "flex",
           alignItems: "center",
@@ -57,6 +105,11 @@ export function UserMenu({ user }: { user: { name: string; email: string } }) {
       </button>
       {open && (
         <div
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          aria-label="Account menu"
+          onKeyDown={handleMenuKeyDown}
           style={{
             position: "absolute",
             top: "calc(100% + 4px)",
@@ -77,13 +130,20 @@ export function UserMenu({ user }: { user: { name: string; email: string } }) {
           <div style={{ padding: 4 }}>
             <Link
               href="/settings"
+              role="menuitem"
               onClick={() => setOpen(false)}
               className="dh-menu-item"
               style={menuItemStyle}
             >
               <Icon name="user" size={14} /> Account settings
             </Link>
-            <button type="button" onClick={signOut} className="dh-menu-item" style={menuItemStyle}>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={signOut}
+              className="dh-menu-item"
+              style={menuItemStyle}
+            >
               <Icon name="arrowRight" size={14} /> Sign out
             </button>
           </div>
@@ -91,6 +151,12 @@ export function UserMenu({ user }: { user: { name: string; email: string } }) {
       )}
     </div>
   );
+}
+
+// The focusable menu items inside the popup — anything carrying role="menuitem".
+function menuItems(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll<HTMLElement>('[role="menuitem"]'));
 }
 
 const menuItemStyle: React.CSSProperties = {

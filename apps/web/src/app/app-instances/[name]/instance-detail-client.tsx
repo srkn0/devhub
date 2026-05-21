@@ -334,7 +334,7 @@ function OverviewTab({ inst }: { inst: InstanceDetail }) {
                     : "var(--fg-muted)";
                 return (
                   <Row
-                    key={i}
+                    key={c.type}
                     align="start"
                     gap={12}
                     style={{
@@ -459,8 +459,8 @@ function ConnectTab({ name, hasCredentials, connectionURL, externalUrl }: { name
           <DhCard padding={16}>
             <SectionHeader title="Credentials" eyebrow="Secret values" dense />
             <Stack gap={8}>
-              {Object.entries(creds.data).map(([k, v]) => (
-                <CredentialRow key={k} keyName={k} value={v} />
+              {creds.data.map((c) => (
+                <CredentialRow key={c.key} keyName={c.key} value={c.value} encoding={c.encoding} />
               ))}
             </Stack>
           </DhCard>
@@ -474,15 +474,41 @@ function ConnectTab({ name, hasCredentials, connectionURL, externalUrl }: { name
   );
 }
 
-function CredentialRow({ keyName, value }: { keyName: string; value: string }) {
+function CredentialRow({
+  keyName,
+  value,
+  encoding,
+}: { keyName: string; value: string; encoding: "utf8" | "base64" }) {
   const isSecret = /pass(word)?|secret|token|key$/i.test(keyName);
   const [reveal, setReveal] = useState(!isSecret);
   return (
     <Stack gap={5}>
       <Row justify="between">
-        <span style={{ fontSize: 11, color: "var(--fg-subtle)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", fontFamily: "var(--font-mono)" }}>
-          {keyName}
-        </span>
+        <Row gap={6}>
+          <span style={{ fontSize: 11, color: "var(--fg-subtle)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", fontFamily: "var(--font-mono)" }}>
+            {keyName}
+          </span>
+          {/* Surface raw-base64 values explicitly — the API leaves binary
+              blobs undecoded, and a base64 string is otherwise indistinguishable
+              from a real value. */}
+          {encoding === "base64" && (
+            <span
+              style={{
+                fontSize: 9.5,
+                color: "var(--fg-subtle)",
+                fontWeight: 600,
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+                padding: "1px 5px",
+                background: "var(--bg-sunken)",
+                border: "1px solid var(--border)",
+                borderRadius: 4,
+              }}
+            >
+              base64
+            </span>
+          )}
+        </Row>
         {isSecret && (
           <DhButton size="sm" variant="ghost" icon={reveal ? "eyeOff" : "eye"} onClick={() => setReveal((r) => !r)}>
             {reveal ? "Hide" : "Reveal"}
@@ -606,7 +632,7 @@ function EventsList({ isLoading, events }: { isLoading: boolean; events: EventRo
           const bg = isWarn ? "var(--status-failed-bg)" : "var(--bg-sunken)";
           return (
             <Row
-              key={i}
+              key={`${e.reason}/${e.involvedKind}/${e.involvedName}/${e.firstAt}`}
               align="start"
               gap={12}
               style={{

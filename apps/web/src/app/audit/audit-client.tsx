@@ -1,6 +1,8 @@
 "use client";
 
+import type { auditRouter } from "@devhub/api/routers/audit";
 import { Avatar, EmptyState, SectionHeader, Tag } from "@devhub/ui/components/dh-atoms";
+import type { inferRouterOutputs } from "@trpc/server";
 import { DhButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
 import { DhInput } from "@devhub/ui/components/dh-input";
@@ -12,22 +14,23 @@ import { useMemo, useState } from "react";
 
 import { trpc } from "@/utils/trpc";
 
-// Local row shape. Threading the proper RouterOutputs<"audit"]["list"]
-// through TanStack's InfiniteData type union triggers TS2589 ("Type
-// instantiation is excessively deep") — TS gives up trying to combine
-// the two generics. Keep this in sync with packages/api/src/routers/audit.ts
-// (the list procedure's entries shape).
-interface AuditRow {
-  id: string;
-  action: string;
-  resourceId: string;
+// `AuditRow` / `AuditPage` are derived from the audit.list procedure so the
+// row rendering can never silently drift from the API. Two deliberate twists:
+//
+//  1. We infer against the *audit router alone*. `inferRouterOutputs` over the
+//     whole app router is too deep to index into and trips TS2589 ("Type
+//     instantiation is excessively deep").
+//  2. `metadata` is overridden back to `unknown`. The procedure returns it as
+//     Prisma's recursive `JsonValue`; carrying that through the array +
+//     flat-map below is what actually triggers TS2589. The UI only ever
+//     JSON.stringifies it, so `unknown` is both sufficient and safe.
+type AuditListOutput = inferRouterOutputs<typeof auditRouter>["list"];
+type AuditRow = Omit<AuditListOutput["entries"][number], "metadata"> & {
   metadata: unknown;
-  createdAt: string;
-  actor: { id: string; name: string; email: string; isYou: boolean };
-}
+};
 interface AuditPage {
   entries: AuditRow[];
-  nextCursor: string | null;
+  nextCursor: AuditListOutput["nextCursor"];
 }
 
 const ACTION_META: Record<string, { icon: IconName; label: string }> = {
@@ -61,8 +64,10 @@ export default function AuditClient() {
   });
   const [q, setQ] = useState("");
 
-  // See AuditPage type comment above for why this needs an unknown-cast
-  // instead of being inferred from the InfiniteData type union.
+  // Bridge the InfiniteData wrapper to our page shape. The cast is unavoidable
+  // here: inferring `audit.data.pages` through TanStack's InfiniteData generic
+  // trips TS2589. `AuditRow` (the part we actually render) is still derived
+  // from the real API output, so only the page envelope is asserted.
   const pages = (audit.data?.pages ?? []) as unknown as AuditPage[];
   const rows: AuditRow[] = useMemo(() => pages.flatMap((p) => p.entries), [pages]);
   const filtered = useMemo<AuditRow[]>(() => {

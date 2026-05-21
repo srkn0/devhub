@@ -5,6 +5,7 @@ import { DhButton, DhIconButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { trpc } from "@/utils/trpc";
 
@@ -96,6 +97,9 @@ function StreamPane({ pod, container }: { pod: string; container: string }) {
   const [lines, setLines] = useState<string[]>([]);
   const [follow, setFollow] = useState(true);
   const [status, setStatus] = useState<"connecting" | "streaming" | "closed" | "error">("connecting");
+  // Bumping this re-runs the stream effect — EventSource has no auto-retry once
+  // we close it on error, so the Reconnect button drives recovery manually.
+  const [reconnectKey, setReconnectKey] = useState(0);
   const scrollerRef = useRef<HTMLPreElement>(null);
   const followRef = useRef(follow);
   followRef.current = follow;
@@ -131,7 +135,7 @@ function StreamPane({ pod, container }: { pod: string; container: string }) {
       es.close();
       setStatus("closed");
     };
-  }, [pod, container]);
+  }, [pod, container, reconnectKey]);
 
   // Auto-scroll when following.
   useEffect(() => {
@@ -193,6 +197,16 @@ function StreamPane({ pod, container }: { pod: string; container: string }) {
         </span>
         <span>{lines.length} lines</span>
         <span style={{ flex: 1 }} />
+        {status === "error" && (
+          <DhButton
+            size="sm"
+            variant="ghost"
+            icon="restart"
+            onClick={() => setReconnectKey((k) => k + 1)}
+          >
+            Reconnect
+          </DhButton>
+        )}
         <DhButton size="sm" variant="ghost" icon={follow ? "pause" : "play"} onClick={() => setFollow((f) => !f)}>
           {follow ? "Pause" : "Follow"}
         </DhButton>
@@ -200,11 +214,28 @@ function StreamPane({ pod, container }: { pod: string; container: string }) {
           name="copy"
           title="Copy"
           size="sm"
-          onClick={() => navigator.clipboard?.writeText(lines.join("\n"))}
+          onClick={() => copyToClipboard(lines.join("\n"))}
         />
       </div>
     </div>
   );
+}
+
+/**
+ * Writes `text` to the clipboard. `navigator.clipboard` is undefined on
+ * non-secure origins (plain HTTP); without this branch the copy would
+ * silently no-op, so surface an explicit toast instead of doing nothing.
+ */
+async function copyToClipboard(text: string) {
+  if (!navigator.clipboard) {
+    toast.error("Copy requires HTTPS");
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    toast.error("Failed to copy to clipboard");
+  }
 }
 
 function Select<T extends string>({

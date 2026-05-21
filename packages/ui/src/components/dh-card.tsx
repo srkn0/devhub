@@ -54,7 +54,9 @@ export function DhCard({
     if (!isInteractive || !onClick) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      onClick(e as unknown as React.MouseEvent<HTMLDivElement>);
+      // Delegate to the element's native click() so React fires `onClick`
+      // with a genuine MouseEvent — no KeyboardEvent→MouseEvent cast.
+      e.currentTarget.click();
     }
   };
 

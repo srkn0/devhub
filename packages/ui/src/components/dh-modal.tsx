@@ -1,7 +1,8 @@
 "use client";
 
-import { type ReactNode, useEffect, useId } from "react";
+import { type ReactNode, useEffect, useId, useRef } from "react";
 
+import { useModalA11y } from "../hooks/use-modal-a11y";
 import { DhIconButton } from "./dh-button";
 
 export interface DhModalProps {
@@ -15,6 +16,11 @@ export interface DhModalProps {
 
 export function DhModal({ open, onClose, title, children, footer, width = 480 }: DhModalProps) {
   const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  // Focus trap, initial focus, focus restoration and body scroll lock — all
+  // gated on `open` so the hook is a no-op while the modal is closed.
+  useModalA11y(dialogRef, open);
 
   // Close on Escape. The listener is only attached while the modal is open;
   // the hook itself runs unconditionally to satisfy the rules of hooks.
@@ -44,8 +50,12 @@ export function DhModal({ open, onClose, title, children, footer, width = 480 }:
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        // tabIndex={-1} makes the dialog itself a focus target so useModalA11y
+        // can land focus here when the dialog has no focusable children.
+        tabIndex={-1}
         {...(title ? { "aria-labelledby": titleId } : {})}
         onClick={(e) => e.stopPropagation()}
         style={{

@@ -2,10 +2,11 @@
 
 import { Icon, type IconName } from "@devhub/ui/components/icon";
 import { Kbd } from "@devhub/ui/components/dh-atoms";
+import { useModalA11y } from "@devhub/ui/hooks/use-modal-a11y";
 import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { href as appHref } from "@/lib/href";
 import { trpc } from "@/utils/trpc";
@@ -20,11 +21,21 @@ interface CmdItem {
   href?: Route;
 }
 
+// Stable ids shared between the input's aria-activedescendant and the
+// rendered option elements so the active-descendant link resolves.
+const LISTBOX_ID = "cmdk-results";
+const optionId = (itemId: string) => `cmdk-opt-${itemId}`;
+
 export function CmdK() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [idx, setIdx] = useState(0);
   const router = useRouter();
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // Focus trap, focus restoration and body scroll lock. Initial focus is
+  // skipped because the search <input> already carries `autoFocus`.
+  useModalA11y(panelRef, open, true);
 
   const instances = useQuery({ ...trpc.appInstance.list.queryOptions(), enabled: open });
   const workspaces = useQuery({ ...trpc.workspace.list.queryOptions(), enabled: open });
@@ -145,6 +156,10 @@ export function CmdK() {
       }}
     >
       <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command palette"
         onClick={(e) => e.stopPropagation()}
         style={{
           width: 580,
@@ -163,6 +178,14 @@ export function CmdK() {
           <Icon name="search" size={16} color="var(--fg-subtle)" />
           <input
             autoFocus
+            // combobox semantics: the input owns the results listbox and the
+            // arrow-key selection. aria-activedescendant points at the active
+            // row's id so a screen reader announces it without moving DOM focus.
+            role="combobox"
+            aria-label="Search instances, workspaces, templates, and actions"
+            aria-expanded
+            aria-controls={LISTBOX_ID}
+            aria-activedescendant={filtered[idx] ? optionId(filtered[idx].id) : undefined}
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
@@ -185,12 +208,14 @@ export function CmdK() {
           />
           <Kbd>esc</Kbd>
         </div>
-        <div style={{ overflow: "auto", padding: 6 }}>
+        <div id={LISTBOX_ID} role="listbox" aria-label="Results" style={{ overflow: "auto", padding: 6 }}>
           {sections.length === 0 && (
             <div style={{ padding: 32, textAlign: "center", color: "var(--fg-subtle)", fontSize: 13 }}>No matches</div>
           )}
           {sections.map((s) => (
-            <div key={s} style={{ padding: "4px 0" }}>
+            // role="group" keeps each section a labelled subgroup of the listbox
+            // so the section heading is announced with its options.
+            <div key={s} role="group" aria-label={s} style={{ padding: "4px 0" }}>
               <div
                 style={{
                   padding: "6px 12px 4px",
@@ -209,6 +234,9 @@ export function CmdK() {
                 return (
                   <button
                     key={it.id}
+                    id={optionId(it.id)}
+                    role="option"
+                    aria-selected={active}
                     type="button"
                     onClick={() => activate(it)}
                     onMouseEnter={() => setIdx(globalIdx)}

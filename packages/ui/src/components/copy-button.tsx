@@ -2,6 +2,7 @@
 
 import type { CSSProperties } from "react";
 import { useState } from "react";
+import { toast } from "sonner";
 
 import { Icon } from "./icon";
 
@@ -16,12 +17,20 @@ export interface CopyButtonProps {
 export function CopyButton({ text, label, size = 14, style, asPill }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
 
-  function onCopy(e: React.MouseEvent) {
+  async function onCopy(e: React.MouseEvent) {
     e.stopPropagation();
+    // `navigator.clipboard` is undefined on non-secure origins (plain HTTP).
+    // Surface that explicitly — otherwise the copy silently no-ops and the
+    // "Copied" confirmation would be a lie.
+    if (!navigator.clipboard) {
+      toast.error("Copy requires HTTPS");
+      return;
+    }
     try {
-      navigator.clipboard?.writeText(text);
+      await navigator.clipboard.writeText(text);
     } catch {
-      // ignore
+      toast.error("Failed to copy to clipboard");
+      return;
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
