@@ -51,10 +51,20 @@ spec:
           metadata:
             type: object
           spec:
+            description: |-
+              AppTemplateSpec is the desired state of an AppTemplate.
+
+              The XValidation rule below enforces the doc-comment contract on
+              ExposeSpec.BackendServiceName: helm and manifest sources may create
+              multiple Services with arbitrary names, so the operator cannot guess which
+              one to route to — backendServiceName must be set explicitly. Builtin and
+              custom sources create exactly one Service named after the AppInstance, so
+              it stays optional there.
             properties:
               description:
                 type: string
               displayName:
+                minLength: 1
                 type: string
               expose:
                 description: |-
@@ -181,6 +191,12 @@ spec:
             - displayName
             - source
             type: object
+            x-kubernetes-validations:
+            - message: expose.backendServiceName must be set when source is helm or
+                manifest
+              rule: '!(has(self.expose) && (has(self.source.helm) || has(self.source.manifest)))
+                || (has(self.expose.backendServiceName) && self.expose.backendServiceName
+                != '''')'
           status:
             properties:
               conditions:

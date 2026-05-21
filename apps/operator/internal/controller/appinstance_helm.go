@@ -71,10 +71,22 @@ func (r *AppInstanceReconciler) reconcileHelm(ctx context.Context, instance *dev
 		log.Error(err, "Helm status check failed", "name", instance.Name)
 		// The release was removed out-of-band — drop the stored hash so the
 		// next reconcile reinstalls instead of trusting a stale annotation.
+		// This is a recoverable state, so continue the reconcile.
 		if templates.IsReleaseNotFound(err) {
 			if clearErr := r.setHelmAppliedHash(ctx, instance, ""); clearErr != nil {
 				return ctrl.Result{}, clearErr
 			}
+		} else {
+			// Any other status-check failure (e.g. a transient apiserver or
+			// Helm-storage error) is not recoverable within this reconcile.
+			// Surface it so the manager retries with backoff — mirrors the
+			// install path above. Previously this was logged and swallowed,
+			// so the manager never backed off and the instance silently kept
+			// whatever stale readiness it last had.
+			cond.Set(&instance.Status.Conditions, instance.Generation, devhubv1alpha1.ConditionReady,
+				metav1.ConditionFalse, devhubv1alpha1.ReasonHelmFailed, err.Error())
+			instance.Status.Phase = "Failed"
+			return ctrl.Result{}, err
 		}
 	}
 

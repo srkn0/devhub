@@ -3,7 +3,17 @@ package v1alpha1
 
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+// AppTemplateSpec is the desired state of an AppTemplate.
+//
+// The XValidation rule below enforces the doc-comment contract on
+// ExposeSpec.BackendServiceName: helm and manifest sources may create
+// multiple Services with arbitrary names, so the operator cannot guess which
+// one to route to — backendServiceName must be set explicitly. Builtin and
+// custom sources create exactly one Service named after the AppInstance, so
+// it stays optional there.
+// +kubebuilder:validation:XValidation:rule="!(has(self.expose) && (has(self.source.helm) || has(self.source.manifest))) || (has(self.expose.backendServiceName) && self.expose.backendServiceName != ”)",message="expose.backendServiceName must be set when source is helm or manifest"
 type AppTemplateSpec struct {
+	// +kubebuilder:validation:MinLength=1
 	DisplayName   string `json:"displayName"`
 	Description   string `json:"description,omitempty"`
 	NeedsPassword bool   `json:"needsPassword,omitempty"`

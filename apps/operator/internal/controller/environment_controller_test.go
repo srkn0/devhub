@@ -97,6 +97,45 @@ var _ = Describe("Environment Controller", func() {
 			Expect(updated.Status.NamespaceName).To(Equal(expectedNS))
 		})
 
+		It("re-creates a directly-deleted NetworkPolicy on the next reconcile", func() {
+			By("Provisioning the Environment")
+			env := &devhubv1alpha1.Environment{
+				ObjectMeta: metav1.ObjectMeta{Name: envName},
+				Spec:       devhubv1alpha1.EnvironmentSpec{OwnerEmail: "heal@example.com"},
+			}
+			Expect(k8sClient.Create(ctx, env)).To(Succeed())
+
+			reconciler := &EnvironmentReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: envKey})
+			Expect(err).NotTo(HaveOccurred())
+			_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: envKey})
+			Expect(err).NotTo(HaveOccurred())
+
+			npKey := types.NamespacedName{Name: "devhub-env-policy", Namespace: expectedNS}
+
+			By("Confirming the NetworkPolicy carries the environment label that drives the heal watch")
+			np := &networkingv1.NetworkPolicy{}
+			Eventually(func() error {
+				return k8sClient.Get(ctx, npKey, np)
+			}, 10*time.Second, 100*time.Millisecond).Should(Succeed())
+			Expect(np.Labels["devhub.srkn.me/environment"]).To(Equal(envName))
+
+			By("Deleting the NetworkPolicy out-of-band")
+			Expect(k8sClient.Delete(ctx, np)).To(Succeed())
+			Eventually(func() bool {
+				return apierrors.IsNotFound(k8sClient.Get(ctx, npKey, &networkingv1.NetworkPolicy{}))
+			}, 10*time.Second, 100*time.Millisecond).Should(BeTrue())
+
+			By("Reconciling the Environment — the label-based Watches() would enqueue this in-cluster")
+			_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: envKey})
+			Expect(err).NotTo(HaveOccurred())
+
+			By("Verifying the NetworkPolicy was re-created")
+			Eventually(func() error {
+				return k8sClient.Get(ctx, npKey, &networkingv1.NetworkPolicy{})
+			}, 10*time.Second, 100*time.Millisecond).Should(Succeed())
+		})
+
 		It("should clean up on deletion", func() {
 			env := &devhubv1alpha1.Environment{
 				ObjectMeta: metav1.ObjectMeta{Name: envName},

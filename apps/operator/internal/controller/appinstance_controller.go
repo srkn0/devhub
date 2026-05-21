@@ -61,7 +61,6 @@ type AppInstanceReconciler struct {
 // +kubebuilder:rbac:groups=core,resources=pods,verbs=get;list;watch
 // +kubebuilder:rbac:groups=core,resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=batch,resources=jobs;cronjobs,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=roles;rolebindings,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=autoscaling,resources=horizontalpodautoscalers,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=policy,resources=poddisruptionbudgets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=httproutes,verbs=get;list;watch;create;update;patch;delete
@@ -122,6 +121,12 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	orig := instance.DeepCopy()
 	defer patcher.DeferStatus(ctx, r.Client, instance, orig)()
 
+	// Advance ObservedGeneration once, up front, so every reconcile path —
+	// including the template-missing and dispatch-error early returns below —
+	// reports that it observed the current spec. The deferred status patch
+	// flushes it regardless of which branch returns.
+	instance.Status.ObservedGeneration = instance.Generation
+
 	wasReady := instance.Status.Ready
 
 	if instance.Status.Phase == "" {
@@ -143,15 +148,18 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 	result, err := r.dispatchSource(ctx, instance, tmpl)
 	if err != nil {
-		return result, err
+		// controller-runtime discards a non-zero Result when err != nil, so
+		// returning `result` here would be misleading — return an empty one.
+		return ctrl.Result{}, err
 	}
 
 	expose := effectiveExpose(tmpl)
 	if err := r.reconcileHTTPRoute(ctx, instance, expose); err != nil {
 		// Route failure shouldn't mask deployment readiness — the condition is
 		// already set inside reconcileHTTPRoute. Return the error so the manager
-		// retries with backoff. Preserve any pending requeue (e.g. Helm pending).
-		return result, err
+		// retries with backoff. The error path discards Result anyway, so any
+		// pending requeue (e.g. Helm pending) is dropped here intentionally.
+		return ctrl.Result{}, err
 	}
 
 	if !wasReady && instance.Status.Ready && r.Recorder != nil {
@@ -159,7 +167,6 @@ func (r *AppInstanceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			fmt.Sprintf("AppInstance %s is ready", instance.Name))
 	}
 
-	instance.Status.ObservedGeneration = instance.Generation
 	return result, nil
 }
 

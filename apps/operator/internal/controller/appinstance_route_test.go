@@ -22,10 +22,10 @@ func TestEffectiveExpose(t *testing.T) {
 	port8080 := int32(8080)
 
 	cases := []struct {
-		name      string
-		template  devhubv1alpha1.AppTemplate
-		wantNil   bool
-		wantPort  int32
+		name        string
+		template    devhubv1alpha1.AppTemplate
+		wantNil     bool
+		wantPort    int32
 		wantBackend string // expected BackendServiceName ("" = use default)
 	}{
 		{

@@ -5,15 +5,19 @@ import (
 	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 	"github.com/srkn0/devhub-operator/internal/condition"
@@ -92,7 +96,7 @@ func (r *EnvironmentReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			metav1.ConditionFalse, "NamespaceFailed", err.Error())
 		return ctrl.Result{}, err
 	}
-	if err := r.reconcileNetworkPolicy(ctx, nsName); err != nil {
+	if err := r.reconcileNetworkPolicy(ctx, env, nsName); err != nil {
 		log.Error(err, "Failed to reconcile NetworkPolicy")
 		condition.Set(&env.Status.Conditions, env.Generation, devhubv1alpha1.ConditionNamespaceReady,
 			metav1.ConditionFalse, "NetworkPolicyFailed", err.Error())
@@ -127,13 +131,36 @@ func (r *EnvironmentReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 }
 
 func (r *EnvironmentReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	// mapToEnvironment turns a NetworkPolicy/ResourceQuota event into a
+	// reconcile request for the Environment named by the object's
+	// devhub.srkn.me/environment label.
+	mapToEnvironment := func(_ context.Context, obj client.Object) []reconcile.Request {
+		envName := obj.GetLabels()[envLabel]
+		if envName == "" {
+			return nil
+		}
+		// Environment is cluster-scoped, so Namespace stays empty.
+		return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: envName}}}
+	}
+
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("environment").
 		For(&devhubv1alpha1.Environment{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Owns(&corev1.Namespace{}).
-		// Owns(&NetworkPolicy{}) and Owns(&ResourceQuota{}) are intentionally
-		// omitted: those live inside the owned Namespace and are cascade-GC'd
-		// when the namespace is deleted. The Environment doesn't own
-		// them directly (cross-namespace ownership is not supported).
+		// Owns(&NetworkPolicy{}) and Owns(&ResourceQuota{}) can't be used:
+		// those live inside the owned Namespace and cross-namespace
+		// OwnerReferences are unsupported. They ARE cascade-GC'd when the
+		// namespace is deleted, but a DIRECT deletion of just the policy or
+		// quota would otherwise go unhealed. The label-based Watches() below
+		// maps such a deletion back to its Environment so the next reconcile
+		// re-creates it.
+		Watches(
+			&networkingv1.NetworkPolicy{},
+			handler.EnqueueRequestsFromMapFunc(mapToEnvironment),
+		).
+		Watches(
+			&corev1.ResourceQuota{},
+			handler.EnqueueRequestsFromMapFunc(mapToEnvironment),
+		).
 		Complete(r)
 }

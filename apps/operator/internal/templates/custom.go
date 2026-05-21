@@ -93,7 +93,11 @@ func BuildCustomResources(ns, name string, src *devhubv1alpha1.CustomSource, env
 	var objs []client.Object
 
 	if src.Storage != "" {
-		objs = append(objs, pvc(ns, name, src.Storage))
+		vol, err := pvc(ns, name, src.Storage)
+		if err != nil {
+			return nil, err
+		}
+		objs = append(objs, vol)
 	}
 	objs = append(objs, deploy)
 

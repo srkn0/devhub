@@ -38,9 +38,9 @@ import (
 // `kubectl get all -n devhub-alpha` after this should show every artefact.
 var _ = Describe("Cross-CR integration", func() {
 	const (
-		envName     = "alpha"
-		expectedNS  = "devhub-alpha"
-		templateName = "postgres"  // matches a builtin preset
+		envName      = "alpha"
+		expectedNS   = "devhub-alpha"
+		templateName = "postgres" // matches a builtin preset
 		instanceName = "pg"
 	)
 

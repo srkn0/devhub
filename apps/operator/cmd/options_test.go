@@ -20,8 +20,8 @@ func TestParseFlags_Defaults(t *testing.T) {
 	if opts.probeAddr != ":8081" {
 		t.Errorf("probeAddr default = %q, want \":8081\"", opts.probeAddr)
 	}
-	if opts.enableLeaderElection {
-		t.Errorf("enableLeaderElection default = true, want false")
+	if !opts.enableLeaderElection {
+		t.Errorf("enableLeaderElection default = false, want true (safe multi-replica default)")
 	}
 	if !opts.secureMetrics {
 		t.Errorf("secureMetrics default = false, want true")
@@ -34,7 +34,7 @@ func TestParseFlags_Defaults(t *testing.T) {
 func TestParseFlags_Overrides(t *testing.T) {
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
 	opts, _, err := parseFlags(fs, []string{
-		"--leader-elect",
+		"--leader-elect=false",
 		"--routing-config=/etc/devhub/routing.yaml",
 		"--metrics-bind-address=:8443",
 		"--metrics-secure=false",
@@ -43,8 +43,9 @@ func TestParseFlags_Overrides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseFlags returned error: %v", err)
 	}
-	if !opts.enableLeaderElection {
-		t.Error("--leader-elect not parsed")
+	// Default is true; --leader-elect=false must flip it off (local-dev path).
+	if opts.enableLeaderElection {
+		t.Error("--leader-elect=false not parsed")
 	}
 	if opts.routingConfigPath != "/etc/devhub/routing.yaml" {
 		t.Errorf("routingConfigPath = %q", opts.routingConfigPath)

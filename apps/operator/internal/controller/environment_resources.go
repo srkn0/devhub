@@ -20,6 +20,15 @@ const (
 	envResourceQuotaName = "devhub-env-quota"
 	envLimitRangeName    = "devhub-env-defaults"
 
+	// envLabel marks every object the EnvironmentReconciler manages with the
+	// owning Environment's name. The Namespace carries it (set in
+	// reconcileNamespace); the NetworkPolicy/ResourceQuota carry it too so a
+	// label-based Watches() in SetupWithManager can map a direct deletion of
+	// one of those objects back to its Environment for healing — they live
+	// inside the owned Namespace, so cross-namespace OwnerReferences (which
+	// drive the usual Owns() watch) are not an option.
+	envLabel = "devhub.srkn.me/environment"
+
 	// Default quota caps. Hard-coded for now; promote to
 	// EnvironmentSpec.Limits when the operator gains tenancy.
 	envQuotaCPU     = "8"
@@ -33,10 +42,8 @@ const (
 	// without resources would otherwise fail admission. These numbers
 	// match templates.smallResources in internal/templates/defaults.go so
 	// custom-source workloads and chart workloads get the same defaults.
-	envDefaultRequestCPU    = "100m"
-	envDefaultRequestMemory = "128Mi"
-	envDefaultLimitCPU      = "500m"
-	envDefaultLimitMemory   = "512Mi"
+	envDefaultLimitCPU    = "500m"
+	envDefaultLimitMemory = "512Mi"
 )
 
 // reconcileNamespace ensures the dev-environment Namespace exists and carries
@@ -49,7 +56,7 @@ func (r *EnvironmentReconciler) reconcileNamespace(ctx context.Context, env *dev
 			ns.Labels = map[string]string{}
 		}
 		ns.Labels["app.kubernetes.io/managed-by"] = "devhub-operator"
-		ns.Labels["devhub.srkn.me/environment"] = env.Name
+		ns.Labels[envLabel] = env.Name
 		ns.Labels["devhub.srkn.me/dev-namespace"] = "true"
 
 		if ns.Annotations == nil {
@@ -94,7 +101,7 @@ func (r *EnvironmentReconciler) reconcileNamespace(ctx context.Context, env *dev
 // 443-only broke git-over-SSH and HTTP package mirrors; the kube-system
 // selector missed NodeLocal DNSCache (link-local, host network — pod-
 // network selectors don't match it).
-func (r *EnvironmentReconciler) reconcileNetworkPolicy(ctx context.Context, nsName string) error {
+func (r *EnvironmentReconciler) reconcileNetworkPolicy(ctx context.Context, env *devhubv1alpha1.Environment, nsName string) error {
 	tcp := corev1.ProtocolTCP
 	udp := corev1.ProtocolUDP
 	port53TCP := intstr.FromInt32(53)
@@ -108,6 +115,9 @@ func (r *EnvironmentReconciler) reconcileNetworkPolicy(ctx context.Context, nsNa
 			np.Labels = map[string]string{}
 		}
 		np.Labels["app.kubernetes.io/managed-by"] = "devhub-operator"
+		// Carry the owning Environment so the label-based Watches() heals a
+		// direct deletion of this NetworkPolicy.
+		np.Labels[envLabel] = env.Name
 		np.Spec = networkingv1.NetworkPolicySpec{
 			PodSelector: metav1.LabelSelector{},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
@@ -248,6 +258,9 @@ func (r *EnvironmentReconciler) reconcileResourceQuota(ctx context.Context, env 
 			rq.Labels = map[string]string{}
 		}
 		rq.Labels["app.kubernetes.io/managed-by"] = "devhub-operator"
+		// Carry the owning Environment so the label-based Watches() heals a
+		// direct deletion of this ResourceQuota.
+		rq.Labels[envLabel] = env.Name
 		rq.Spec = corev1.ResourceQuotaSpec{
 			Hard: corev1.ResourceList{
 				corev1.ResourceLimitsCPU:       cpu,

@@ -102,13 +102,14 @@ func BuildResources(preset, namespace, name string, opts BuildOpts) ([]client.Ob
 	}
 
 	var objs []client.Object
+	var err error
 	switch preset {
 	case "postgres":
-		objs = buildPostgres(namespace, name, opts.Password, storage)
+		objs, err = buildPostgres(namespace, name, opts.Password, storage)
 	case "mysql":
-		objs = buildMysql(namespace, name, opts.Password, storage)
+		objs, err = buildMysql(namespace, name, opts.Password, storage)
 	case "mongodb":
-		objs = buildMongodb(namespace, name, opts.Password, storage)
+		objs, err = buildMongodb(namespace, name, opts.Password, storage)
 	case "redis":
 		objs = buildRedis(namespace, name)
 	case "nats":
@@ -116,11 +117,14 @@ func BuildResources(preset, namespace, name string, opts BuildOpts) ([]client.Ob
 	case "rabbitmq":
 		objs = buildRabbitmq(namespace, name, opts.Password)
 	case "elasticsearch":
-		objs = buildElasticsearch(namespace, name, storage)
+		objs, err = buildElasticsearch(namespace, name, storage)
 	case "minio":
-		objs = buildMinio(namespace, name, opts.Password, storage)
+		objs, err = buildMinio(namespace, name, opts.Password, storage)
 	default:
 		return nil, fmt.Errorf("unknown preset %q", preset)
+	}
+	if err != nil {
+		return nil, err
 	}
 	applyEnvOverrides(objs, opts.EnvOverrides)
 	ApplyPresetHardening(objs, preset)
@@ -194,18 +198,26 @@ func labels(name string) map[string]string {
 	}
 }
 
-func pvc(namespace, name, storage string) *corev1.PersistentVolumeClaim {
+// pvc builds a PersistentVolumeClaim. storage is user-supplied
+// (AppInstanceSpec.Storage) so it is parsed with resource.ParseQuantity rather
+// than resource.MustParse — bad input returns an error instead of panicking
+// the reconcile worker.
+func pvc(namespace, name, storage string) (*corev1.PersistentVolumeClaim, error) {
+	qty, err := resource.ParseQuantity(storage)
+	if err != nil {
+		return nil, fmt.Errorf("invalid storage quantity %q: %w", storage, err)
+	}
 	return &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
 		Spec: corev1.PersistentVolumeClaimSpec{
 			AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
 			Resources: corev1.VolumeResourceRequirements{
 				Requests: corev1.ResourceList{
-					corev1.ResourceStorage: resource.MustParse(storage),
+					corev1.ResourceStorage: qty,
 				},
 			},
 		},
-	}
+	}, nil
 }
 
 func svc(namespace, name string, ports []corev1.ServicePort) *corev1.Service {
@@ -227,7 +239,7 @@ func pvcVolume(name string) corev1.Volume {
 	}
 }
 
-func buildPostgres(ns, name, password, storage string) []client.Object {
+func buildPostgres(ns, name, password, storage string) ([]client.Object, error) {
 	deploy := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
 		Spec: appsv1.DeploymentSpec{
@@ -252,10 +264,14 @@ func buildPostgres(ns, name, password, storage string) []client.Object {
 		},
 	}
 	service := svc(ns, name, []corev1.ServicePort{{Port: 5432, TargetPort: intstr.FromInt32(5432)}})
-	return []client.Object{pvc(ns, name, storage), deploy, service}
+	vol, err := pvc(ns, name, storage)
+	if err != nil {
+		return nil, err
+	}
+	return []client.Object{vol, deploy, service}, nil
 }
 
-func buildMysql(ns, name, password, storage string) []client.Object {
+func buildMysql(ns, name, password, storage string) ([]client.Object, error) {
 	deploy := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
 		Spec: appsv1.DeploymentSpec{
@@ -279,10 +295,14 @@ func buildMysql(ns, name, password, storage string) []client.Object {
 		},
 	}
 	service := svc(ns, name, []corev1.ServicePort{{Port: 3306, TargetPort: intstr.FromInt32(3306)}})
-	return []client.Object{pvc(ns, name, storage), deploy, service}
+	vol, err := pvc(ns, name, storage)
+	if err != nil {
+		return nil, err
+	}
+	return []client.Object{vol, deploy, service}, nil
 }
 
-func buildMongodb(ns, name, password, storage string) []client.Object {
+func buildMongodb(ns, name, password, storage string) ([]client.Object, error) {
 	deploy := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
 		Spec: appsv1.DeploymentSpec{
@@ -306,7 +326,11 @@ func buildMongodb(ns, name, password, storage string) []client.Object {
 		},
 	}
 	service := svc(ns, name, []corev1.ServicePort{{Port: 27017, TargetPort: intstr.FromInt32(27017)}})
-	return []client.Object{pvc(ns, name, storage), deploy, service}
+	vol, err := pvc(ns, name, storage)
+	if err != nil {
+		return nil, err
+	}
+	return []client.Object{vol, deploy, service}, nil
 }
 
 func buildRedis(ns, name string) []client.Object {
@@ -388,7 +412,7 @@ func buildRabbitmq(ns, name, password string) []client.Object {
 	return []client.Object{deploy, service}
 }
 
-func buildElasticsearch(ns, name, storage string) []client.Object {
+func buildElasticsearch(ns, name, storage string) ([]client.Object, error) {
 	deploy := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
 		Spec: appsv1.DeploymentSpec{
@@ -401,6 +425,13 @@ func buildElasticsearch(ns, name, storage string) []client.Object {
 						Image: "elasticsearch:8.13.0",
 						Env: []corev1.EnvVar{
 							{Name: "discovery.type", Value: "single-node"},
+							// Deliberate dev-cluster trade-off: X-Pack security
+							// (auth + TLS) is disabled so workspaces can reach
+							// Elasticsearch over plain in-cluster Service DNS
+							// without credential wiring. devhub is a self-service
+							// dev platform; the tenant NetworkPolicy already
+							// confines this Service to its own namespace. Do NOT
+							// enable for any internet-facing deployment.
 							{Name: "xpack.security.enabled", Value: "false"},
 						},
 						Ports: []corev1.ContainerPort{
@@ -418,10 +449,14 @@ func buildElasticsearch(ns, name, storage string) []client.Object {
 		{Name: "http", Port: 9200, TargetPort: intstr.FromInt32(9200)},
 		{Name: "transport", Port: 9300, TargetPort: intstr.FromInt32(9300)},
 	})
-	return []client.Object{pvc(ns, name, storage), deploy, service}
+	vol, err := pvc(ns, name, storage)
+	if err != nil {
+		return nil, err
+	}
+	return []client.Object{vol, deploy, service}, nil
 }
 
-func buildMinio(ns, name, password, storage string) []client.Object {
+func buildMinio(ns, name, password, storage string) ([]client.Object, error) {
 	deploy := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
 		Spec: appsv1.DeploymentSpec{
@@ -452,5 +487,9 @@ func buildMinio(ns, name, password, storage string) []client.Object {
 		{Name: "api", Port: 9000, TargetPort: intstr.FromInt32(9000)},
 		{Name: "console", Port: 9001, TargetPort: intstr.FromInt32(9001)},
 	})
-	return []client.Object{pvc(ns, name, storage), deploy, service}
+	vol, err := pvc(ns, name, storage)
+	if err != nil {
+		return nil, err
+	}
+	return []client.Object{vol, deploy, service}, nil
 }

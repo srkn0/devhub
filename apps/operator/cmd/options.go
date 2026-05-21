@@ -45,9 +45,11 @@ func parseFlags(fs *flag.FlagSet, args []string) (runtimeOpts, *zap.Options, err
 		"The address the probe endpoint binds to.")
 	fs.StringVar(&o.routingConfigPath, "routing-config", "",
 		"Path to the routing config YAML file. When empty, auto-exposure via Gateway API is disabled.")
-	fs.BoolVar(&o.enableLeaderElection, "leader-elect", false,
+	fs.BoolVar(&o.enableLeaderElection, "leader-elect", true,
 		"Enable leader election for controller manager. "+
-			"Enabling this will ensure there is only one active controller manager.")
+			"Ensures only one active controller manager across replicas. "+
+			"Defaults to true (safe for multi-replica deployments); "+
+			"pass --leader-elect=false for single-process local development.")
 	fs.BoolVar(&o.secureMetrics, "metrics-secure", true,
 		"If set, the metrics endpoint is served securely via HTTPS. Use --metrics-secure=false to use HTTP instead.")
 	fs.StringVar(&o.webhookCertPath, "webhook-cert-path", "",
