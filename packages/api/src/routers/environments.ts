@@ -245,10 +245,19 @@ export const environmentsRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { env } = await requireMembership(ctx.session.user.id, input.name, [
+      const { env, member: callerMember } = await requireMembership(ctx.session.user.id, input.name, [
         "owner",
         "admin",
       ]);
+
+      // Only the env owner may grant the owner role. Admins can add members
+      // and promote to admin, but cannot hand out the top-level role.
+      if (input.role === "owner" && callerMember.role !== "owner") {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Only the environment owner may assign the owner role",
+        });
+      }
 
       const user = await prisma.user.findUnique({ where: { email: input.email } });
       if (!user) {
@@ -289,7 +298,7 @@ export const environmentsRouter = router({
   removeMember: protectedProcedure
     .input(z.object({ name: z.string().min(1), memberId: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
-      const { env } = await requireMembership(ctx.session.user.id, input.name, [
+      const { env, member: callerMember } = await requireMembership(ctx.session.user.id, input.name, [
         "owner",
         "admin",
       ]);
@@ -299,6 +308,15 @@ export const environmentsRouter = router({
       });
       if (!member) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Member not found in this environment" });
+      }
+
+      // Admins may not remove the owner. Only the owner themselves (or another
+      // owner, if the platform ever allows multiple) may do that.
+      if (member.role === "owner" && callerMember.role !== "owner") {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Only the environment owner may remove another owner",
+        });
       }
 
       await prisma.member.delete({ where: { id: input.memberId } });

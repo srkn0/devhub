@@ -159,3 +159,67 @@ describe("appInstance.update", () => {
     ).rejects.toThrow();
   });
 });
+
+// Builds a context that has both k8sCustomObjects and k8sCoreV1 as real stubs
+// (tenantCtx sets k8sCoreV1 to an empty object, which isn't spread-friendly).
+function credentialsCtx(k8s: unknown, coreV1: unknown) {
+  return {
+    auth: null,
+    session: { user: { id: "user-1" } },
+    log: undefined,
+    k8sCustomObjects: k8s,
+    k8sCoreV1: coreV1,
+    k8sAppsV1: {},
+  } as never;
+}
+
+describe("appInstance.getCredentials", () => {
+  it("verifies the AppInstance exists before reading the secret", async () => {
+    // The instance does NOT exist in this namespace
+    const getNamespacedCustomObject = vi.fn(async () => {
+      throw { statusCode: 404 };
+    });
+    const readNamespacedSecret = vi.fn(async () => ({
+      body: { data: { PASSWORD: Buffer.from("hunter2").toString("base64") } },
+    }) as never);
+
+    const caller = createCaller(
+      credentialsCtx({ getNamespacedCustomObject }, { readNamespacedSecret }),
+    );
+
+    // Should reject with NOT_FOUND (instance not found), NOT return secret data.
+    await expect(caller.getCredentials({ name: "nonexistent" })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    // The secret read must never be attempted when the instance doesn't exist.
+    expect(readNamespacedSecret).not.toHaveBeenCalled();
+  });
+
+  it("reads the credentials secret when the AppInstance exists", async () => {
+    const getNamespacedCustomObject = vi.fn(async () =>
+      ({
+        body: {
+          metadata: { name: "myapp", namespace: "ns" },
+          spec: { templateRef: "tpl" },
+          status: { credentialsSecret: "myapp-credentials" },
+        },
+      }) as never,
+    );
+    const readNamespacedSecret = vi.fn(async () =>
+      ({
+        body: {
+          data: { PASSWORD: Buffer.from("hunter2").toString("base64") },
+        },
+      }) as never,
+    );
+
+    const caller = createCaller(
+      credentialsCtx({ getNamespacedCustomObject }, { readNamespacedSecret }),
+    );
+
+    const result = await caller.getCredentials({ name: "myapp" });
+    expect(result).toMatchObject({ PASSWORD: "hunter2" });
+    // Confirmed: secret was read after the instance was found.
+    expect(readNamespacedSecret).toHaveBeenCalledTimes(1);
+  });
+});

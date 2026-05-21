@@ -477,7 +477,36 @@ export const appInstancesRouter = router({
     .input(z.object({ name: k8sName() }))
     .query(async ({ ctx, input }) => {
       const namespace = ctx.namespace;
-      const secretName = `${input.name}-credentials`;
+
+      // Verify the AppInstance exists in the caller's namespace before
+      // attempting any secret read. Without this check, an authenticated
+      // caller could probe for `<arbitrary-name>-credentials` secrets they
+      // don't own by guessing names — the namespace scoping alone isn't
+      // enough because the secret name is user-controlled.
+      let instance: AppInstanceObject;
+      try {
+        const { body } = await ctx.k8sCustomObjects.getNamespacedCustomObject(
+          APPINSTANCE_GROUP,
+          APPINSTANCE_VERSION,
+          namespace,
+          APPINSTANCE_PLURAL,
+          input.name,
+        );
+        instance = body as unknown as AppInstanceObject;
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to read AppInstance",
+          notFoundMessage: "AppInstance not found",
+        });
+      }
+
+      // Prefer the secret name from the CR's status field (set by the
+      // operator). Fall back to the conventional `<name>-credentials`
+      // pattern only when the status field is absent (e.g. the instance
+      // is still provisioning).
+      const secretName =
+        instance.status?.credentialsSecret ?? `${input.name}-credentials`;
+
       try {
         const { body } = await ctx.k8sCoreV1.readNamespacedSecret(
           secretName,

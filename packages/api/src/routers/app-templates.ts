@@ -77,7 +77,7 @@ interface AppTemplateList {
 }
 
 const commonFields = {
-  name: z.string().regex(/^[a-z0-9-]+$/, "lowercase alphanumeric and hyphens only"),
+  name: k8sName(),
   displayName: z.string().min(1),
   description: z.string().optional(),
   needsPassword: z.boolean().optional(),
@@ -135,7 +135,7 @@ const createInput = z.discriminatedUnion("sourceType", [
     sourceType: z.literal("custom"),
     image: z.string().min(1, "Image is required").max(512),
     ports: z.array(z.object({ name: z.string().max(63), port: z.number().int().min(1).max(65535) })).max(16).optional(),
-    env: z.array(z.object({ name: z.string().max(256), value: z.string().max(8192) })).max(64).optional(),
+    env: z.array(z.object({ name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "valid env var name").max(256), value: z.string().max(8192) })).max(64).optional(),
     storage: z.string().max(32).optional(),
     resources: z.object({ cpu: z.string().max(32).optional(), memory: z.string().max(32).optional() }).optional(),
     expose: exposeCustomLike,
@@ -293,7 +293,7 @@ export const appTemplatesRouter = router({
     return { name: input.name };
   }),
 
-  delete: adminProcedure.input(z.object({ name: z.string() })).mutation(async ({ ctx, input }) => {
+  delete: adminProcedure.input(z.object({ name: k8sName() })).mutation(async ({ ctx, input }) => {
     const userId = ctx.session.user.id;
 
     // Built-in templates are seeded by the operator (cmd/seed.go) on every
@@ -337,13 +337,41 @@ export const appTemplatesRouter = router({
   }),
 
   get: protectedProcedure
-    .input(z.object({ name: z.string() }))
+    .input(z.object({ name: k8sName() }))
     .query(async ({ ctx, input }) => {
       try {
         const { body } = await ctx.k8sCustomObjects.getClusterCustomObject(
           APPTEMPLATE_GROUP, APPTEMPLATE_VERSION, APPTEMPLATE_PLURAL, input.name,
         );
         const t = body as unknown as AppTemplateObject;
+        const isAdmin = ctx.session.user.role === "admin";
+
+        // For non-admin callers strip the sensitive source sub-fields:
+        //  - custom.env  (may contain baked-in secrets)
+        //  - helm.values (may contain secrets / internal config)
+        //  - manifest.inline (full YAML may expose internal service topology)
+        const rawCustom = t.spec.source.custom ?? null;
+        const rawHelm = t.spec.source.helm ?? null;
+        const rawManifest = t.spec.source.manifest ?? null;
+
+        const custom = isAdmin
+          ? rawCustom
+          : rawCustom
+            ? { ...rawCustom, env: undefined }
+            : null;
+        const helm = isAdmin
+          ? rawHelm
+          : rawHelm
+            ? { ...rawHelm, values: undefined }
+            : null;
+        // Strip inline YAML for non-admins but keep the field shape stable
+        // ({ inline: string } | null) so typed consumers don't break.
+        const manifest = isAdmin
+          ? rawManifest
+          : rawManifest
+            ? { inline: "" }
+            : null;
+
         return {
           name: t.metadata.name,
           displayName: t.spec.displayName,
@@ -351,9 +379,9 @@ export const appTemplatesRouter = router({
           needsPassword: t.spec.needsPassword ?? false,
           sourceType: sourceTypeOf(t.spec.source),
           preset: t.spec.source.builtin?.preset ?? "",
-          custom: t.spec.source.custom ?? null,
-          helm: t.spec.source.helm ?? null,
-          manifest: t.spec.source.manifest ?? null,
+          custom,
+          helm,
+          manifest,
           expose: t.spec.expose ?? null,
           builtin: isBuiltin(t),
           createdBy: createdBy(t),

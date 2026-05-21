@@ -153,6 +153,165 @@ describe("appTemplate.update", () => {
   });
 });
 
+// protectedProcedure: any authenticated user (role can be anything)
+function userCtx(k8s: unknown, role?: string) {
+  return {
+    auth: null,
+    session: { user: { id: "user-1", ...(role ? { role } : {}) } },
+    log: undefined,
+    k8sCustomObjects: k8s,
+    k8sCoreV1: {},
+    k8sAppsV1: {},
+  } as never;
+}
+
+// Full template body with sensitive source fields
+function helmTemplate(): TemplateBody & {
+  spec: {
+    source: { helm: { repo: string; chart: string; values: string } };
+    needsPassword?: boolean;
+    displayName?: string;
+    description?: string;
+  };
+  status?: unknown;
+} {
+  return {
+    metadata: { name: "my-helm", resourceVersion: "10" },
+    spec: {
+      source: {
+        helm: {
+          repo: "https://charts.example.com",
+          chart: "my-chart",
+          values: "secretKey: hunter2",
+        },
+      },
+      needsPassword: false,
+      displayName: "My Helm",
+    },
+  };
+}
+
+describe("appTemplate.get", () => {
+  it("strips helm.values for a non-admin caller", async () => {
+    const tpl = helmTemplate();
+    const getClusterCustomObject = vi.fn(async () => ({ body: tpl }) as never);
+    const caller = createCaller(userCtx({ getClusterCustomObject }));
+    const result = await caller.get({ name: "my-helm" });
+    // The helm sub-object should be present (for sourceType display) but
+    // values must be stripped.
+    expect(result.helm).not.toBeNull();
+    expect((result.helm as Record<string, unknown>).values).toBeUndefined();
+  });
+
+  it("returns full helm.values for a platform admin", async () => {
+    const tpl = helmTemplate();
+    const getClusterCustomObject = vi.fn(async () => ({ body: tpl }) as never);
+    const caller = createCaller(userCtx({ getClusterCustomObject }, "admin"));
+    const result = await caller.get({ name: "my-helm" });
+    expect((result.helm as Record<string, unknown>).values).toBe("secretKey: hunter2");
+  });
+
+  it("strips custom.env for a non-admin caller", async () => {
+    const tpl: TemplateBody = {
+      metadata: { name: "my-custom", resourceVersion: "5" },
+      spec: {
+        source: {
+          custom: {
+            image: "nginx",
+            env: [{ name: "SECRET", value: "hunter2" }],
+          },
+        },
+      },
+    };
+    const getClusterCustomObject = vi.fn(async () => ({ body: tpl }) as never);
+    const caller = createCaller(userCtx({ getClusterCustomObject }));
+    const result = await caller.get({ name: "my-custom" });
+    expect(result.custom).not.toBeNull();
+    expect((result.custom as Record<string, unknown>).env).toBeUndefined();
+  });
+
+  it("returns full custom.env for a platform admin", async () => {
+    const tpl: TemplateBody = {
+      metadata: { name: "my-custom", resourceVersion: "5" },
+      spec: {
+        source: {
+          custom: {
+            image: "nginx",
+            env: [{ name: "SECRET", value: "hunter2" }],
+          },
+        },
+      },
+    };
+    const getClusterCustomObject = vi.fn(async () => ({ body: tpl }) as never);
+    const caller = createCaller(userCtx({ getClusterCustomObject }, "admin"));
+    const result = await caller.get({ name: "my-custom" });
+    expect(
+      (result.custom as Record<string, unknown>).env,
+    ).toEqual([{ name: "SECRET", value: "hunter2" }]);
+  });
+});
+
+describe("appTemplate.create env var name validation", () => {
+  it("rejects a custom env entry with an invalid env var name", async () => {
+    const createClusterCustomObject = vi.fn(async () => ({}) as never);
+    const caller = createCaller(adminCtx({ createClusterCustomObject }));
+    await expect(
+      caller.create({
+        sourceType: "custom",
+        name: "my-tpl",
+        displayName: "My Template",
+        image: "nginx",
+        env: [{ name: "1INVALID", value: "x" }],
+      }),
+    ).rejects.toThrow();
+    expect(createClusterCustomObject).not.toHaveBeenCalled();
+  });
+
+  it("accepts a valid env var name", async () => {
+    const createClusterCustomObject = vi.fn(async () => ({}) as never);
+    const caller = createCaller(adminCtx({ createClusterCustomObject }));
+    await expect(
+      caller.create({
+        sourceType: "custom",
+        name: "my-tpl",
+        displayName: "My Template",
+        image: "nginx",
+        env: [{ name: "VALID_NAME", value: "x" }],
+      }),
+    ).resolves.toEqual({ name: "my-tpl" });
+  });
+});
+
+describe("appTemplate.create — name validation (k8sName)", () => {
+  it("rejects a name with a leading hyphen", async () => {
+    const createClusterCustomObject = vi.fn(async () => ({}) as never);
+    const caller = createCaller(adminCtx({ createClusterCustomObject }));
+    await expect(
+      caller.create({
+        sourceType: "custom",
+        name: "-bad",
+        displayName: "Bad",
+        image: "nginx",
+      }),
+    ).rejects.toThrow();
+    expect(createClusterCustomObject).not.toHaveBeenCalled();
+  });
+
+  it("rejects a name with a trailing hyphen", async () => {
+    const createClusterCustomObject = vi.fn(async () => ({}) as never);
+    const caller = createCaller(adminCtx({ createClusterCustomObject }));
+    await expect(
+      caller.create({
+        sourceType: "custom",
+        name: "bad-",
+        displayName: "Bad",
+        image: "nginx",
+      }),
+    ).rejects.toThrow();
+    expect(createClusterCustomObject).not.toHaveBeenCalled();
+  });
+});
+
 describe("appTemplate.create", () => {
   it("builds the spec from the discriminated input", async () => {
     const createClusterCustomObject = vi.fn(async () => ({}) as never);

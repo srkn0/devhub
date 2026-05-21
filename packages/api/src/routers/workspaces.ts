@@ -7,6 +7,7 @@ import { writeAudit } from "../lib/audit";
 import { readObjectEvents } from "../lib/k8s-events";
 import { isK8sNotFound, k8sErrorToTRPC } from "../lib/k8s-errors";
 import { formatBytes, formatCpuMilli, readPodMetrics } from "../lib/k8s-metrics";
+import { k8sName } from "../lib/k8s-names";
 import { listPodsForObject } from "../lib/k8s-pods";
 import { workspacePodSelector } from "../lib/k8s-selectors";
 import { enforceQuota, tenantProcedure } from "../lib/tenancy";
@@ -144,7 +145,7 @@ export const workspacesRouter = router({
     }),
 
   delete: tenantProcedure
-    .input(z.object({ name: z.string() }))
+    .input(z.object({ name: k8sName() }))
     .mutation(async ({ ctx, input }) => {
       const namespace = ctx.namespace;
       try {
@@ -187,7 +188,7 @@ export const workspacesRouter = router({
   update: tenantProcedure
     .input(
       z.object({
-        name: z.string(),
+        name: k8sName(),
         repos: z.array(z.string().max(2048)).max(32).optional(),
         sshKey: z.string().max(16 * 1024).optional(), // empty string clears the secret
         cpu: z.string().max(32).optional(),
@@ -281,7 +282,7 @@ export const workspacesRouter = router({
     }),
 
   get: tenantProcedure
-    .input(z.object({ name: z.string() }))
+    .input(z.object({ name: k8sName() }))
     .query(async ({ ctx, input }) => {
       try {
         const { body } = await ctx.k8sCustomObjects.getNamespacedCustomObject(
@@ -312,19 +313,19 @@ export const workspacesRouter = router({
     }),
 
   events: tenantProcedure
-    .input(z.object({ name: z.string() }))
+    .input(z.object({ name: k8sName() }))
     .query(async ({ ctx, input }) =>
       readObjectEvents(ctx, ctx.namespace, input.name, workspacePodSelector(input.name)),
     ),
 
   pods: tenantProcedure
-    .input(z.object({ name: z.string() }))
+    .input(z.object({ name: k8sName() }))
     .query(async ({ ctx, input }) =>
       listPodsForObject(ctx, ctx.namespace, input.name, workspacePodSelector(input.name)),
     ),
 
   metrics: tenantProcedure
-    .input(z.object({ name: z.string() }))
+    .input(z.object({ name: k8sName() }))
     .query(async ({ ctx, input }) => {
       const summary = await readPodMetrics(ctx, ctx.namespace, input.name, workspacePodSelector(input.name));
       if (!summary) return null;
@@ -338,7 +339,7 @@ export const workspacesRouter = router({
     }),
 
   restart: tenantProcedure
-    .input(z.object({ name: z.string() }))
+    .input(z.object({ name: k8sName() }))
     .mutation(async ({ ctx, input }) => {
       const namespace = ctx.namespace;
       const patch = {
