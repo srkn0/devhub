@@ -5,6 +5,7 @@ import { PageHeader } from "@devhub/ui/components/page-header";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
+import { safeHost } from "@/lib/href";
 import { trpc } from "@/utils/trpc";
 
 export default function AdminInstancesListClient() {
@@ -63,7 +64,7 @@ export default function AdminInstancesListClient() {
                     style={{ fontSize: 11.5, color: "var(--accent)", fontFamily: "var(--font-mono)" }}
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {new URL(i.url).host}
+                    {safeHost(i.url)}
                   </a>
                 )}
                 <Badge variant={i.ready ? "accent" : "default"}>{i.phase || "—"}</Badge>

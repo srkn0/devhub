@@ -215,14 +215,17 @@ function EditWorkspaceModal({
   onSave: (input: { repos?: string[]; sshKey?: string; cpu?: string; memory?: string }) => void;
   isSaving: boolean;
 }) {
-  const [repos, setRepos] = useState<string[]>(workspace.repos);
+  type RepoRow = { id: string; url: string };
+  const toRows = (urls: string[]): RepoRow[] => urls.map((url) => ({ id: crypto.randomUUID(), url }));
+
+  const [repos, setRepos] = useState<RepoRow[]>(() => toRows(workspace.repos));
   const [sshKey, setSshKey] = useState<string>("");
   const [sshKeyTouched, setSshKeyTouched] = useState(false);
 
   // Reset form when the modal reopens with possibly-stale workspace data.
   useEffect(() => {
     if (open) {
-      setRepos(workspace.repos);
+      setRepos(toRows(workspace.repos));
       setSshKey("");
       setSshKeyTouched(false);
     }
@@ -230,7 +233,7 @@ function EditWorkspaceModal({
 
   function submit() {
     const payload: { repos?: string[]; sshKey?: string } = {
-      repos: repos.map((r) => r.trim()).filter((r) => r.length > 0),
+      repos: repos.map((r) => r.url.trim()).filter((r) => r.length > 0),
     };
     if (sshKeyTouched) payload.sshKey = sshKey.trim();
     onSave(payload);
@@ -258,23 +261,23 @@ function EditWorkspaceModal({
             Adding a repo clones it on next pod start. Removing leaves the clone in the workspace volume.
           </span>
           <Stack gap={6}>
-            {repos.map((r, i) => (
-              <Row key={i} gap={6}>
+            {repos.map((r) => (
+              <Row key={r.id} gap={6}>
                 <DhInput
-                  value={r}
-                  onChange={(v) => setRepos((rs) => rs.map((x, j) => (j === i ? v : x)))}
+                  value={r.url}
+                  onChange={(v) => setRepos((rs) => rs.map((x) => (x.id === r.id ? { ...x, url: v } : x)))}
                   placeholder="github.com/your/repo"
                   mono
                   containerStyle={{ flex: 1 }}
                 />
-                <DhIconButton name="trash" onClick={() => setRepos((rs) => rs.filter((_, j) => j !== i))} />
+                <DhIconButton name="trash" onClick={() => setRepos((rs) => rs.filter((x) => x.id !== r.id))} />
               </Row>
             ))}
             <DhButton
               size="sm"
               variant="ghost"
               icon="plus"
-              onClick={() => setRepos((rs) => [...rs, ""])}
+              onClick={() => setRepos((rs) => [...rs, { id: crypto.randomUUID(), url: "" }])}
               style={{ alignSelf: "flex-start" }}
             >
               Add repository

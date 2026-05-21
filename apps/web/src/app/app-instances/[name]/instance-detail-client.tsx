@@ -237,12 +237,12 @@ export default function InstanceDetailClient({ name }: { name: string }) {
 
       <DhModal
         open={envOpen}
-        onClose={() => setEnvOpen(false)}
+        onClose={() => { setEnvOpen(false); setEnvRows([]); }}
         title="Edit environment variables"
         width={560}
         footer={
           <>
-            <DhButton onClick={() => setEnvOpen(false)}>Cancel</DhButton>
+            <DhButton onClick={() => { setEnvOpen(false); setEnvRows([]); }}>Cancel</DhButton>
             <DhButton
               variant="primary"
               disabled={updateMutation.isPending || !envRowsValid(envRows)}
@@ -314,7 +314,7 @@ function OverviewTab({ inst }: { inst: InstanceDetail }) {
                       animation: "dh-pulse-soft 2s ease-in-out infinite",
                     }}
                   />
-                  refreshing every 5s
+                  auto-refreshing
                 </Row>
               }
             />

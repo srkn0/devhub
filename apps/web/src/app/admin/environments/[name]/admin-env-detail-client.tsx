@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { safeHost } from "@/lib/href";
 import { trpc } from "@/utils/trpc";
 
 export default function AdminEnvDetailClient({ envName }: { envName: string }) {
@@ -384,7 +385,7 @@ function ResourceList({
               rel="noreferrer"
               style={{ fontSize: 11.5, color: "var(--accent)", fontFamily: "var(--font-mono)" }}
             >
-              {new URL(it.url).host}
+              {safeHost(it.url)}
             </a>
           )}
           <Badge variant={it.ready ? "accent" : "default"}>{it.phase || "—"}</Badge>

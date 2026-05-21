@@ -170,6 +170,7 @@ export function TemplateForm({
         .filter(Boolean)
         .map((s) => {
           const idx = s.indexOf("=");
+          if (idx === -1) return { name: s, value: "" };
           return { name: s.slice(0, idx), value: s.slice(idx + 1) };
         });
       return {

@@ -9,7 +9,7 @@ import { PageHeader } from "@devhub/ui/components/page-header";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -46,13 +46,9 @@ export default function NewInstanceClient({ initialTemplate }: { initialTemplate
   const instances = useQuery(trpc.appInstance.list.queryOptions());
 
   const [selectedTemplate, setSelectedTemplate] = useState<string | null>(initialTemplate);
-  const [instanceName, setInstanceName] = useState("");
+  const [instanceName, setInstanceName] = useState(initialTemplate ?? "");
   const [storageOverride, setStorageOverride] = useState("");
   const [envRows, setEnvRows] = useState<EnvDraftRow[]>([]);
-
-  useEffect(() => {
-    if (initialTemplate && !instanceName) setInstanceName(initialTemplate);
-  }, [initialTemplate, instanceName]);
 
   const tpl = useMemo(
     () => templates.data?.find((t) => t.name === selectedTemplate) ?? null,

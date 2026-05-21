@@ -8,6 +8,20 @@ import type { Route } from "next";
  * Concentrating the casts here keeps the strict-type benefit at the
  * <Link> sites while routing the unsafety through one well-named edge.
  */
+
+/**
+ * Returns `new URL(url).host` when the string is a valid absolute URL,
+ * otherwise falls back to the raw string. Prevents the `new URL()` throw
+ * when the API returns a non-URL value (e.g. an empty placeholder or a
+ * relative path).
+ */
+export function safeHost(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
 export const href = {
   appInstance(name: string): Route {
     return `/app-instances/${encodeURIComponent(name)}` as Route;

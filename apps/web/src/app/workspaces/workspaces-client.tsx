@@ -71,20 +71,23 @@ export default function WorkspacesClient() {
   const [phaseFilter, setPhaseFilter] = useState<PhaseFilter>("All");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
+  type RepoRow = { id: string; url: string };
+  const newRepoRow = (): RepoRow => ({ id: crypto.randomUUID(), url: "" });
+
   // Create form state
   const [name, setName] = useState("");
-  const [repos, setRepos] = useState<string[]>([""]);
+  const [repos, setRepos] = useState<RepoRow[]>([newRepoRow()]);
   const [sshKey, setSshKey] = useState("");
   function resetForm() {
     setName("");
-    setRepos([""]);
+    setRepos([newRepoRow()]);
     setSshKey("");
   }
   function submitCreate() {
     if (!name) return;
     createMutation.mutate({
       name,
-      repos: repos.map((r) => r.trim()).filter((r) => r.length > 0),
+      repos: repos.map((r) => r.url.trim()).filter((r) => r.length > 0),
       sshKey: sshKey.trim() || undefined,
     });
   }
@@ -306,22 +309,22 @@ export default function WorkspacesClient() {
           </FormField>
           <FormField label="Repositories" hint="Cloned on workspace start. SSH or HTTPS URLs.">
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {repos.map((r, i) => (
-                <div key={i} style={{ display: "flex", gap: 6 }}>
+              {repos.map((r) => (
+                <div key={r.id} style={{ display: "flex", gap: 6 }}>
                   <DhInput
-                    value={r}
-                    onChange={(v) => setRepos((rs) => rs.map((x, j) => (j === i ? v : x)))}
+                    value={r.url}
+                    onChange={(v) => setRepos((rs) => rs.map((x) => (x.id === r.id ? { ...x, url: v } : x)))}
                     placeholder="github.com/your/repo"
                     mono
                     prefix={<Icon name="github" size={13} />}
                     containerStyle={{ flex: 1 }}
                   />
                   {repos.length > 1 && (
-                    <DhIconButton name="trash" onClick={() => setRepos((rs) => rs.filter((_, j) => j !== i))} />
+                    <DhIconButton name="trash" onClick={() => setRepos((rs) => rs.filter((x) => x.id !== r.id))} />
                   )}
                 </div>
               ))}
-              <DhButton size="sm" icon="plus" variant="ghost" onClick={() => setRepos((rs) => [...rs, ""])} style={{ alignSelf: "flex-start" }}>
+              <DhButton size="sm" icon="plus" variant="ghost" onClick={() => setRepos((rs) => [...rs, newRepoRow()])} style={{ alignSelf: "flex-start" }}>
                 Add repository
               </DhButton>
             </div>

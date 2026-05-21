@@ -5,6 +5,7 @@ import { PageHeader } from "@devhub/ui/components/page-header";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
+import { safeHost } from "@/lib/href";
 import { trpc } from "@/utils/trpc";
 
 export default function AdminWorkspacesListClient() {
@@ -61,7 +62,7 @@ export default function AdminWorkspacesListClient() {
                     rel="noreferrer"
                     style={{ fontSize: 11.5, color: "var(--accent)", fontFamily: "var(--font-mono)" }}
                   >
-                    {new URL(w.url).host}
+                    {safeHost(w.url)}
                   </a>
                 )}
                 <Badge variant={w.ready ? "accent" : "default"}>{w.phase || "—"}</Badge>
