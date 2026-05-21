@@ -25,7 +25,17 @@ export function EnvSwitcher() {
 
   const { data: session, refetch: refetchSession } = authClient.useSession();
   const activeOrgId = session?.session?.activeOrganizationId;
-  const { data: envs, refetch: refetchEnvs } = useQuery(trpc.environment.list.queryOptions());
+  // A freshly created environment shows up in this list right away, but its
+  // namespace + phase are filled in by the operator a few seconds later.
+  // Poll fast while anything is still provisioning so the switcher picks up
+  // the namespace on its own — no hard refresh needed — then stop.
+  const { data: envs, refetch: refetchEnvs } = useQuery({
+    ...trpc.environment.list.queryOptions(),
+    refetchInterval: (q) => {
+      const data = q.state.data as { phase: string; namespaceName: string }[] | undefined;
+      return data?.some((e) => !e.namespaceName || e.phase === "Provisioning") ? 3000 : false;
+    },
+  });
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
