@@ -70,12 +70,18 @@ dev:
         startContainer: true
     patches:
       # INTENTIONAL dev-only trade-off: devspace replaces the prod image with a
-      # generic node/golang base that runs as root so the inner-loop sync and
-      # package install commands work without uid gymnastics. Never enable this
-      # in a non-dev cluster.
+      # generic node/golang base and the inner-loop sync writes into /app, so
+      # the dev pod must run as root. The chart hardens the prod pod with a
+      # pinned non-root UID (runAsUser: 1001) — flipping only runAsNonRoot
+      # leaves that UID in place and the sync fails with `permission denied`.
+      # Replace the whole pod securityContext with a root one. Never enable
+      # this in a non-dev cluster.
       - op: replace
-        path: spec.securityContext.runAsNonRoot
-        value: false
+        path: spec.securityContext
+        value:
+          runAsNonRoot: false
+          runAsUser: 0
+          runAsGroup: 0
     persistenceOptions:
       name: devhub-web-devspace
     persistPaths:
@@ -134,8 +140,11 @@ dev:
     patches:
       # INTENTIONAL dev-only trade-off: see comment in web patches above.
       - op: replace
-        path: spec.securityContext.runAsNonRoot
-        value: false
+        path: spec.securityContext
+        value:
+          runAsNonRoot: false
+          runAsUser: 0
+          runAsGroup: 0
     persistenceOptions:
       name: devhub-server-devspace
     persistPaths:
@@ -169,8 +178,11 @@ dev:
     patches:
       # INTENTIONAL dev-only trade-off: see comment in web patches above.
       - op: replace
-        path: spec.securityContext.runAsNonRoot
-        value: false
+        path: spec.securityContext
+        value:
+          runAsNonRoot: false
+          runAsUser: 0
+          runAsGroup: 0
       - op: replace
         path: spec.containers.name=manager.resources
         value:
