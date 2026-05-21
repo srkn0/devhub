@@ -1,4 +1,4 @@
-FROM node:24-alpine AS base
+FROM node:24.15.0-alpine3.23 AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME/bin:$PATH"
 RUN apk add --no-cache libc6-compat && \

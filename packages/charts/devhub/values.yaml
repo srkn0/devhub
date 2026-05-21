@@ -114,7 +114,7 @@ global:
       enabled: true
       image:
         repository: postgres
-        tag: "16-alpine"
+        tag: "16.14-alpine3.23"
         pullPolicy: IfNotPresent
       auth:
         username: devhub
@@ -134,7 +134,6 @@ global:
 
 server:
   enabled: true
-  serviceAccountName: devhub-server
   replicaCount: 1
   image:
     repository: ghcr.io/srkn0/devhub-server

@@ -117,10 +117,10 @@ WEB
 {{- end }}
 {{- end }}
 
-Create a DeveloperEnvironment to provision a developer namespace:
+Create an Environment to provision a developer namespace:
 
   apiVersion: devhub.srkn.me/v1alpha1
-  kind: DeveloperEnvironment
+  kind: Environment
   metadata:
     name: alice
   spec:

@@ -60,17 +60,27 @@ resources:
     cpu: 500m
     memory: 512Mi
 
-# Pod- and container-level security context. Next.js standalone needs a
-# writable filesystem (`.next/cache`, on-demand revalidation, etc.) so
-# readOnlyRootFilesystem is off by default; everything else clears Pod
-# Security Standards `restricted`.
+# Pod- and container-level security context. Next.js standalone writes to
+# .next/cache at runtime (ISR, on-demand revalidation). An emptyDir volume
+# is mounted at that path so the root filesystem can be read-only.
+# runAsUser/runAsGroup match the `nextjs` user in apps/web/Dockerfile
+# (adduser --system --uid 1001).
 podSecurityContext:
   runAsNonRoot: true
+  runAsUser: 1001
+  runAsGroup: 1001
   seccompProfile:
     type: RuntimeDefault
 
 securityContext:
   allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
   capabilities:
     drop:
       - ALL
+
+# emptyDir tmpfs mount for Next.js runtime cache (required when
+# readOnlyRootFilesystem: true).
+nextjsCacheVolume:
+  enabled: true
+  mountPath: /app/apps/web/.next/cache

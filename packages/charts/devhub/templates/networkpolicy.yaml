@@ -7,7 +7,9 @@
 # --- server ---
 # Ingress only from the web pod (same namespace) on port 3000. The web pod
 # proxies /api/* and /trpc/* in-cluster, so nothing else needs to reach the
-# server directly.
+# server directly. Kubelet liveness/readiness probes originate from the node
+# IP, not a pod; most CNIs pass node-IP traffic to pods even under a deny-all
+# policy, so no extra ingress rule is required.
 # Egress: postgres (5432), K8s apiserver (443), DNS (53), arbitrary outbound
 # 443 for OAuth / SMTP / image-pull metadata.
 apiVersion: networking.k8s.io/v1
@@ -34,14 +36,6 @@ spec:
               app.kubernetes.io/name: web
               app.kubernetes.io/instance: {{ .Release.Name }}
       ports:
-        - protocol: TCP
-          port: 3000
-    # kubelet health probes come from the node IP, not a pod. Allow any
-    # traffic that's destined for the probe port from outside the cluster
-    # pod CIDR. Most CNIs let pods receive probe traffic without an
-    # explicit NetworkPolicy rule when no policy is selected for that
-    # direction; we add an explicit allow for clusters that don't.
-    - ports:
         - protocol: TCP
           port: 3000
   egress:
@@ -140,7 +134,8 @@ spec:
 ---
 # --- postgres ---
 # Ingress only from the server pod (same namespace). Egress: DNS only —
-# the database doesn't need anything else.
+# the database doesn't need anything else. Postgres uses exec-based probes
+# (pg_isready runs inside the container) so no node-IP ingress rule is needed.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -165,10 +160,6 @@ spec:
               app.kubernetes.io/name: server
               app.kubernetes.io/instance: {{ .Release.Name }}
       ports:
-        - protocol: TCP
-          port: 5432
-    # kubelet probe / port-forward
-    - ports:
         - protocol: TCP
           port: 5432
   egress:
