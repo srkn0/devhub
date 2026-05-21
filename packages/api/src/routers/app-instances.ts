@@ -53,7 +53,12 @@ interface AppTemplateListItem {
 }
 
 interface AppInstanceObject {
-  metadata: { name: string; namespace: string; creationTimestamp: string };
+  metadata: {
+    name: string;
+    namespace: string;
+    creationTimestamp: string;
+    resourceVersion?: string;
+  };
   spec: {
     templateRef: string;
     storage?: string;
@@ -175,6 +180,50 @@ export const appInstancesRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const namespace = ctx.namespace;
+
+      // Manifest templates bake fixed resource names into their inline YAML, so
+      // a second instance from the same template in one namespace collides on
+      // those names — the operator rejects it and the AppInstance sticks in a
+      // failed state. Refuse the duplicate up front with a clear message.
+      let templateSource: { manifest?: unknown };
+      try {
+        const { body } = await ctx.k8sCustomObjects.getClusterCustomObject(
+          APPTEMPLATE_GROUP,
+          APPTEMPLATE_VERSION,
+          APPTEMPLATE_PLURAL,
+          input.templateRef,
+        );
+        templateSource = (body as { spec: { source: { manifest?: unknown } } }).spec.source;
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to read AppTemplate",
+          notFoundMessage: `Template "${input.templateRef}" not found`,
+        });
+      }
+      if (templateSource.manifest) {
+        let items: AppInstanceObject[];
+        try {
+          const { body: listBody } = await ctx.k8sCustomObjects.listNamespacedCustomObject(
+            APPINSTANCE_GROUP,
+            APPINSTANCE_VERSION,
+            namespace,
+            APPINSTANCE_PLURAL,
+          );
+          items = (listBody as unknown as AppInstanceList).items;
+        } catch (err) {
+          throw k8sErrorToTRPC(err, { fallback: "Failed to list AppInstances" });
+        }
+        const existing = items.find((i) => i.spec.templateRef === input.templateRef);
+        if (existing) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message:
+              `Manifest template "${input.templateRef}" is already deployed as "${existing.metadata.name}" in this environment. ` +
+              "Manifest templates use fixed resource names, so only one instance per environment is supported — delete the existing one first.",
+          });
+        }
+      }
+
       await enforceQuota(ctx.k8sCustomObjects, ctx.env, namespace, "appInstance");
 
       const body = {
@@ -218,6 +267,101 @@ export const appInstancesRouter = router({
         },
       });
       return { name: input.name, namespace };
+    }),
+
+  // Edits environment overrides only. templateRef and storage are immutable
+  // post-deploy (storage because a live PVC cannot shrink and only grows when
+  // the StorageClass allows it) — they are carried over from the stored CR.
+  update: tenantProcedure
+    .input(
+      z.object({
+        name: k8sName(),
+        envOverrides: z
+          .array(
+            z.object({
+              name: z
+                .string()
+                .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "valid env var name"),
+              value: z.string().max(8192),
+            }),
+          )
+          .max(64),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const namespace = ctx.namespace;
+
+      // Read the instance for its resourceVersion (optimistic concurrency) and
+      // its immutable fields (templateRef, storage).
+      let current: AppInstanceObject;
+      try {
+        const { body } = await ctx.k8sCustomObjects.getNamespacedCustomObject(
+          APPINSTANCE_GROUP,
+          APPINSTANCE_VERSION,
+          namespace,
+          APPINSTANCE_PLURAL,
+          input.name,
+        );
+        current = body as unknown as AppInstanceObject;
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to read AppInstance",
+          notFoundMessage: "AppInstance not found",
+        });
+      }
+
+      // Whole-spec replacement, carrying templateRef + storage over unchanged.
+      // `/spec` always exists and the operator only writes `status`, so this is
+      // safe and avoids the JSON Patch "op fails on an absent path" pitfall.
+      // The leading `test` op fails-fast (409) on a concurrent edit.
+      const newSpec: Record<string, unknown> = {
+        templateRef: current.spec.templateRef,
+        ...(current.spec.storage ? { storage: current.spec.storage } : {}),
+        ...(input.envOverrides.length > 0
+          ? { envOverrides: input.envOverrides }
+          : {}),
+      };
+      const jsonPatch = [
+        {
+          op: "test",
+          path: "/metadata/resourceVersion",
+          value: current.metadata.resourceVersion,
+        },
+        { op: "replace", path: "/spec", value: newSpec },
+      ];
+
+      try {
+        await ctx.k8sCustomObjects.patchNamespacedCustomObject(
+          APPINSTANCE_GROUP,
+          APPINSTANCE_VERSION,
+          namespace,
+          APPINSTANCE_PLURAL,
+          input.name,
+          jsonPatch,
+          undefined,
+          undefined,
+          undefined,
+          { headers: { "Content-Type": "application/json-patch+json" } },
+        );
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to update AppInstance",
+          notFoundMessage: "AppInstance not found",
+          alreadyExistsMessage:
+            "AppInstance was modified concurrently — reload and try again",
+        });
+      }
+      await writeAudit({
+        userId: ctx.session.user.id,
+        organizationId: ctx.env.orgId,
+        action: "instance.update",
+        resourceId: input.name,
+        metadata: {
+          envName: ctx.env.envName,
+          envOverrideCount: input.envOverrides.length,
+        },
+      });
+      return { name: input.name };
     }),
 
   delete: tenantProcedure
