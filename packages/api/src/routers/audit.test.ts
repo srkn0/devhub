@@ -8,13 +8,13 @@ vi.mock("@devhub/db", () => ({
   default: {
     environment: { findUnique: vi.fn() },
     member: { findFirst: vi.fn() },
-    auditLog: { findMany: vi.fn() },
+    auditLog: { findMany: vi.fn(), create: vi.fn() },
     user: { findMany: vi.fn() },
   },
 }));
 
 import prisma from "@devhub/db";
-import { t } from "../index";
+import { adminProcedure, router, t } from "../index";
 import { auditRouter } from "./audit";
 
 const createCaller = t.createCallerFactory(auditRouter);
@@ -22,6 +22,7 @@ const createCaller = t.createCallerFactory(auditRouter);
 const envFindUnique = prisma.environment.findUnique as Mock;
 const memberFindFirst = prisma.member.findFirst as Mock;
 const auditFindMany = prisma.auditLog.findMany as Mock;
+const auditCreate = prisma.auditLog.create as Mock;
 const userFindMany = prisma.user.findMany as Mock;
 
 // auditRouter only reads ctx.session; nothing else on the context is touched.
@@ -32,6 +33,7 @@ function ctxFor(user: { id: string; role?: string }) {
 beforeEach(() => {
   vi.clearAllMocks();
   auditFindMany.mockResolvedValue([]);
+  auditCreate.mockResolvedValue({});
   userFindMany.mockResolvedValue([]);
 });
 
@@ -107,5 +109,56 @@ describe("audit.list error type", () => {
   it("rejects unauthorized access with a TRPCError", async () => {
     const caller = createCaller(ctxFor({ id: "user-1" }));
     await expect(caller.list({})).rejects.toBeInstanceOf(TRPCError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Denial-logging middleware — a FORBIDDEN/UNAUTHORIZED outcome on a gated
+// procedure must write an `access.denied` audit row (best-effort) and still
+// surface the original error to the caller.
+// ---------------------------------------------------------------------------
+const denialRouter = router({
+  // adminProcedure carries denialAuditMiddleware; a non-admin caller is
+  // rejected by the role check, which the middleware should log.
+  adminOnly: adminProcedure.query(() => "ok"),
+});
+const createDenialCaller = t.createCallerFactory(denialRouter);
+
+describe("denial-logging middleware", () => {
+  it("writes an access.denied audit row when a non-admin hits an admin procedure", async () => {
+    const caller = createDenialCaller(ctxFor({ id: "user-1" }));
+
+    await expect(caller.adminOnly()).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    expect(auditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          userId: "user-1",
+          action: "access.denied",
+          resourceId: "adminOnly",
+        }),
+      }),
+    );
+    // The denial metadata records which procedure was denied and the code.
+    const row = auditCreate.mock.calls[0]![0] as {
+      data: { metadata: { path: string; code: string } };
+    };
+    expect(row.data.metadata).toMatchObject({ path: "adminOnly", code: "FORBIDDEN" });
+  });
+
+  it("does not write a denial row when the caller is allowed through", async () => {
+    const caller = createDenialCaller(ctxFor({ id: "admin-1", role: "admin" }));
+
+    await expect(caller.adminOnly()).resolves.toBe("ok");
+    expect(auditCreate).not.toHaveBeenCalled();
+  });
+
+  it("still surfaces the original FORBIDDEN even if the audit write fails", async () => {
+    // A flaky audit insert must never change the response — writeAudit
+    // swallows the DB error internally, the denial still propagates.
+    auditCreate.mockRejectedValueOnce(new Error("db down"));
+    const caller = createDenialCaller(ctxFor({ id: "user-1" }));
+
+    await expect(caller.adminOnly()).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 });

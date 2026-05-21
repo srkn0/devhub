@@ -4,7 +4,8 @@ import { type Mock, beforeEach, describe, expect, it, vi } from "vitest";
 // writeAudit. Mock all three so tests stay DB/K8s-free.
 vi.mock("@devhub/db", () => ({
   default: {
-    environment: { findUnique: vi.fn() },
+    environment: { findUnique: vi.fn(), create: vi.fn() },
+    organization: { create: vi.fn() },
     member: {
       findFirst: vi.fn(),
       findMany: vi.fn(),
@@ -12,6 +13,9 @@ vi.mock("@devhub/db", () => ({
       delete: vi.fn(),
     },
     user: { findUnique: vi.fn() },
+    // The create handler runs an array-form $transaction; the mock just
+    // awaits each promise so the underlying *.create mocks are exercised.
+    $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   },
 }));
 vi.mock("../lib/audit", () => ({ writeAudit: vi.fn(async () => {}) }));
@@ -23,10 +27,13 @@ import { environmentsRouter } from "./environments";
 const createCaller = t.createCallerFactory(environmentsRouter);
 
 const envFindUnique = prisma.environment.findUnique as Mock;
+const envCreate = prisma.environment.create as Mock;
+const orgCreate = prisma.organization.create as Mock;
 const memberFindFirst = prisma.member.findFirst as Mock;
 const memberCreate = prisma.member.create as Mock;
 const memberDelete = prisma.member.delete as Mock;
 const userFindUnique = prisma.user.findUnique as Mock;
+const dbTransaction = prisma.$transaction as Mock;
 
 function ctxFor(user: { id: string; role?: string }) {
   return {
@@ -160,5 +167,100 @@ describe("environment.addMember", () => {
       caller.addMember({ name: "alice", email: "bob@example.com", role: "owner" }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(memberCreate).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// environment.create — orphan CR handling
+//
+// The cluster-scoped Environment CR is created before the DB transaction, so
+// a crash in between can leave a CR with no DB row (orphan). create() must:
+//   - adopt an orphan CR on AlreadyExists (no DB row → create DB rows anyway),
+//   - still CONFLICT when the CR has a backing DB row (genuine duplicate),
+//   - delete the CR it just created if the DB transaction fails.
+// ---------------------------------------------------------------------------
+const ALREADY_EXISTS = { statusCode: 409, body: { reason: "AlreadyExists" } };
+
+function createCtx(k8s: Record<string, unknown>) {
+  return {
+    auth: null,
+    session: { user: { id: "user-1", email: "owner@example.com" } },
+    log: undefined,
+    k8sCustomObjects: k8s,
+    k8sCoreV1: {},
+    k8sAppsV1: {},
+  } as never;
+}
+
+describe("environment.create — orphan CR handling", () => {
+  it("adopts an orphan CR (AlreadyExists + no DB row) and creates the DB rows", async () => {
+    // No DB Environment row exists, either at the pre-check or after the GET.
+    envFindUnique.mockResolvedValue(null);
+    orgCreate.mockResolvedValue({});
+    memberCreate.mockResolvedValue({});
+    envCreate.mockResolvedValue({});
+
+    const createClusterCustomObject = vi.fn(async () => {
+      throw ALREADY_EXISTS;
+    });
+    const getClusterCustomObject = vi.fn(async () => ({ body: {} }) as never);
+    const deleteClusterCustomObject = vi.fn(async () => ({}) as never);
+
+    const caller = createCaller(
+      createCtx({ createClusterCustomObject, getClusterCustomObject, deleteClusterCustomObject }),
+    );
+
+    await expect(caller.create({ name: "orphaned" })).resolves.toEqual({
+      name: "orphaned",
+      ownerEmail: "owner@example.com",
+    });
+    // The orphan was GET-confirmed and the DB rows were written to adopt it.
+    expect(getClusterCustomObject).toHaveBeenCalledTimes(1);
+    expect(dbTransaction).toHaveBeenCalledTimes(1);
+    expect(envCreate).toHaveBeenCalled();
+    // It must NOT be deleted — adoption succeeded.
+    expect(deleteClusterCustomObject).not.toHaveBeenCalled();
+  });
+
+  it("still CONFLICTs when the existing CR has a backing DB row (genuine duplicate)", async () => {
+    // Pre-check returns null (race window), but the post-GET re-check finds a
+    // DB row → genuine duplicate, must not adopt.
+    envFindUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ envName: "taken", orgId: "org-9" });
+
+    const createClusterCustomObject = vi.fn(async () => {
+      throw ALREADY_EXISTS;
+    });
+    const getClusterCustomObject = vi.fn(async () => ({ body: {} }) as never);
+
+    const caller = createCaller(
+      createCtx({ createClusterCustomObject, getClusterCustomObject }),
+    );
+
+    await expect(caller.create({ name: "taken" })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(dbTransaction).not.toHaveBeenCalled();
+  });
+
+  it("deletes the just-created CR when the DB transaction fails (compensating delete)", async () => {
+    envFindUnique.mockResolvedValue(null);
+    const createClusterCustomObject = vi.fn(async () => ({}) as never);
+    const deleteClusterCustomObject = vi.fn(async () => ({}) as never);
+    // DB transaction throws → the CR must be cleaned up so the name stays free.
+    dbTransaction.mockRejectedValueOnce(new Error("db write failed"));
+
+    const caller = createCaller(
+      createCtx({ createClusterCustomObject, deleteClusterCustomObject }),
+    );
+
+    await expect(caller.create({ name: "doomed" })).rejects.toThrow("db write failed");
+    expect(deleteClusterCustomObject).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.any(String),
+      "doomed",
+    );
   });
 });

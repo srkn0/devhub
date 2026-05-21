@@ -1,4 +1,6 @@
+import prisma from "@devhub/db";
 import type { V1Secret } from "@kubernetes/client-node";
+import { TRPCError } from "@trpc/server";
 import z from "zod";
 
 import { router } from "../index";
@@ -10,7 +12,7 @@ import { formatBytes, formatCpuMilli, readPodMetrics } from "../lib/k8s-metrics"
 import { k8sName } from "../lib/k8s-names";
 import { listPodsForObject } from "../lib/k8s-pods";
 import { workspacePodSelector } from "../lib/k8s-selectors";
-import { enforceQuota, tenantProcedure } from "../lib/tenancy";
+import { enforceQuota, namespaceLockKey, tenantProcedure } from "../lib/tenancy";
 
 // Build the SSH-key Secret used by code-server. Typed so any future drift in
 // V1Secret's shape surfaces at compile time instead of needing `as any`.
@@ -69,14 +71,16 @@ export const workspacesRouter = router({
   create: tenantProcedure
     .input(
       z.object({
-        name: z.string().regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/, "lowercase alphanumeric and hyphens only, no leading/trailing hyphens").max(63),
+        // Shared k8sName() helper — same RFC 1123 DNS-label validation every
+        // other workspace procedure uses, instead of an inline regex that can
+        // drift out of step with it.
+        name: k8sName(),
         repos: z.array(z.string().max(2048)).max(32).default([]),
         sshKey: z.string().max(16 * 1024).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       const namespace = ctx.namespace;
-      await enforceQuota(ctx.k8sCustomObjects, ctx.env, namespace, "workspace");
 
       if (input.sshKey) {
         try {
@@ -100,13 +104,23 @@ export const workspacesRouter = router({
       };
 
       try {
-        await ctx.k8sCustomObjects.createNamespacedCustomObject(
-          WORKSPACE_GROUP,
-          WORKSPACE_VERSION,
-          namespace,
-          WORKSPACE_PLURAL,
-          body,
-        );
+        // Quota check + K8s create run inside one Postgres transaction holding
+        // a namespace-scoped advisory lock so two concurrent creates can't
+        // both pass the cap (TOCTOU). pg_advisory_xact_lock auto-releases at
+        // transaction end, so the lock spans the LIST (inside enforceQuota)
+        // and the create. This pins a DB connection across a K8s call —
+        // acceptable on this low-frequency, human-driven path.
+        await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(${namespaceLockKey(namespace)})`;
+          await enforceQuota(ctx.k8sCustomObjects, ctx.env, namespace, "workspace");
+          await ctx.k8sCustomObjects.createNamespacedCustomObject(
+            WORKSPACE_GROUP,
+            WORKSPACE_VERSION,
+            namespace,
+            WORKSPACE_PLURAL,
+            body,
+          );
+        });
       } catch (err) {
         if (input.sshKey) {
           // Roll back the SSH-key Secret we just created. NotFound is fine
@@ -125,6 +139,10 @@ export const workspacesRouter = router({
             }
           }
         }
+        // enforceQuota throws a well-formed TRPCError (FORBIDDEN quota /
+        // INTERNAL_SERVER_ERROR on LIST failure) — preserve it; only raw K8s
+        // errors from the create need mapping.
+        if (err instanceof TRPCError) throw err;
         throw k8sErrorToTRPC(err, {
           fallback: "Failed to create Workspace",
           alreadyExistsMessage: `Workspace "${input.name}" already exists`,

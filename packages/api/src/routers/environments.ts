@@ -6,7 +6,7 @@ import z from "zod";
 import { protectedProcedure, router } from "../index";
 import { ENVIRONMENT_GROUP, ENVIRONMENT_PLURAL, ENVIRONMENT_VERSION } from "../k8s-constants";
 import { writeAudit } from "../lib/audit";
-import { isK8sNotFound, k8sErrorToTRPC } from "../lib/k8s-errors";
+import { isK8sAlreadyExists, isK8sNotFound, k8sErrorToTRPC } from "../lib/k8s-errors";
 
 interface EnvironmentObject {
   metadata: { name: string; creationTimestamp: string };
@@ -124,6 +124,13 @@ export const environmentsRouter = router({
         });
       }
 
+      // The cluster-scoped Environment CR is created here, BEFORE the DB
+      // transaction below — it cannot be inside it (a tRPC/Prisma transaction
+      // can't roll back a K8s apiserver write). That gap is handled two ways:
+      //  - AlreadyExists is treated as a possible *orphan* (CR with no DB row,
+      //    left behind by an earlier failed create) and adopted, not hard-failed.
+      //  - If the DB transaction fails, the CR we just created is deleted as a
+      //    compensating action so the name doesn't become permanently stuck.
       try {
         await ctx.k8sCustomObjects.createClusterCustomObject(
           ENVIRONMENT_GROUP,
@@ -137,28 +144,79 @@ export const environmentsRouter = router({
           },
         );
       } catch (err) {
-        throw k8sErrorToTRPC(err, { fallback: "Failed to create environment in Kubernetes" });
+        if (!isK8sAlreadyExists(err)) {
+          throw k8sErrorToTRPC(err, { fallback: "Failed to create environment in Kubernetes" });
+        }
+        // The CR exists. GET it and decide: a CR backed by a DB Environment
+        // row is a genuine duplicate (CONFLICT); a CR with no DB row is an
+        // orphan from an earlier crashed create — adopt it and proceed.
+        try {
+          await ctx.k8sCustomObjects.getClusterCustomObject(
+            ENVIRONMENT_GROUP,
+            ENVIRONMENT_VERSION,
+            ENVIRONMENT_PLURAL,
+            input.name,
+          );
+        } catch (getErr) {
+          // CR vanished between create and GET — treat as the original
+          // AlreadyExists failure rather than guessing.
+          throw k8sErrorToTRPC(getErr, { fallback: "Failed to create environment in Kubernetes" });
+        }
+        const claimed = await prisma.environment.findUnique({
+          where: { envName: input.name },
+        });
+        if (claimed) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: `Environment "${input.name}" already exists`,
+          });
+        }
+        // No DB row → orphan. Fall through and create the DB rows to adopt it.
       }
 
-      // K8s CR is already created above. Wrap the DB writes in a single
-      // transaction so a mid-sequence failure can't leave an orphan org
+      // K8s CR is already created (or adopted) above. Wrap the DB writes in a
+      // single transaction so a mid-sequence failure can't leave an orphan org
       // without a Member or Environment row (which the tenancy gate would
-      // then refuse to scope queries against).
+      // then refuse to scope queries against). If the transaction throws, the
+      // CR is deleted below so the env name stays claimable.
       const orgId = randomUUID();
-      await prisma.$transaction([
-        prisma.organization.create({
-          data: { id: orgId, name: input.name, slug: input.name },
-        }),
-        prisma.member.create({
-          data: {
-            id: randomUUID(),
-            organizationId: orgId,
-            userId: ctx.session.user.id,
-            role: "owner",
-          },
-        }),
-        prisma.environment.create({ data: { envName: input.name, orgId } }),
-      ]);
+      try {
+        await prisma.$transaction([
+          prisma.organization.create({
+            data: { id: orgId, name: input.name, slug: input.name },
+          }),
+          prisma.member.create({
+            data: {
+              id: randomUUID(),
+              organizationId: orgId,
+              userId: ctx.session.user.id,
+              role: "owner",
+            },
+          }),
+          prisma.environment.create({ data: { envName: input.name, orgId } }),
+        ]);
+      } catch (dbErr) {
+        // Compensating delete: the CR has no backing DB row, so leaving it
+        // would orphan a provisioned namespace and permanently block the
+        // name. Best-effort — log if cleanup itself fails so an operator can
+        // remove the CR by hand.
+        try {
+          await ctx.k8sCustomObjects.deleteClusterCustomObject(
+            ENVIRONMENT_GROUP,
+            ENVIRONMENT_VERSION,
+            ENVIRONMENT_PLURAL,
+            input.name,
+          );
+        } catch (cleanupErr) {
+          if (!isK8sNotFound(cleanupErr)) {
+            console.error("[environments] orphan CR cleanup failed after DB error", {
+              envName: input.name,
+              err: (cleanupErr as Error).message,
+            });
+          }
+        }
+        throw dbErr;
+      }
 
       // writeAudit stays out of the transaction on purpose: it's best-effort
       // and swallows DB errors so a flaky audit insert can't undo the env.

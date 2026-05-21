@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // tenantProcedure resolves the caller's environment via the DB + active-org
 // helper; writeAudit hits the DB too. Stub all three so the test exercises
@@ -16,6 +16,12 @@ vi.mock("@devhub/db", () => ({
         maxWorkspaces: 10,
       })),
     },
+    // appInstance.create wraps [advisory lock + quota + K8s create] in an
+    // interactive $transaction. The mock runs the callback with a tx stub
+    // whose $queryRaw (the pg_advisory_xact_lock SELECT) is a no-op.
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({ $queryRaw: vi.fn(async () => []) }),
+    ),
   },
 }));
 vi.mock("@devhub/auth/types", () => ({ getActiveOrgId: () => "org-1" }));
@@ -26,6 +32,13 @@ import { writeAudit } from "../lib/audit";
 import { appInstancesRouter } from "./app-instances";
 
 const createCaller = t.createCallerFactory(appInstancesRouter);
+
+// Clear call history between tests (the `writeAudit` "not called" assertions
+// would otherwise see calls from earlier tests). clearAllMocks keeps the
+// @devhub/db mock implementations intact.
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
 // vitest types a no-arg vi.fn's `.mock.calls` entries as the empty tuple `[]`,
 // so indexing positional args needs a widening cast — centralized here.
@@ -218,8 +231,111 @@ describe("appInstance.getCredentials", () => {
     );
 
     const result = await caller.getCredentials({ name: "myapp" });
-    expect(result).toMatchObject({ PASSWORD: "hunter2" });
+    expect(result).toEqual([{ key: "PASSWORD", value: "hunter2", encoding: "utf8" }]);
     // Confirmed: secret was read after the instance was found.
     expect(readNamespacedSecret).toHaveBeenCalledTimes(1);
+  });
+
+  it("audits the credential read on the success path", async () => {
+    const getNamespacedCustomObject = vi.fn(async () =>
+      ({
+        body: {
+          metadata: { name: "myapp", namespace: "ns" },
+          spec: { templateRef: "tpl" },
+          status: { credentialsSecret: "myapp-credentials" },
+        },
+      }) as never,
+    );
+    const readNamespacedSecret = vi.fn(async () =>
+      ({
+        body: { data: { PASSWORD: Buffer.from("hunter2").toString("base64") } },
+      }) as never,
+    );
+
+    const caller = createCaller(
+      credentialsCtx({ getNamespacedCustomObject }, { readNamespacedSecret }),
+    );
+
+    await caller.getCredentials({ name: "myapp" });
+
+    // Reading decoded secret material is the most sensitive read in the API —
+    // it must leave an audit trail just like instance.logs.read does.
+    expect(writeAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "instance.credentials.read",
+        resourceId: "myapp",
+        organizationId: "org-1",
+      }),
+    );
+  });
+
+  it("does not audit a failed credential read (instance not found)", async () => {
+    const getNamespacedCustomObject = vi.fn(async () => {
+      throw { statusCode: 404 };
+    });
+    const caller = createCaller(
+      credentialsCtx({ getNamespacedCustomObject }, { readNamespacedSecret: vi.fn() }),
+    );
+
+    await expect(caller.getCredentials({ name: "ghost" })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(writeAudit).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// appInstance.create — the quota check + K8s create now run inside a Prisma
+// interactive transaction holding a namespace advisory lock. The race itself
+// can't be unit-tested deterministically; these tests pin that the happy path
+// and the quota refusal still behave correctly through the transaction.
+// ---------------------------------------------------------------------------
+describe("appInstance.create — quota transaction", () => {
+  it("creates the AppInstance inside the advisory-lock transaction", async () => {
+    // Template GET (builtin source, accepts overrides), quota LIST (under cap),
+    // then the CR create.
+    const getClusterCustomObject = templateGet({ builtin: { preset: "redis" } });
+    const listNamespacedCustomObject = vi.fn(async () => ({ body: { items: [] } }) as never);
+    const createNamespacedCustomObject = vi.fn(async () => ({}) as never);
+
+    const caller = createCaller(
+      tenantCtx({
+        getClusterCustomObject,
+        listNamespacedCustomObject,
+        createNamespacedCustomObject,
+      }),
+    );
+
+    await expect(caller.create({ name: "cache", templateRef: "tpl" })).resolves.toEqual({
+      name: "cache",
+      namespace: "devhub-alice",
+    });
+    expect(createNamespacedCustomObject).toHaveBeenCalledTimes(1);
+    expect(writeAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "instance.create", resourceId: "cache" }),
+    );
+  });
+
+  it("refuses with FORBIDDEN when the quota is already at the cap", async () => {
+    const getClusterCustomObject = templateGet({ builtin: { preset: "redis" } });
+    // 10 existing instances == maxAppInstances (10) from the env mock.
+    const listNamespacedCustomObject = vi.fn(async () =>
+      ({ body: { items: Array.from({ length: 10 }, () => ({})) } }) as never,
+    );
+    const createNamespacedCustomObject = vi.fn(async () => ({}) as never);
+
+    const caller = createCaller(
+      tenantCtx({
+        getClusterCustomObject,
+        listNamespacedCustomObject,
+        createNamespacedCustomObject,
+      }),
+    );
+
+    await expect(caller.create({ name: "cache", templateRef: "tpl" })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    // The cap is enforced before the CR create runs.
+    expect(createNamespacedCustomObject).not.toHaveBeenCalled();
   });
 });

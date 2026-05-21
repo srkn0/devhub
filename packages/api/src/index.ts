@@ -1,7 +1,13 @@
 import { initTRPC, TRPCError } from "@trpc/server";
 
 import type { Context } from "./context";
+import { writeAudit } from "./lib/audit";
 
+// NOTE: do NOT add an `errorFormatter` here that serializes `error.cause`.
+// k8s-errors.ts stores raw Kubernetes apiserver errors on `cause`, and the
+// API boundary relies on tRPC's default formatter NOT shipping `cause` to
+// clients — adding a custom formatter that includes it would leak internal
+// cluster details (RBAC reasons, resource names, apiserver paths).
 export const t = initTRPC.context<Context>().create();
 
 export const router = t.router;
@@ -46,8 +52,11 @@ function takeMutationToken(userId: string): { ok: boolean; retryAfterMs: number 
   const existing = mutationBuckets.get(userId);
   if (!existing || existing.resetAt <= now) {
     if (mutationBuckets.size >= MUTATION_MAX_BUCKETS) {
-      const firstKey = mutationBuckets.keys().next().value;
-      if (firstKey !== undefined) mutationBuckets.delete(firstKey);
+      // A `Map` is insertion-ordered, so `keys().next()` is the bucket that
+      // has been touched least recently — every access below re-inserts its
+      // bucket at the tail, making the head the least-recently-used entry.
+      const lruKey = mutationBuckets.keys().next().value;
+      if (lruKey !== undefined) mutationBuckets.delete(lruKey);
     }
     mutationBuckets.set(userId, { count: 1, resetAt: now + MUTATION_WINDOW_MS });
     return { ok: true, retryAfterMs: 0 };
@@ -56,6 +65,10 @@ function takeMutationToken(userId: string): { ok: boolean; retryAfterMs: number 
     return { ok: false, retryAfterMs: existing.resetAt - now };
   }
   existing.count += 1;
+  // Refresh recency: delete + re-set moves this bucket to the tail of the
+  // Map's iteration order so it isn't a candidate for LRU eviction.
+  mutationBuckets.delete(userId);
+  mutationBuckets.set(userId, existing);
   return { ok: true, retryAfterMs: 0 };
 }
 
@@ -90,13 +103,59 @@ export const protectedProcedure = publicProcedure
     return next();
   });
 
-export const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
-  const user = ctx.session.user as { role?: string };
-  if (user.role !== "admin") {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "Admin access required",
+/**
+ * Denial-logging middleware. Catches a FORBIDDEN / UNAUTHORIZED outcome and
+ * writes a best-effort audit row before propagating the error unchanged.
+ *
+ * tRPC surfaces a handler failure two ways depending on where it was thrown:
+ * an inner middleware/handler throw arrives as `result.ok === false`, while a
+ * throw from this same middleware stack can still escape as an exception — so
+ * both paths are handled. The audit insert is best-effort (writeAudit swallows
+ * its own DB errors); a failed audit write must never change the response.
+ *
+ * Applied to `tenantProcedure` and `adminProcedure` — the procedures that gate
+ * tenant- and platform-scoped resources, where a denial is security-relevant.
+ */
+export const denialAuditMiddleware = t.middleware(async ({ ctx, path, type, next }) => {
+  async function recordDenial(error: TRPCError) {
+    if (error.code !== "FORBIDDEN" && error.code !== "UNAUTHORIZED") return;
+    // userId may be absent on an UNAUTHORIZED denial (no session) — fall back
+    // to "anonymous" so the row is still written.
+    const userId = ctx.session?.user?.id ?? "anonymous";
+    await writeAudit({
+      userId,
+      action: "access.denied",
+      resourceId: path,
+      metadata: { path, type, code: error.code },
     });
   }
-  return next({ ctx });
+
+  let result: Awaited<ReturnType<typeof next>>;
+  try {
+    result = await next();
+  } catch (err) {
+    if (err instanceof TRPCError) await recordDenial(err);
+    throw err;
+  }
+  if (!result.ok && result.error instanceof TRPCError) {
+    await recordDenial(result.error);
+  }
+  return result;
 });
+
+// denialAuditMiddleware is registered BEFORE the admin-role check so it sits
+// outside it: a FORBIDDEN thrown by the role check propagates back up through
+// this middleware's `next()` and gets logged. Registering it after would make
+// it the innermost middleware — the role check would throw before it ran.
+export const adminProcedure = protectedProcedure
+  .use(denialAuditMiddleware)
+  .use(({ ctx, next }) => {
+    const user = ctx.session.user as { role?: string };
+    if (user.role !== "admin") {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: "Admin access required",
+      });
+    }
+    return next({ ctx });
+  });

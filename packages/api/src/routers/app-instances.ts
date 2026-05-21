@@ -1,3 +1,4 @@
+import prisma from "@devhub/db";
 import { TRPCError } from "@trpc/server";
 import z from "zod";
 
@@ -17,7 +18,7 @@ import { formatBytes, formatCpuMilli, readPodMetrics } from "../lib/k8s-metrics"
 import { k8sName } from "../lib/k8s-names";
 import { listPodsForObject } from "../lib/k8s-pods";
 import { appInstancePodSelector } from "../lib/k8s-selectors";
-import { enforceQuota, tenantProcedure } from "../lib/tenancy";
+import { enforceQuota, namespaceLockKey, tenantProcedure } from "../lib/tenancy";
 
 // Cluster-internal URLs for password-less builtin presets. Password-bearing
 // presets ship a ready-made *_URL/*_ENDPOINT key in their credentials secret,
@@ -234,9 +235,6 @@ export const appInstancesRouter = router({
       // a second instance from the same template in one namespace collides on
       // those names — the operator rejects it and the AppInstance sticks in a
       // failed state. Refuse the duplicate up front with a clear message.
-      // `knownInstanceCount` is reused for the quota check below to avoid a
-      // second LIST of the same namespace.
-      let knownInstanceCount: number | undefined;
       if (templateSource.manifest) {
         let items: AppInstanceObject[];
         try {
@@ -250,7 +248,6 @@ export const appInstancesRouter = router({
         } catch (err) {
           throw k8sErrorToTRPC(err, { fallback: "Failed to list AppInstances" });
         }
-        knownInstanceCount = items.length;
         // Skip instances mid-deletion: a terminating one is not a real
         // collision, and blocking on it would wrongly reject an immediate
         // delete-then-redeploy.
@@ -269,14 +266,6 @@ export const appInstancesRouter = router({
         }
       }
 
-      await enforceQuota(
-        ctx.k8sCustomObjects,
-        ctx.env,
-        namespace,
-        "appInstance",
-        knownInstanceCount,
-      );
-
       const body = {
         apiVersion: `${APPINSTANCE_GROUP}/${APPINSTANCE_VERSION}`,
         kind: "AppInstance",
@@ -290,15 +279,29 @@ export const appInstancesRouter = router({
         },
       };
 
+      // Quota check + K8s create run inside one Postgres transaction holding a
+      // namespace-scoped advisory lock. Without the lock, two concurrent
+      // creates both LIST below the cap and both create — a TOCTOU quota
+      // bypass. pg_advisory_xact_lock auto-releases at transaction end, so it
+      // is held across the LIST (inside enforceQuota) and the create. This
+      // pins a DB connection across a K8s call — acceptable on this
+      // low-frequency, human-driven path.
       try {
-        await ctx.k8sCustomObjects.createNamespacedCustomObject(
-          APPINSTANCE_GROUP,
-          APPINSTANCE_VERSION,
-          namespace,
-          APPINSTANCE_PLURAL,
-          body,
-        );
+        await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(${namespaceLockKey(namespace)})`;
+          await enforceQuota(ctx.k8sCustomObjects, ctx.env, namespace, "appInstance");
+          await ctx.k8sCustomObjects.createNamespacedCustomObject(
+            APPINSTANCE_GROUP,
+            APPINSTANCE_VERSION,
+            namespace,
+            APPINSTANCE_PLURAL,
+            body,
+          );
+        });
       } catch (err) {
+        // enforceQuota already throws a well-formed TRPCError; only raw K8s
+        // errors from the create need mapping.
+        if (err instanceof TRPCError) throw err;
         throw k8sErrorToTRPC(err, {
           fallback: "Failed to create AppInstance",
           alreadyExistsMessage: `AppInstance "${input.name}" already exists`,
@@ -519,21 +522,33 @@ export const appInstancesRouter = router({
             message: "Credentials secret has no data",
           });
         }
-        // Only decode keys that match the connection-string conventions used
-        // by the builtin presets (UPPER_SNAKE_CASE). A user-defined secret
-        // could contain binary blobs (TLS certs, gRPC tokens) — base64 →
-        // utf8 of those produces garbage that breaks the UI's "copy" button.
-        // Anything not matching this shape is surfaced as base64 so the
-        // user can choose how to decode it.
-        const decoded: Record<string, string> = {};
-        for (const [k, v] of Object.entries(secret.data)) {
-          if (/^[A-Z][A-Z0-9_]*$/.test(k)) {
-            decoded[k] = Buffer.from(v, "base64").toString("utf8");
-          } else {
-            decoded[k] = v; // pass through raw base64
+        // Decode keys matching the connection-string conventions used by the
+        // builtin presets (UPPER_SNAKE_CASE) from base64 to utf8. A
+        // user-defined secret could hold binary blobs (TLS certs, gRPC
+        // tokens) whose utf8 decoding is garbage, so anything else is
+        // surfaced as raw base64. The `encoding` field tells the client
+        // which form each value is in instead of leaving it to guess.
+        const credentials = Object.entries(secret.data).map(([key, raw]) => {
+          if (/^[A-Z][A-Z0-9_]*$/.test(key)) {
+            return {
+              key,
+              value: Buffer.from(raw, "base64").toString("utf8"),
+              encoding: "utf8" as const,
+            };
           }
-        }
-        return decoded;
+          return { key, value: raw, encoding: "base64" as const };
+        });
+        // Audit the credential read: this is the highest-sensitivity read in
+        // the API (it returns decoded secret material), so a successful access
+        // is recorded the same way instance.logs.read is.
+        await writeAudit({
+          userId: ctx.session.user.id,
+          organizationId: ctx.env.orgId,
+          action: "instance.credentials.read",
+          resourceId: input.name,
+          metadata: { envName: ctx.env.envName },
+        });
+        return credentials;
       } catch (err) {
         if (err instanceof TRPCError) throw err;
         throw k8sErrorToTRPC(err, {

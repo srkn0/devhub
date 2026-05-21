@@ -3,7 +3,7 @@ import { getActiveOrgId } from "@devhub/auth/types";
 import type { CustomObjectsApi } from "@kubernetes/client-node";
 import { TRPCError } from "@trpc/server";
 
-import { protectedProcedure } from "../index";
+import { denialAuditMiddleware, protectedProcedure } from "../index";
 import {
   APPINSTANCE_GROUP,
   APPINSTANCE_PLURAL,
@@ -26,45 +26,50 @@ import {
  * Handlers downstream get `ctx.namespace`, `ctx.env`, and `ctx.member` and
  * can rely on them without re-checking.
  */
-export const tenantProcedure = protectedProcedure.use(async ({ ctx, next }) => {
-  const orgId = getActiveOrgId(ctx.session);
-  if (!orgId) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "No active environment. Switch to an environment first.",
-    });
-  }
+// denialAuditMiddleware is registered first so it sits outside the tenant
+// resolution below — a FORBIDDEN thrown when the caller is no longer a member
+// propagates back up through it and gets written to the audit log.
+export const tenantProcedure = protectedProcedure
+  .use(denialAuditMiddleware)
+  .use(async ({ ctx, next }) => {
+    const orgId = getActiveOrgId(ctx.session);
+    if (!orgId) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: "No active environment. Switch to an environment first.",
+      });
+    }
 
-  const userId = ctx.session.user.id;
-  const member = await prisma.member.findFirst({
-    where: { userId, organizationId: orgId },
-    select: { id: true, role: true, organizationId: true },
+    const userId = ctx.session.user.id;
+    const member = await prisma.member.findFirst({
+      where: { userId, organizationId: orgId },
+      select: { id: true, role: true, organizationId: true },
+    });
+    if (!member) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: "You are no longer a member of this environment.",
+      });
+    }
+
+    const env = await prisma.environment.findUnique({ where: { orgId } });
+    if (!env) {
+      throw new TRPCError({
+        code: "NOT_FOUND",
+        message: "Active environment is not provisioned yet.",
+      });
+    }
+
+    ctx.log?.set({ tenant: { orgId, envName: env.envName, role: member.role } });
+    return next({
+      ctx: {
+        ...ctx,
+        namespace: `devhub-${env.envName}`,
+        env,
+        member,
+      },
+    });
   });
-  if (!member) {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "You are no longer a member of this environment.",
-    });
-  }
-
-  const env = await prisma.environment.findUnique({ where: { orgId } });
-  if (!env) {
-    throw new TRPCError({
-      code: "NOT_FOUND",
-      message: "Active environment is not provisioned yet.",
-    });
-  }
-
-  ctx.log?.set({ tenant: { orgId, envName: env.envName, role: member.role } });
-  return next({
-    ctx: {
-      ...ctx,
-      namespace: `devhub-${env.envName}`,
-      env,
-      member,
-    },
-  });
-});
 
 /**
  * resolveTenant is the procedural version of tenantProcedure for callers
@@ -104,6 +109,28 @@ export class TenantError extends Error {
     super(message);
     this.name = "TenantError";
   }
+}
+
+/**
+ * namespaceLockKey derives a stable 64-bit-safe integer from a namespace
+ * string for use as the key of a Postgres `pg_advisory_xact_lock`.
+ *
+ * It is an FNV-1a 32-bit hash returned as a `bigint` so it always fits the
+ * Postgres `bigint` argument and can never collide with the int4/int4 overload.
+ * 32 bits is plenty: the key space only needs to spread one namespace per
+ * environment, and an occasional hash collision just means two unrelated
+ * environments briefly serialize their creates — correct, only marginally
+ * less concurrent.
+ */
+export function namespaceLockKey(namespace: string): bigint {
+  let hash = 0x811c9dc5; // FNV offset basis
+  for (let i = 0; i < namespace.length; i++) {
+    hash ^= namespace.charCodeAt(i);
+    // FNV prime multiply, kept in 32-bit range via Math.imul.
+    hash = Math.imul(hash, 0x01000193);
+  }
+  // `>>> 0` coerces to an unsigned 32-bit int; widen to bigint for Postgres.
+  return BigInt(hash >>> 0);
 }
 
 /**
