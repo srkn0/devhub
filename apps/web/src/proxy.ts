@@ -17,6 +17,11 @@ export async function proxy(req: NextRequest) {
 
   const url = new URL(req.url);
 
+  // /api/health is this pod's own kubelet probe endpoint, served locally by
+  // app/api/health/route.ts. It must never be proxied to the server (which
+  // has no such route), or the probe 404s and the pod never goes Ready.
+  if (url.pathname === "/api/health") return evlogResp;
+
   // SSE endpoints can't go through NextResponse.rewrite — it buffers the
   // response body, defeating the whole point of streaming. The /api/logs
   // path is served by a dedicated route handler at app/api/logs/[pod]
