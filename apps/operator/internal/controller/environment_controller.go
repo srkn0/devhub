@@ -84,6 +84,24 @@ func (r *EnvironmentReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	nsName := "devhub-" + env.Name
 	wasReady := condition.IsTrue(env.Status.Conditions, devhubv1alpha1.ConditionNamespaceReady)
 
+	// Environment is cluster-scoped so metadata.name may be up to 253 chars,
+	// but the derived namespace must be a <=63-char DNS-1123 label. An
+	// over-long name fails the namespace Create on every reconcile forever.
+	// Treat it as a terminal config error: set Failed + Ready=False and
+	// return WITHOUT an error so the worker doesn't hot-loop retrying
+	// something only an edit to metadata.name can fix.
+	if len(nsName) > 63 {
+		msg := fmt.Sprintf("derived namespace name %q is %d chars; must be <=63 (DNS-1123 label) — shorten metadata.name", nsName, len(nsName))
+		log.Info("Environment name too long for derived namespace", "nsName", nsName, "length", len(nsName))
+		env.Status.Phase = "Failed"
+		condition.Set(&env.Status.Conditions, env.Generation, devhubv1alpha1.ConditionNamespaceReady,
+			metav1.ConditionFalse, "NamespaceNameTooLong", msg)
+		if !wasReady && r.Recorder != nil {
+			r.Recorder.Event(env, corev1.EventTypeWarning, "NamespaceNameTooLong", msg)
+		}
+		return ctrl.Result{}, nil
+	}
+
 	if env.Status.Phase == "" {
 		env.Status.Phase = "Provisioning"
 		condition.Set(&env.Status.Conditions, env.Generation, devhubv1alpha1.ConditionNamespaceReady,

@@ -77,9 +77,14 @@ func (r *AppInstanceReconciler) ensureCredentials(
 		}
 		newSecret := templates.BuildCredentials(preset, instance.Namespace, instance.Name, password)
 		if newSecret == nil {
-			// Preset doesn't ship a credentials template — no-op.
-			instance.Status.CredentialsSecret = secretName
-			return password, nil
+			// The preset declares NeedsPassword but ships no rich credentials
+			// template. We still MUST persist the generated password: without
+			// a Secret to read back, every reconcile would generate a fresh
+			// password and roll the workload. Build a minimal one-key Secret.
+			newSecret = &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: instance.Namespace},
+				Data:       map[string][]byte{"PASSWORD": []byte(password)},
+			}
 		}
 		if serr := ctrl.SetControllerReference(instance, newSecret, r.Scheme); serr != nil {
 			return "", serr
@@ -109,12 +114,16 @@ func (r *AppInstanceReconciler) ensureCredentials(
 
 // passwordKeys enumerates env-var keys that builtin presets use to store the
 // generated password. Kept in one place so adding a new preset only edits here.
+// "PASSWORD" is the key of the minimal fallback Secret ensureCredentials
+// writes for a NeedsPassword preset that ships no rich credentials template —
+// it must be read back so reconciles don't rotate the password.
 var passwordKeys = []string{
 	"POSTGRES_PASSWORD",
 	"MYSQL_ROOT_PASSWORD",
 	"MONGO_INITDB_ROOT_PASSWORD",
 	"RABBITMQ_DEFAULT_PASS",
 	"MINIO_ROOT_PASSWORD",
+	"PASSWORD",
 }
 
 // appInstanceDeploymentReady returns whether the AppInstance's owned Deployment

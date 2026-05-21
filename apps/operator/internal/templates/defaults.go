@@ -146,6 +146,13 @@ func ApplyBaselineHardening(objs []client.Object) {
 		for i := range dep.Spec.Template.Spec.Containers {
 			applyResources(&dep.Spec.Template.Spec.Containers[i], smallResources)
 		}
+		// InitContainers count against the ResourceQuota's limits.cpu/
+		// limits.memory just like regular containers — an initContainer
+		// without limits fails pod admission in a tenant namespace, so it
+		// needs the same fallback Resources.
+		for i := range dep.Spec.Template.Spec.InitContainers {
+			applyResources(&dep.Spec.Template.Spec.InitContainers[i], smallResources)
+		}
 	}
 }
 

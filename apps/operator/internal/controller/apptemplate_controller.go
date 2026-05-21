@@ -10,9 +10,11 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -159,20 +161,58 @@ func (r *AppTemplateReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("apptemplate").
 		For(&devhubv1alpha1.AppTemplate{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
-		// Re-reconcile the AppTemplate whenever a referencing AppInstance is
-		// created or deleted so status.instanceCount tracks reality. Updates
-		// without spec churn are filtered by ResourceVersionChangedPredicate's
-		// default behavior — InstanceCount only flips on create/delete, never
-		// on instance status churn.
+		// Re-reconcile the AppTemplate(s) whenever a referencing AppInstance is
+		// created, deleted, or has its templateRef edited so status.instanceCount
+		// tracks reality. A plain EnqueueRequestsFromMapFunc only ever sees the
+		// AppInstance's *current* templateRef — so retargeting an instance from
+		// template A to B re-reconciles B but never A, leaving A.instanceCount
+		// stale-high. The typed UpdateFunc below reads both old and new objects
+		// and enqueues both template names so the count is corrected on both.
 		Watches(
 			&devhubv1alpha1.AppInstance{},
-			handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []reconcile.Request {
-				inst, ok := obj.(*devhubv1alpha1.AppInstance)
-				if !ok || inst.Spec.TemplateRef == "" {
-					return nil
-				}
-				return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: inst.Spec.TemplateRef}}}
-			}),
+			appInstanceToTemplateHandler(),
 		).
 		Complete(r)
+}
+
+// appInstanceToTemplateHandler maps AppInstance lifecycle events to the
+// AppTemplate(s) whose status.instanceCount they affect. Update is special-
+// cased: a templateRef edit changes which template owns the instance, so both
+// the old and new template names must be re-reconciled.
+func appInstanceToTemplateHandler() handler.EventHandler {
+	enqueueRef := func(ref string, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+		if ref == "" {
+			return
+		}
+		q.Add(reconcile.Request{NamespacedName: types.NamespacedName{Name: ref}})
+	}
+	return handler.Funcs{
+		CreateFunc: func(_ context.Context, e event.CreateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			if inst, ok := e.Object.(*devhubv1alpha1.AppInstance); ok {
+				enqueueRef(inst.Spec.TemplateRef, q)
+			}
+		},
+		UpdateFunc: func(_ context.Context, e event.UpdateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			oldInst, oldOK := e.ObjectOld.(*devhubv1alpha1.AppInstance)
+			newInst, newOK := e.ObjectNew.(*devhubv1alpha1.AppInstance)
+			if oldOK {
+				enqueueRef(oldInst.Spec.TemplateRef, q)
+			}
+			// q is a set keyed by Request — adding the same ref twice (when the
+			// templateRef is unchanged) collapses to a single reconcile.
+			if newOK {
+				enqueueRef(newInst.Spec.TemplateRef, q)
+			}
+		},
+		DeleteFunc: func(_ context.Context, e event.DeleteEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			if inst, ok := e.Object.(*devhubv1alpha1.AppInstance); ok {
+				enqueueRef(inst.Spec.TemplateRef, q)
+			}
+		},
+		GenericFunc: func(_ context.Context, e event.GenericEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			if inst, ok := e.Object.(*devhubv1alpha1.AppInstance); ok {
+				enqueueRef(inst.Spec.TemplateRef, q)
+			}
+		},
+	}
 }

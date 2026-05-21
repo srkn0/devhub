@@ -59,6 +59,22 @@ func (r *EnvironmentReconciler) reconcileNamespace(ctx context.Context, env *dev
 		ns.Labels[envLabel] = env.Name
 		ns.Labels["devhub.srkn.me/dev-namespace"] = "true"
 
+		// Pod Security Admission — the primary backstop against privileged
+		// workloads landing in a tenant namespace (e.g. via the `manifest`
+		// AppTemplate source, which the API server gates here regardless of
+		// what the operator's own field-level checks allow). 'baseline' is
+		// deliberate, not 'restricted': baseline blocks the actual threat
+		// surface (privileged, hostNetwork/PID/IPC, hostPath, host ports)
+		// while still admitting the operator's own builtin/helm workloads,
+		// which do not all satisfy 'restricted' (e.g. seccomp/runAsNonRoot
+		// not universally set by upstream charts). 'warn: restricted' keeps
+		// the stricter profile visible as advisory warnings without
+		// rejecting anything. Applied every reconcile so it survives drift.
+		ns.Labels["pod-security.kubernetes.io/enforce"] = "baseline"
+		ns.Labels["pod-security.kubernetes.io/enforce-version"] = "latest"
+		ns.Labels["pod-security.kubernetes.io/warn"] = "restricted"
+		ns.Labels["pod-security.kubernetes.io/warn-version"] = "latest"
+
 		if ns.Annotations == nil {
 			ns.Annotations = map[string]string{}
 		}

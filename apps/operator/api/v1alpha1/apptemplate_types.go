@@ -11,7 +11,13 @@ import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 // one to route to — backendServiceName must be set explicitly. Builtin and
 // custom sources create exactly one Service named after the AppInstance, so
 // it stays optional there.
-// +kubebuilder:validation:XValidation:rule="!(has(self.expose) && (has(self.source.helm) || has(self.source.manifest))) || (has(self.expose.backendServiceName) && self.expose.backendServiceName != ”)",message="expose.backendServiceName must be set when source is helm or manifest"
+//
+// The non-empty check uses size(...) > 0 rather than a comparison against
+// an empty-string literal: gofmt rewrites a pair of straight single quotes
+// in a comment into a typographic curly quote (U+201D), which is not a
+// valid CEL string literal — size() is gofmt-safe and semantically
+// identical for a present (non-null) string field.
+// +kubebuilder:validation:XValidation:rule="!(has(self.expose) && (has(self.source.helm) || has(self.source.manifest))) || (has(self.expose.backendServiceName) && size(self.expose.backendServiceName) > 0)",message="expose.backendServiceName must be set when source is helm or manifest"
 type AppTemplateSpec struct {
 	// +kubebuilder:validation:MinLength=1
 	DisplayName   string `json:"displayName"`

@@ -60,6 +60,12 @@ spec:
               one to route to — backendServiceName must be set explicitly. Builtin and
               custom sources create exactly one Service named after the AppInstance, so
               it stays optional there.
+
+              The non-empty check uses size(...) > 0 rather than a comparison against
+              an empty-string literal: gofmt rewrites a pair of straight single quotes
+              in a comment into a typographic curly quote (U+201D), which is not a
+              valid CEL string literal — size() is gofmt-safe and semantically
+              identical for a present (non-null) string field.
             properties:
               description:
                 type: string
@@ -195,8 +201,8 @@ spec:
             - message: expose.backendServiceName must be set when source is helm or
                 manifest
               rule: '!(has(self.expose) && (has(self.source.helm) || has(self.source.manifest)))
-                || (has(self.expose.backendServiceName) && self.expose.backendServiceName
-                != '''')'
+                || (has(self.expose.backendServiceName) && size(self.expose.backendServiceName)
+                > 0)'
           status:
             properties:
               conditions:

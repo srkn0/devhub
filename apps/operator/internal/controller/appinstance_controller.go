@@ -38,6 +38,14 @@ const (
 	// chart repo would otherwise hang the entire reconcile worker for whatever
 	// the manager's global budget is.
 	helmOpTimeout = 30 * time.Second
+
+	// forceDeleteAnnotation is an operator escape hatch. A persistently
+	// failing Helm uninstall would otherwise block finalizer removal forever,
+	// leaving the AppInstance stuck in Terminating. Setting this annotation to
+	// "true" tells finalize() to remove the finalizer despite an uninstall
+	// failure (accepting a possible leaked Helm release, which is logged and
+	// surfaced as a Warning event for an admin to clean up by hand).
+	forceDeleteAnnotation = "devhub.srkn.me/force-delete"
 )
 
 type AppInstanceReconciler struct {
@@ -215,10 +223,25 @@ func (r *AppInstanceReconciler) finalize(ctx context.Context, instance *devhubv1
 		defer cancel()
 		if err := templates.HelmUninstall(uctx, r.RestConfig, instance.Namespace, instance.Name); err != nil {
 			if !templates.IsReleaseNotFound(err) {
-				log.Error(err, "Helm uninstall failed; will retry", "name", instance.Name)
-				return ctrl.Result{}, fmt.Errorf("helm uninstall: %w", err)
+				// Escape hatch: an operator can break a permanently stuck
+				// Terminating AppInstance by annotating it. We then drop the
+				// finalizer despite the failure, accepting that the Helm
+				// release may leak — logged and evented for manual cleanup.
+				if instance.Annotations[forceDeleteAnnotation] == "true" {
+					log.Error(err, "Helm uninstall failed; force-delete annotation set, removing finalizer anyway",
+						"name", instance.Name, "leakedRelease", instance.Name)
+					if r.Recorder != nil {
+						r.Recorder.Eventf(instance, corev1.EventTypeWarning, "ForceDeleted",
+							"Helm uninstall failed (%v); force-delete removed finalizer — Helm release %q may be leaked in namespace %s",
+							err, instance.Name, instance.Namespace)
+					}
+				} else {
+					log.Error(err, "Helm uninstall failed; will retry", "name", instance.Name)
+					return ctrl.Result{}, fmt.Errorf("helm uninstall: %w", err)
+				}
+			} else {
+				log.Info("Helm uninstall: no release found (benign)", "name", instance.Name)
 			}
-			log.Info("Helm uninstall: no release found (benign)", "name", instance.Name)
 		}
 	}
 

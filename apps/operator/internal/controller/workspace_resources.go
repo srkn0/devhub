@@ -214,7 +214,9 @@ func buildWorkspaceDeployment(ws *devhubv1alpha1.Workspace) (*appsv1.Deployment,
 
 	dep := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      ws.Name,
+			// Match the name the caller (reconcileWorkspaceDeployment) keys
+			// CreateOrUpdate on; a bare ws.Name here was dead/misleading.
+			Name:      workspaceDeploymentName(ws.Name),
 			Namespace: ws.Namespace,
 			Labels:    ls,
 		},

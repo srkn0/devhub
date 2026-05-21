@@ -22,7 +22,7 @@ import (
 	"github.com/srkn0/devhub-operator/internal/routing"
 )
 
-const workspaceFinalizer = "workspace.srkn.me/finalizer"
+const workspaceFinalizer = "workspace.devhub.srkn.me/finalizer"
 
 // WorkspaceReconciler reconciles a Workspace object.
 type WorkspaceReconciler struct {
