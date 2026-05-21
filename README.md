@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="banner.png" alt="devhub" width="100%" />
+</p>
+
 # devhub
 
 A Kubernetes self-service platform. Developers deploy databases, services, and IDE workspaces from a browser — no kubeconfig, no helm install, no kubectl.
