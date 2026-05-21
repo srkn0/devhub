@@ -17,6 +17,11 @@ export interface DhModalProps {
 export function DhModal({ open, onClose, title, children, footer, width = 480 }: DhModalProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
+  // Where the most recent mousedown landed. The overlay closes only when a
+  // click both starts and ends on the overlay itself — without this, a
+  // text-selection drag that begins inside the dialog and releases over the
+  // backdrop synthesizes a click on the overlay and discards the input.
+  const mouseDownTarget = useRef<EventTarget | null>(null);
 
   // Focus trap, initial focus, focus restoration and body scroll lock — all
   // gated on `open` so the hook is a no-op while the modal is closed.
@@ -36,7 +41,14 @@ export function DhModal({ open, onClose, title, children, footer, width = 480 }:
   if (!open) return null;
   return (
     <div
-      onClick={onClose}
+      onMouseDown={(e) => {
+        mouseDownTarget.current = e.target;
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && mouseDownTarget.current === e.currentTarget) {
+          onClose();
+        }
+      }}
       style={{
         position: "fixed",
         inset: 0,

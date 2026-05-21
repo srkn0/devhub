@@ -13,7 +13,9 @@ export default function Providers({ children }: { children: React.ReactNode }) {
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <QueryClientProvider client={queryClient}>
         {children}
-        <ReactQueryDevtools />
+        {/* Dev-only: the gate lets the bundler drop ReactQueryDevtools from
+            the production client bundle entirely. */}
+        {process.env.NODE_ENV !== "production" && <ReactQueryDevtools />}
       </QueryClientProvider>
       <Toaster richColors />
     </ThemeProvider>
