@@ -37,8 +37,13 @@ jobs:
       - name: go vet
         run: go vet ./...
 
-      - name: go test
-        run: go test ./...
+      - name: make test
+        # `make test` provisions envtest's control-plane binaries (etcd,
+        # kube-apiserver) via setup-envtest and exports KUBEBUILDER_ASSETS.
+        # A bare `go test ./...` has no control plane, so the envtest suites
+        # fail in BeforeSuite; it would also pull in the e2e suite, which
+        # needs a real cluster. `make test` excludes e2e.
+        run: make test
 
   ts-checks:
     name: TypeScript typecheck
@@ -70,6 +75,13 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Generate Prisma client
+        # Install runs with --ignore-scripts, so @devhub/db's postinstall
+        # (prisma generate) is skipped. Without the generated client, tsc
+        # cannot resolve @devhub/db's types and the typecheck fails across
+        # every package that touches the database.
+        run: pnpm --filter @devhub/db run db:generate
 
       - name: Typecheck
         # turbo check-types fans out to every package that declares a
