@@ -17,6 +17,12 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import {
+  EnvOverridesEditor,
+  type EnvRow,
+  envRowsValid,
+  trimEnvRows,
+} from "@/components/env-overrides-editor";
 import { href } from "@/lib/href";
 import { trpc } from "@/utils/trpc";
 
@@ -39,9 +45,17 @@ export default function InstanceDetailClient({ name }: { name: string }) {
     },
   });
   const templates = useQuery(trpc.appTemplate.list.queryOptions());
-  const exposesWebUi = !!templates.data?.find((t) => t.name === inst.data?.templateRef)?.exposesWebUi;
+  const sourceTemplate = templates.data?.find((t) => t.name === inst.data?.templateRef);
+  const exposesWebUi = !!sourceTemplate?.exposesWebUi;
+  // Env overrides only reach the workload for builtin/custom sources — the
+  // operator can't touch Helm-chart or raw-manifest resources.
+  const envEditable =
+    sourceTemplate?.sourceType === "builtin" ||
+    sourceTemplate?.sourceType === "custom";
   const [tab, setTab] = useState<Tab>("overview");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [envOpen, setEnvOpen] = useState(false);
+  const [envRows, setEnvRows] = useState<EnvRow[]>([]);
 
   const restartMutation = useMutation(
     trpc.appInstance.restart.mutationOptions({
@@ -61,6 +75,23 @@ export default function InstanceDetailClient({ name }: { name: string }) {
       onError: (err) => toast.error(err.message),
     }),
   );
+  const updateMutation = useMutation(
+    trpc.appInstance.update.mutationOptions({
+      onSuccess: () => {
+        toast.success("Environment variables updated");
+        queryClient.invalidateQueries({
+          queryKey: trpc.appInstance.get.queryKey({ name }),
+        });
+        setEnvOpen(false);
+      },
+      onError: (err) => toast.error(err.message),
+    }),
+  );
+
+  function openEnvEdit() {
+    setEnvRows((inst.data?.envOverrides ?? []).map((e) => ({ ...e })));
+    setEnvOpen(true);
+  }
 
   if (inst.isLoading) {
     return (
@@ -163,6 +194,11 @@ export default function InstanceDetailClient({ name }: { name: string }) {
                 Web UI · pending
               </DhButton>
             ) : null}
+            {envEditable && (
+              <DhButton icon="edit" onClick={openEnvEdit}>
+                Env vars
+              </DhButton>
+            )}
             <DhButton icon="restart" onClick={() => restartMutation.mutate({ name })}>
               Restart
             </DhButton>
@@ -197,6 +233,35 @@ export default function InstanceDetailClient({ name }: { name: string }) {
           and its associated Deployment, Service, PVC, and credentials. This can&rsquo;t be undone.
         </p>
       </DhModal>
+
+      <DhModal
+        open={envOpen}
+        onClose={() => setEnvOpen(false)}
+        title="Edit environment variables"
+        width={560}
+        footer={
+          <>
+            <DhButton onClick={() => setEnvOpen(false)}>Cancel</DhButton>
+            <DhButton
+              variant="primary"
+              disabled={updateMutation.isPending || !envRowsValid(envRows)}
+              onClick={() =>
+                updateMutation.mutate({ name, envOverrides: trimEnvRows(envRows) })
+              }
+            >
+              {updateMutation.isPending ? "Saving…" : "Save"}
+            </DhButton>
+          </>
+        }
+      >
+        <Stack gap={12}>
+          <p style={{ margin: 0, fontSize: 12, color: "var(--fg-muted)", lineHeight: 1.5 }}>
+            Overrides merge on top of the template's environment. Saving rolls the
+            instance's pods so the new values take effect.
+          </p>
+          <EnvOverridesEditor rows={envRows} onChange={setEnvRows} />
+        </Stack>
+      </DhModal>
     </Stack>
   );
 }
@@ -208,6 +273,7 @@ interface InstanceDetail {
   ready: boolean;
   namespace: string;
   storage: string;
+  envOverrides: { name: string; value: string }[];
   url: string;
   credentialsSecret: string;
   createdAt: string;
@@ -586,6 +652,8 @@ function SpecTab({ inst }: { inst: InstanceDetail }) {
             spec: {
               templateRef: inst.templateRef,
               storage: inst.storage || undefined,
+              envOverrides:
+                inst.envOverrides.length > 0 ? inst.envOverrides : undefined,
             },
             status: {
               phase: inst.phase,

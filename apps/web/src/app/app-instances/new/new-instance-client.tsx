@@ -1,7 +1,7 @@
 "use client";
 
-import { Code, EmptyState, SectionHeader, Tag } from "@devhub/ui/components/dh-atoms";
-import { DhButton, DhIconButton } from "@devhub/ui/components/dh-button";
+import { EmptyState, SectionHeader, Tag } from "@devhub/ui/components/dh-atoms";
+import { DhButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
 import { DhInput } from "@devhub/ui/components/dh-input";
 import { Icon } from "@devhub/ui/components/icon";
@@ -12,11 +12,15 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import {
+  EnvOverridesEditor,
+  type EnvRow,
+  envRowsValid,
+  trimEnvRows,
+} from "@/components/env-overrides-editor";
 import { href } from "@/lib/href";
 import { slugify } from "@/lib/slug";
 import { trpc } from "@/utils/trpc";
-
-type EnvRow = { name: string; value: string };
 
 const SOURCE_ICON: Record<string, string> = {
   builtin: "cube",
@@ -39,12 +43,12 @@ const PRESET_SUMMARY: Record<string, string> = {
 export default function NewInstanceClient({ initialTemplate }: { initialTemplate: string | null }) {
   const router = useRouter();
   const templates = useQuery(trpc.appTemplate.list.queryOptions());
+  const instances = useQuery(trpc.appInstance.list.queryOptions());
 
   const [selectedTemplate, setSelectedTemplate] = useState<string | null>(initialTemplate);
   const [instanceName, setInstanceName] = useState("");
   const [storageOverride, setStorageOverride] = useState("");
   const [envRows, setEnvRows] = useState<EnvRow[]>([]);
-  const [envExpanded, setEnvExpanded] = useState(false);
 
   useEffect(() => {
     if (initialTemplate && !instanceName) setInstanceName(initialTemplate);
@@ -54,6 +58,19 @@ export default function NewInstanceClient({ initialTemplate }: { initialTemplate
     () => templates.data?.find((t) => t.name === selectedTemplate) ?? null,
     [templates.data, selectedTemplate],
   );
+
+  // Manifest templates can only back one instance per environment — their
+  // inline YAML uses fixed resource names, so a second deploy collides. A
+  // template already present in the instance list is off-limits for a redeploy.
+  const deployedTemplateRefs = useMemo(
+    () => new Set((instances.data ?? []).map((i) => i.templateRef)),
+    [instances.data],
+  );
+  const blockingInstance =
+    tpl?.sourceType === "manifest"
+      ? ((instances.data ?? []).find((i) => i.templateRef === tpl.name) ?? null)
+      : null;
+  const manifestBlocked = !!blockingInstance;
 
   const createMutation = useMutation(
     trpc.appInstance.create.mutationOptions({
@@ -65,13 +82,17 @@ export default function NewInstanceClient({ initialTemplate }: { initialTemplate
     }),
   );
 
-  const trimmedEnvRows = useMemo(
-    () => envRows.filter((r) => r.name.trim() !== ""),
-    [envRows],
-  );
-  const envNameValid = trimmedEnvRows.every((r) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(r.name));
   const canDeploy =
-    !!selectedTemplate && !!instanceName.match(/^[a-z0-9][a-z0-9-]*$/) && envNameValid;
+    !!selectedTemplate &&
+    !!instanceName.match(/^[a-z0-9][a-z0-9-]*$/) &&
+    envRowsValid(envRows) &&
+    !manifestBlocked;
+
+  // Storage + env overrides only reach the workload for builtin/custom sources.
+  // Helm charts are opaque to the operator and the manifest reconciler applies
+  // raw YAML — for those, the overrides would be silently ignored.
+  const supportsOverrides =
+    tpl?.sourceType === "builtin" || tpl?.sourceType === "custom";
 
   return (
     <div style={{ maxWidth: 900, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
@@ -119,11 +140,19 @@ export default function NewInstanceClient({ initialTemplate }: { initialTemplate
               .filter((t) => t.available !== false)
               .map((t) => {
                 const active = selectedTemplate === t.name;
+                const blocked =
+                  t.sourceType === "manifest" && deployedTemplateRefs.has(t.name);
                 return (
                   <button
                     key={t.name}
                     type="button"
+                    disabled={blocked}
                     onClick={() => setSelectedTemplate(t.name)}
+                    title={
+                      blocked
+                        ? "This manifest template already has an instance in this environment."
+                        : undefined
+                    }
                     style={{
                       position: "relative",
                       display: "flex",
@@ -134,7 +163,8 @@ export default function NewInstanceClient({ initialTemplate }: { initialTemplate
                       background: active ? "var(--accent-soft)" : "var(--bg-elev)",
                       border: `1px solid ${active ? "var(--accent)" : "var(--border)"}`,
                       textAlign: "left",
-                      cursor: "pointer",
+                      cursor: blocked ? "not-allowed" : "pointer",
+                      opacity: blocked ? 0.55 : 1,
                       transition: "border-color 120ms ease, background 120ms ease",
                     }}
                   >
@@ -177,6 +207,7 @@ export default function NewInstanceClient({ initialTemplate }: { initialTemplate
                       <Tag size="sm">{t.sourceType}</Tag>
                       {t.preset && <Tag size="sm">{t.preset}</Tag>}
                       {t.needsPassword && <Tag size="sm" icon="key">credentials</Tag>}
+                      {blocked && <Tag size="sm" icon="checkCircle">deployed</Tag>}
                     </div>
                   </button>
                 );
@@ -188,107 +219,56 @@ export default function NewInstanceClient({ initialTemplate }: { initialTemplate
       {tpl && (
         <DhCard padding={18}>
           <SectionHeader title="2 · Configure" dense />
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <Field label="Instance name" hint="Lowercase letters, digits, and hyphens.">
-              <DhInput
-                value={instanceName}
-                onChange={(v) => setInstanceName(slugify(v))}
-                placeholder={tpl.preset || "my-instance"}
-                mono
-                autoFocus
-              />
-            </Field>
-            <Field label="Storage override" hint="Leave blank to use the template default.">
-              <DhInput value={storageOverride} onChange={setStorageOverride} placeholder="2Gi" mono />
-            </Field>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => setEnvExpanded((v) => !v)}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  background: "transparent",
-                  border: "none",
-                  padding: 0,
-                  cursor: "pointer",
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  color: "var(--fg)",
-                }}
+          {blockingInstance ? (
+            <div
+              style={{
+                fontSize: 12.5,
+                color: "var(--fg-muted)",
+                padding: "12px 14px",
+                background: "var(--bg-sunken)",
+                borderRadius: 6,
+                borderLeft: "2px solid var(--status-failed)",
+                lineHeight: 1.6,
+              }}
+            >
+              <strong style={{ color: "var(--fg)" }}>Already deployed.</strong> A
+              manifest template can only run one instance per environment — its
+              inline YAML uses fixed resource names.{" "}
+              <Link
+                href={href.appInstance(blockingInstance.name)}
+                style={{ color: "var(--accent)", fontFamily: "var(--font-mono)" }}
               >
-                <Icon name={envExpanded ? "chevronDown" : "chevronRight"} size={14} color="var(--fg-subtle)" />
-                Environment overrides
-                {trimmedEnvRows.length > 0 && (
-                  <Tag size="sm">{trimmedEnvRows.length}</Tag>
-                )}
-              </button>
-              {envExpanded && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  <span style={{ fontSize: 11.5, color: "var(--fg-subtle)" }}>
-                    Names matching the template's vars replace the value; new names are appended.
-                    Useful for tweaking <Code>POSTGRES_DB</Code>, <Code>MINIO_ROOT_USER</Code>, or adding custom config.
-                  </span>
-                  {envRows.length === 0 ? (
-                    <div style={{ fontSize: 12, color: "var(--fg-subtle)" }}>No overrides yet.</div>
-                  ) : (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                      {envRows.map((row, idx) => {
-                        const nameInvalid =
-                          row.name.trim() !== "" && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(row.name);
-                        return (
-                          <div
-                            key={idx}
-                            style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 6 }}
-                          >
-                            <DhInput
-                              value={row.name}
-                              onChange={(v) =>
-                                setEnvRows((rows) =>
-                                  rows.map((r, i) => (i === idx ? { ...r, name: v } : r)),
-                                )
-                              }
-                              placeholder="NAME"
-                              mono
-                              error={nameInvalid || undefined}
-                            />
-                            <DhInput
-                              value={row.value}
-                              onChange={(v) =>
-                                setEnvRows((rows) =>
-                                  rows.map((r, i) => (i === idx ? { ...r, value: v } : r)),
-                                )
-                              }
-                              placeholder="value"
-                              mono
-                            />
-                            <DhIconButton
-                              name="trash"
-                              title="Remove"
-                              onClick={() =>
-                                setEnvRows((rows) => rows.filter((_, i) => i !== idx))
-                              }
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                  <div>
-                    <DhButton
-                      size="sm"
-                      icon="plus"
-                      onClick={() => setEnvRows((rows) => [...rows, { name: "", value: "" }])}
-                    >
-                      Add variable
-                    </DhButton>
-                  </div>
-                </div>
+                {blockingInstance.name}
+              </Link>{" "}
+              already uses this template. Delete it first to redeploy.
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <Field label="Instance name" hint="Lowercase letters, digits, and hyphens.">
+                <DhInput
+                  value={instanceName}
+                  onChange={(v) => setInstanceName(slugify(v))}
+                  placeholder={tpl.preset || "my-instance"}
+                  mono
+                  autoFocus
+                />
+              </Field>
+
+              {supportsOverrides ? (
+                <>
+                  <Field label="Storage override" hint="Leave blank to use the template default.">
+                    <DhInput value={storageOverride} onChange={setStorageOverride} placeholder="2Gi" mono />
+                  </Field>
+                  <EnvOverridesEditor rows={envRows} onChange={setEnvRows} collapsible />
+                </>
+              ) : (
+                <span style={{ fontSize: 11.5, color: "var(--fg-subtle)" }}>
+                  Helm and manifest instances are configured at the template level —
+                  there are no per-instance storage or environment overrides.
+                </span>
               )}
             </div>
-          </div>
+          )}
         </DhCard>
       )}
 
@@ -300,14 +280,15 @@ export default function NewInstanceClient({ initialTemplate }: { initialTemplate
           variant="primary"
           icon="server"
           disabled={!canDeploy || createMutation.isPending}
-          onClick={() =>
+          onClick={() => {
+            const overrides = trimEnvRows(envRows);
             createMutation.mutate({
               name: instanceName,
               templateRef: selectedTemplate!,
               storage: storageOverride || undefined,
-              envOverrides: trimmedEnvRows.length > 0 ? trimmedEnvRows : undefined,
-            })
-          }
+              envOverrides: overrides.length > 0 ? overrides : undefined,
+            });
+          }}
         >
           {createMutation.isPending ? "Deploying…" : "Deploy"}
         </DhButton>
