@@ -3,12 +3,11 @@
 import { Code, EmptyState, SectionHeader, Tag } from "@devhub/ui/components/dh-atoms";
 import { DhButton, DhIconButton } from "@devhub/ui/components/dh-button";
 import { DhCard } from "@devhub/ui/components/dh-card";
-import { DhInput } from "@devhub/ui/components/dh-input";
 import { DhModal } from "@devhub/ui/components/dh-modal";
 import { Icon } from "@devhub/ui/components/icon";
 import { KeyValueRow, Row, Stack } from "@devhub/ui/components/layout";
 import { PhasePill } from "@devhub/ui/components/phase-pill";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -38,21 +37,9 @@ export default function TemplateDetailClient({
   userId: string;
 }) {
   const router = useRouter();
-  const queryClient = useQueryClient();
   const tpl = useQuery(trpc.appTemplate.get.queryOptions({ name }));
   const instances = useQuery(trpc.appInstance.list.queryOptions());
 
-  const updateMutation = useMutation(
-    trpc.appTemplate.update.mutationOptions({
-      onSuccess: () => {
-        toast.success("Template updated");
-        queryClient.invalidateQueries({ queryKey: trpc.appTemplate.get.queryKey({ name }) });
-        queryClient.invalidateQueries({ queryKey: trpc.appTemplate.list.queryKey() });
-        setEditOpen(false);
-      },
-      onError: (err) => toast.error(err.message),
-    }),
-  );
   const deleteMutation = useMutation(
     trpc.appTemplate.delete.mutationOptions({
       onSuccess: () => {
@@ -63,16 +50,7 @@ export default function TemplateDetailClient({
     }),
   );
 
-  const [editOpen, setEditOpen] = useState(false);
-  const [editDisplay, setEditDisplay] = useState("");
-  const [editDesc, setEditDesc] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
-
-  function openEdit() {
-    setEditDisplay(tpl.data?.displayName ?? "");
-    setEditDesc(tpl.data?.description ?? "");
-    setEditOpen(true);
-  }
 
   if (tpl.isLoading) {
     return (
@@ -157,9 +135,9 @@ export default function TemplateDetailClient({
             </Link>
             {canMutate && (
               <>
-                <DhButton icon="edit" onClick={openEdit}>
-                  Edit
-                </DhButton>
+                <Link href={href.editTemplate(t.name)} style={{ textDecoration: "none" }}>
+                  <DhButton icon="edit">Edit</DhButton>
+                </Link>
                 <DhIconButton name="trash" title="Delete" onClick={() => setConfirmDelete(true)} />
               </>
             )}
@@ -205,46 +183,6 @@ export default function TemplateDetailClient({
           )}
         </DhCard>
       </div>
-
-      <DhModal
-        open={editOpen}
-        onClose={() => setEditOpen(false)}
-        title="Edit template"
-        width={480}
-        footer={
-          <>
-            <DhButton onClick={() => setEditOpen(false)}>Cancel</DhButton>
-            <DhButton
-              variant="primary"
-              onClick={() =>
-                updateMutation.mutate({
-                  name: t.name,
-                  displayName: editDisplay,
-                  description: editDesc,
-                })
-              }
-              disabled={updateMutation.isPending}
-            >
-              {updateMutation.isPending ? "Saving…" : "Save"}
-            </DhButton>
-          </>
-        }
-      >
-        <Stack gap={16}>
-          <Stack gap={6}>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Display name</label>
-            <DhInput value={editDisplay} onChange={setEditDisplay} />
-          </Stack>
-          <Stack gap={6}>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Description</label>
-            <DhInput value={editDesc} onChange={setEditDesc} />
-          </Stack>
-          <p style={{ margin: 0, fontSize: 11.5, color: "var(--fg-subtle)" }}>
-            Source type, preset, and per-source-type fields stay locked — changing them would
-            re-shape running instances. Delete + recreate the template for those edits.
-          </p>
-        </Stack>
-      </DhModal>
 
       <DhModal
         open={confirmDelete}

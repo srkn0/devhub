@@ -18,6 +18,9 @@ export const href = {
   template(name: string): Route {
     return `/templates/${encodeURIComponent(name)}` as Route;
   },
+  editTemplate(name: string): Route {
+    return `/templates/${encodeURIComponent(name)}/edit` as Route;
+  },
   environment(name: string): Route {
     return `/environments/${encodeURIComponent(name)}` as Route;
   },
