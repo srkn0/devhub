@@ -82,17 +82,18 @@ dev:
           runAsNonRoot: false
           runAsUser: 0
           runAsGroup: 0
-      # The chart's prod limit (512Mi) OOM-kills `pnpm install` + `next dev`.
-      # Give the dev container real headroom.
+      # next dev (webpack) is memory-hungry — 2Gi still OOM-killed it, so
+      # give the web dev container a generous 4Gi. The chart's prod limit
+      # (512Mi) is for the slim standalone build, not the dev toolchain.
       - op: replace
         path: spec.containers.name=web.resources
         value:
           limits:
             cpu: "2"
-            memory: 2Gi
+            memory: 4Gi
           requests:
             cpu: 100m
-            memory: 256Mi
+            memory: 512Mi
     persistenceOptions:
       name: devhub-web-devspace
     persistPaths:
