@@ -117,7 +117,10 @@ export function createAuth() {
             // both self-promote. Lock key is an arbitrary fixed integer —
             // every concurrent first-user attempt serialises on it.
             const role = await prisma.$transaction(async (tx) => {
-              await tx.$queryRaw`SELECT pg_advisory_xact_lock(4815162342)`;
+              // $executeRaw, not $queryRaw: pg_advisory_xact_lock returns SQL
+              // `void`, which Prisma's pg driver adapter cannot deserialize
+              // as a result column. $executeRaw only reports the row count.
+              await tx.$executeRaw`SELECT pg_advisory_xact_lock(4815162342)`;
               const existing = await tx.user.count({ where: { role: "admin" } });
               return existing === 0 ? "admin" : null;
             });

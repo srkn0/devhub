@@ -289,7 +289,12 @@ export const appInstancesRouter = router({
       // low-frequency, human-driven path.
       try {
         await prisma.$transaction(async (tx) => {
-          await tx.$queryRaw`SELECT pg_advisory_xact_lock(${namespaceLockKey(namespace)})`;
+          // $executeRaw, not $queryRaw: pg_advisory_xact_lock returns SQL
+          // `void`, and Prisma's pg driver adapter throws
+          // UnsupportedNativeDataType when it tries to deserialize a void
+          // result column. $executeRaw only reports the row count, so the
+          // void column is never type-mapped.
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${namespaceLockKey(namespace)})`;
           await enforceQuota(ctx.k8sCustomObjects, ctx.env, namespace, "appInstance");
           await ctx.k8sCustomObjects.createNamespacedCustomObject(
             APPINSTANCE_GROUP,

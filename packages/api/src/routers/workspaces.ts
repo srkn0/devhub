@@ -112,7 +112,12 @@ export const workspacesRouter = router({
         // and the create. This pins a DB connection across a K8s call —
         // acceptable on this low-frequency, human-driven path.
         await prisma.$transaction(async (tx) => {
-          await tx.$queryRaw`SELECT pg_advisory_xact_lock(${namespaceLockKey(namespace)})`;
+          // $executeRaw, not $queryRaw: pg_advisory_xact_lock returns SQL
+          // `void`, and Prisma's pg driver adapter throws
+          // UnsupportedNativeDataType when it tries to deserialize a void
+          // result column. $executeRaw only reports the row count, so the
+          // void column is never type-mapped.
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${namespaceLockKey(namespace)})`;
           await enforceQuota(ctx.k8sCustomObjects, ctx.env, namespace, "workspace");
           await ctx.k8sCustomObjects.createNamespacedCustomObject(
             WORKSPACE_GROUP,

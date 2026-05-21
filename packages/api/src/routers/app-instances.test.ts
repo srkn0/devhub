@@ -18,9 +18,9 @@ vi.mock("@devhub/db", () => ({
     },
     // appInstance.create wraps [advisory lock + quota + K8s create] in an
     // interactive $transaction. The mock runs the callback with a tx stub
-    // whose $queryRaw (the pg_advisory_xact_lock SELECT) is a no-op.
+    // whose $executeRaw (the pg_advisory_xact_lock SELECT) is a no-op.
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
-      fn({ $queryRaw: vi.fn(async () => []) }),
+      fn({ $executeRaw: vi.fn(async () => 1) }),
     ),
   },
 }));
