@@ -6,11 +6,15 @@ import { resolveTenant, TenantError } from "@devhub/api/lib/tenancy";
 import { k8sAppsV1, k8sCustomObjects, k8sCoreV1, k8sLog } from "./k8s";
 import { auth } from "@devhub/auth";
 import { getActiveOrgId } from "@devhub/auth/types";
+import { env } from "@devhub/env/server";
 import { trpcServer } from "@hono/trpc-server";
 import { initLogger } from "evlog";
 import { createAuthMiddleware, type BetterAuthInstance } from "evlog/better-auth";
 import { evlog, type EvlogVariables } from "evlog/hono";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { cors } from "hono/cors";
+import { secureHeaders } from "hono/secure-headers";
 import { streamSSE } from "hono/streaming";
 import { serve } from "@hono/node-server";
 import { Writable } from "node:stream";
@@ -27,6 +31,15 @@ const identifyUser = createAuthMiddleware(auth as BetterAuthInstance, {
 const app = new Hono<EvlogVariables>();
 
 app.use(evlog());
+app.use(
+  secureHeaders(),
+);
+app.use(
+  cors({
+    origin: env.BETTER_AUTH_URL,
+    credentials: true,
+  }),
+);
 app.use("*", async (c, next) => {
   await identifyUser(c.get("log"), c.req.raw.headers, c.req.path);
   await next();
@@ -36,6 +49,7 @@ app.on(["POST", "GET"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 
 app.use(
   "/trpc/*",
+  bodyLimit({ maxSize: 512 * 1024 }),
   trpcServer({
     router: appRouter,
     createContext: (_opts, context) => {
@@ -78,7 +92,8 @@ app.get("/api/logs/:pod", async (c) => {
   if (container && !K8S_NAME_RE.test(container)) return c.text("Invalid container name", 400);
 
   const follow = c.req.query("follow") !== "0";
-  const tailLines = Math.max(1, Math.min(2000, parseInt(c.req.query("tail") || "200", 10)));
+  const tailRaw = parseInt(c.req.query("tail") ?? "", 10);
+  const tailLines = Math.max(1, Math.min(2000, Number.isFinite(tailRaw) ? tailRaw : 200));
 
   // Confirm the pod actually exists in this tenant's namespace AND was
   // created by devhub. The two known operator-set values are "devhub" (used
@@ -108,64 +123,76 @@ app.get("/api/logs/:pod", async (c) => {
     metadata: { envName: tenant.env.envName, container },
   });
 
-  return streamSSE(c, async (stream) => {
-    let buffer = "";
-    let aborted = false;
+  return streamSSE(
+    c,
+    async (stream) => {
+      let buffer = "";
+      let aborted = false;
 
-    const writable = new Writable({
-      write(chunk, _enc, cb) {
-        if (aborted) return cb();
-        buffer += chunk.toString("utf8");
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        Promise.all(lines.map((line) => stream.writeSSE({ data: line, event: "log" }))).then(
-          () => cb(),
-          (err) => cb(err),
-        );
-      },
-    });
+      const writable = new Writable({
+        write(chunk, _enc, cb) {
+          if (aborted) return cb();
+          buffer += chunk.toString("utf8");
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          Promise.all(lines.map((line) => stream.writeSSE({ data: line, event: "log" }))).then(
+            () => cb(),
+            (err) => cb(err),
+          );
+        },
+      });
 
-    let logRequest: { abort?: () => void } | undefined;
-    try {
-      logRequest = await k8sLog.log(namespace, pod, container, writable, {
-        follow,
-        tailLines,
-        timestamps: false,
-      });
-      // Hold the SSE open until either the HTTP client disconnects or the
-      // upstream log stream ends. No polling — both events resolve the
-      // promise once.
-      await new Promise<void>((resolve) => {
-        const finish = () => {
-          if (aborted) return;
-          aborted = true;
-          try {
-            logRequest?.abort?.();
-          } catch {
-            /* ignore */
-          }
-          resolve();
-        };
-        stream.onAbort(finish);
-        writable.once("finish", finish);
-        writable.once("close", finish);
-      });
-    } catch (err) {
-      // Log the full error server-side; only emit a generic event to the
-      // client. K8s apiserver errors can include internal endpoint or
-      // RBAC detail that has no business leaking to the browser.
-      console.error("[logs] sse stream failed", {
-        namespace,
-        pod,
-        container,
-        err: (err as Error).message,
-      });
+      let logRequest: { abort?: () => void } | undefined;
+      try {
+        logRequest = await k8sLog.log(namespace, pod, container, writable, {
+          follow,
+          tailLines,
+          timestamps: false,
+        });
+        // Hold the SSE open until either the HTTP client disconnects or the
+        // upstream log stream ends. No polling — both events resolve the
+        // promise once.
+        await new Promise<void>((resolve) => {
+          const finish = () => {
+            if (aborted) return;
+            aborted = true;
+            try {
+              logRequest?.abort?.();
+            } catch {
+              /* ignore */
+            }
+            resolve();
+          };
+          stream.onAbort(finish);
+          writable.once("finish", finish);
+          writable.once("close", finish);
+        });
+      } catch (err) {
+        // Log the full error server-side; only emit a generic event to the
+        // client. K8s apiserver errors can include internal endpoint or
+        // RBAC detail that has no business leaking to the browser.
+        console.error("[logs] sse stream failed", {
+          namespace,
+          pod,
+          container,
+          err: (err as Error).message,
+        });
+        await stream.writeSSE({
+          data: "[devhub] log stream ended unexpectedly — see server logs",
+          event: "error",
+        });
+      }
+    },
+    async (err, stream) => {
+      // Explicit onError so a future internal throw can't accidentally leak
+      // err.message to the browser through the default handler.
+      console.error("[logs] streamSSE onError", { err: (err as Error).message });
       await stream.writeSSE({
         data: "[devhub] log stream ended unexpectedly — see server logs",
         event: "error",
       });
-    }
-  });
+    },
+  );
 });
 
 app.get("/", (c) => {
@@ -193,12 +220,14 @@ app.get("/readyz", async (c) => {
   try {
     await timeout(prisma.$queryRaw`SELECT 1`, 2000);
   } catch (err) {
-    return c.json({ ok: false, check: "database", err: (err as Error).message }, 503);
+    console.error("[readyz] database check failed", { err: (err as Error).message });
+    return c.json({ ok: false, check: "database" }, 503);
   }
   try {
     await timeout(k8sCoreV1.getAPIResources(), 2000);
   } catch (err) {
-    return c.json({ ok: false, check: "kubernetes", err: (err as Error).message }, 503);
+    console.error("[readyz] kubernetes check failed", { err: (err as Error).message });
+    return c.json({ ok: false, check: "kubernetes" }, 503);
   }
   return c.json({ ok: true });
 });

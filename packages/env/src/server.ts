@@ -31,6 +31,10 @@ const serverSchema = z
     SMTP_SECURE: z
       .union([z.boolean(), z.enum(["true", "false"]).transform((v) => v === "true")])
       .default(false),
+
+    // Per-request timeout applied to every K8s API call (milliseconds).
+    // Without this a wedged kube-apiserver can pin handlers forever.
+    K8S_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(15000),
   })
   .refine((env) => !env.SMTP_HOST || !!env.SMTP_FROM, {
     message: "SMTP_FROM is required when SMTP_HOST is set",

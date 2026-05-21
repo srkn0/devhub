@@ -1,4 +1,5 @@
 import * as k8s from "@kubernetes/client-node";
+import { env } from "@devhub/env/server";
 
 const kc = new k8s.KubeConfig();
 
@@ -12,10 +13,7 @@ if (process.env.KUBERNETES_SERVICE_HOST) {
 // wedged kube-apiserver can pin tRPC handlers forever and exhaust the
 // Node HTTP agent's connection pool. The request library reads `timeout`
 // as a socket timeout — covering both connect and read.
-const K8S_REQUEST_TIMEOUT_MS = parseInt(
-  process.env.K8S_REQUEST_TIMEOUT_MS ?? "15000",
-  10,
-);
+const K8S_REQUEST_TIMEOUT_MS = env.K8S_REQUEST_TIMEOUT_MS;
 
 function withTimeout<T extends { addInterceptor: (i: k8s.Interceptor) => void }>(api: T): T {
   api.addInterceptor((opts) => {

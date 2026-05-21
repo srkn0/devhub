@@ -94,6 +94,7 @@ model Member {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, organizationId])
   @@index([organizationId])
   @@index([userId])
   @@map("member")
