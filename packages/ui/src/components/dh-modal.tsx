@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useId } from "react";
 
 import { DhIconButton } from "./dh-button";
 
@@ -14,6 +14,19 @@ export interface DhModalProps {
 }
 
 export function DhModal({ open, onClose, title, children, footer, width = 480 }: DhModalProps) {
+  const titleId = useId();
+
+  // Close on Escape. The listener is only attached while the modal is open;
+  // the hook itself runs unconditionally to satisfy the rules of hooks.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
   return (
     <div
@@ -31,6 +44,9 @@ export function DhModal({ open, onClose, title, children, footer, width = 480 }:
       }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        {...(title ? { "aria-labelledby": titleId } : {})}
         onClick={(e) => e.stopPropagation()}
         style={{
           background: "var(--bg-elev)",
@@ -56,7 +72,12 @@ export function DhModal({ open, onClose, title, children, footer, width = 480 }:
               gap: 8,
             }}
           >
-            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em" }}>{title}</h3>
+            <h3
+              id={titleId}
+              style={{ margin: 0, fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em" }}
+            >
+              {title}
+            </h3>
             <DhIconButton name="close" onClick={onClose} title="Close" />
           </div>
         )}
