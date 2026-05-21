@@ -1,15 +1,30 @@
 import { initTRPC, TRPCError } from "@trpc/server";
+import { ZodError } from "zod";
 
 import type { Context } from "./context";
 import { writeAudit } from "./lib/audit";
 import { AUDIT_ACTIONS } from "./lib/audit-actions";
 
-// NOTE: do NOT add an `errorFormatter` here that serializes `error.cause`.
-// k8s-errors.ts stores raw Kubernetes apiserver errors on `cause`, and the
-// API boundary relies on tRPC's default formatter NOT shipping `cause` to
-// clients — adding a custom formatter that includes it would leak internal
-// cluster details (RBAC reasons, resource names, apiserver paths).
-export const t = initTRPC.context<Context>().create();
+// errorFormatter handles exactly one case: input-validation failures arrive
+// with a ZodError on `error.cause`, and tRPC's default `message` for those is
+// the raw JSON.stringify of the Zod issues array — unreadable in a UI toast.
+// Rewrite the message to the issues' own human-readable text.
+//
+// Every other error type is returned untouched. In particular this never
+// serializes `error.cause` for non-Zod errors: k8s-errors.ts stores raw
+// Kubernetes apiserver errors there, and shipping those to clients would leak
+// internal cluster detail (RBAC reasons, resource names, apiserver paths).
+export const t = initTRPC.context<Context>().create({
+  errorFormatter({ shape, error }) {
+    if (error.cause instanceof ZodError) {
+      return {
+        ...shape,
+        message: error.cause.issues.map((issue) => issue.message).join("; "),
+      };
+    }
+    return shape;
+  },
+});
 
 export const router = t.router;
 
