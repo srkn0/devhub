@@ -1,3 +1,14 @@
+# SUPPORTED INSTALL PATH: the Helm chart at packages/charts/devhub is the
+# only supported way to deploy devhub — it installs the operator, server,
+# web, bundled Postgres, NetworkPolicies, RBAC and CRDs as one release.
+#
+# This `config/default` overlay intentionally installs ONLY the CRDs + RBAC
+# (see `resources:` below — `../manager` and `../network-policy` are left
+# commented out on purpose). It exists for local development against the
+# operator alone (e.g. `kubectl apply -k config/default` then run the
+# manager out-of-cluster with `make run`). It is NOT a complete deployment;
+# applying it does not start the controller manager.
+
 # Adds namespace to all resources.
 namespace: devhub-operator-system
 

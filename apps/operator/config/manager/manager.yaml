@@ -55,6 +55,10 @@ spec:
         # This ensures that deployments meet the highest security requirements for Kubernetes.
         # For more details, see: https://kubernetes.io/docs/concepts/security/pod-security-standards/#restricted
         runAsNonRoot: true
+        # The distroless manager image bakes USER 65532:65532; pin it so the
+        # pod stays compliant even where a cluster default overrides USER.
+        runAsUser: 65532
+        runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -70,6 +74,8 @@ spec:
         ports: []
         securityContext:
           allowPrivilegeEscalation: false
+          # The manager writes nothing to disk — keep the root FS read-only.
+          readOnlyRootFilesystem: true
           capabilities:
             drop:
             - "ALL"

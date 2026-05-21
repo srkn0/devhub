@@ -3,6 +3,14 @@
 # a compromised web pod could pivot to scan the cluster, talk directly to
 # the bundled Postgres, or pull Secrets from arbitrary namespaces. The
 # rules below mirror the actual call graph: web → server → postgres.
+#
+# The server/web podSelectors below track the same `app.kubernetes.io/name`
+# value the subcharts emit — `nameOverride` (default .Chart.Name) — so a
+# `server.nameOverride` / `web.nameOverride` keeps the policy selecting the
+# right pods. Postgres is rendered by this umbrella chart and has no
+# override knob, so its name stays the literal "postgres".
+{{- $serverName := .Values.server.nameOverride | default "server" }}
+{{- $webName := .Values.web.nameOverride | default "web" }}
 
 # --- server ---
 # Ingress only from the web pod (same namespace) on port 3000. The web pod
@@ -24,7 +32,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: server
+      app.kubernetes.io/name: {{ $serverName }}
       app.kubernetes.io/instance: {{ .Release.Name }}
   policyTypes:
     - Ingress
@@ -33,7 +41,7 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: web
+              app.kubernetes.io/name: {{ $webName }}
               app.kubernetes.io/instance: {{ .Release.Name }}
       ports:
         - protocol: TCP
@@ -92,7 +100,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: web
+      app.kubernetes.io/name: {{ $webName }}
       app.kubernetes.io/instance: {{ .Release.Name }}
   policyTypes:
     - Ingress
@@ -115,7 +123,7 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: server
+              app.kubernetes.io/name: {{ $serverName }}
               app.kubernetes.io/instance: {{ .Release.Name }}
       ports:
         - protocol: TCP
@@ -157,7 +165,7 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: server
+              app.kubernetes.io/name: {{ $serverName }}
               app.kubernetes.io/instance: {{ .Release.Name }}
       ports:
         - protocol: TCP

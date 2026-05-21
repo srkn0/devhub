@@ -49,13 +49,18 @@ To reach the UI, either:
 
 (server.config.betterAuthUrl must be the user-facing URL of the web app —
 BetterAuth uses it for OAuth callbacks and password-reset links.)
-{{- if and .Values.web.ingress.enabled (eq .Values.server.config.betterAuthUrl "http://localhost:3000") }}
+{{- if eq .Values.server.config.betterAuthUrl "http://localhost:3000" }}
 
-⚠  WARNING: web.ingress.enabled=true but server.config.betterAuthUrl is
-still the localhost smoke-test default. Cookies and password-reset URLs
-will point at http://localhost:3000 — broken for real users. Override:
+⚠  WARNING: server.config.betterAuthUrl is still the localhost smoke-test
+default. Cookies, OAuth callbacks and password-reset URLs will point at
+http://localhost:3000 — broken for any real install reached over an
+Ingress, LoadBalancer Service, or externally-managed proxy. Override it
+with your external web URL, e.g.:
 
   --set server.config.betterAuthUrl=https://{{ .Values.web.ingress.host | default "<your-host>" }}
+
+(The localhost default is fine ONLY for the `kubectl port-forward` smoke
+test described above.)
 {{- end }}
 
 {{- if .Values.operator.enabled }}

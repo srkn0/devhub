@@ -71,13 +71,21 @@ operator:
     reader:
       create: false
 
+  # The operator image is a distroless static binary that bakes
+  # USER 65532:65532; pinning runAsUser/runAsGroup keeps the pod compliant
+  # even where a cluster default would override the image's USER. The
+  # manager writes nothing to disk, so the root filesystem is read-only —
+  # matching the server/web/postgres containers.
   podSecurityContext:
     runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
     seccompProfile:
       type: RuntimeDefault
 
   securityContext:
     allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
     capabilities:
       drop:
         - ALL
@@ -152,7 +160,11 @@ server:
     # betterAuthUrl is the user-facing URL of the WEB app — BetterAuth uses
     # it for OAuth callback URLs and password-reset links. Same-origin
     # rewrites mean the server never serves users directly; only web does.
-    # Default matches the smoke-test port-forward in NOTES:
+    #
+    # MUST be overridden for any real install (Ingress, LoadBalancer, or an
+    # externally-managed proxy) — leaving the default ships broken OAuth
+    # callbacks and password-reset links. The localhost default exists ONLY
+    # so the smoke-test port-forward in NOTES works out of the box:
     #   kubectl port-forward svc/<release>-web 3000:3000
     betterAuthUrl: "http://localhost:3000"
 
@@ -183,7 +195,10 @@ server:
   service:
     type: ClusterIP
     port: 3000
-  resources: {}
+  # resources intentionally omitted — the server subchart ships sane
+  # defaults (charts/server/values.yaml). An empty `{}` here would shadow
+  # them and render the container with no requests/limits. Override per
+  # install if needed.
 
 web:
   enabled: true
@@ -230,7 +245,9 @@ web:
       # - hosts: [devhub.example.com]
       #   secretName: devhub-web-tls
 
-  resources: {}
+  # resources intentionally omitted — the web subchart ships sane defaults
+  # (charts/web/values.yaml). An empty `{}` here would shadow them and
+  # render the container with no requests/limits. Override per install.
 
 # umbrella-level overrides
 nameOverride: ""

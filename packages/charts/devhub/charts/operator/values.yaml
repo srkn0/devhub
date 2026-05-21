@@ -85,13 +85,22 @@ rbac:
   aggregatedRoles:
     enabled: false
 
+# Pod- and container-level security context. The operator image is a
+# distroless static binary that bakes USER 65532:65532 (nonroot); pinning
+# runAsUser/runAsGroup keeps the pod compliant even if a cluster default
+# would otherwise override the image's USER.
 podSecurityContext:
   runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
   seccompProfile:
     type: RuntimeDefault
 
+# The manager writes nothing to disk, so the root filesystem can be
+# read-only — matching the server/web/postgres containers.
 securityContext:
   allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
   capabilities:
     drop:
       - ALL
