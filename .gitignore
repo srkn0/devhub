@@ -60,3 +60,6 @@ temp
 # Design artifacts — bulky and reproducible from the zip
 docs/design/devhub-dashboard/
 docs/design/*.zip
+
+# Heavy demo source — the README embeds the compressed images/demo.mp4 instead
+images/demo.gif

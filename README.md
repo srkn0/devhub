@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="banner.png" alt="devhub" width="100%" />
+  <img src="images/banner.png" alt="devhub" width="100%" />
 </p>
 
 # devhub
@@ -8,7 +8,9 @@ A Kubernetes self-service platform. Developers deploy databases, services, and I
 
 ### 👀 Quick look
 
-_(screenshot placeholder)_
+<p align="center">
+  <video src="https://github.com/srkn0/devhub/raw/main/images/demo.mp4" width="100%" autoplay loop muted playsinline controls></video>
+</p>
 
 ### ⭐ devhub features
 
