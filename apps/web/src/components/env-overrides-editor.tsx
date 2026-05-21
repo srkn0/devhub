@@ -6,23 +6,43 @@ import { DhInput } from "@devhub/ui/components/dh-input";
 import { Icon } from "@devhub/ui/components/icon";
 import { useState } from "react";
 
+/** The API payload shape — name/value pairs sent to appInstance.create/update. */
 export type EnvRow = { name: string; value: string };
+
+/** Editor-state row: an EnvRow plus a stable id so React keys survive deletes. */
+export type EnvDraftRow = { id: string; name: string; value: string };
 
 const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-/** Rows with a non-empty name — the payload shape the API expects. */
-export function trimEnvRows(rows: EnvRow[]): EnvRow[] {
-  return rows.filter((r) => r.name.trim() !== "");
+/** A fresh, empty draft row carrying a unique id. */
+export function newEnvRow(): EnvDraftRow {
+  return { id: crypto.randomUUID(), name: "", value: "" };
+}
+
+/** Maps an API envOverrides payload into editor draft rows. */
+export function envRowsFromOverrides(overrides: EnvRow[]): EnvDraftRow[] {
+  return overrides.map((o) => ({
+    id: crypto.randomUUID(),
+    name: o.name,
+    value: o.value,
+  }));
+}
+
+/** Named rows reduced to the API payload shape (id stripped, blanks dropped). */
+export function trimEnvRows(rows: EnvDraftRow[]): EnvRow[] {
+  return rows
+    .filter((r) => r.name.trim() !== "")
+    .map((r) => ({ name: r.name, value: r.value }));
 }
 
 /** True when every named row carries a valid environment variable name. */
-export function envRowsValid(rows: EnvRow[]): boolean {
+export function envRowsValid(rows: EnvDraftRow[]): boolean {
   return trimEnvRows(rows).every((r) => ENV_NAME_RE.test(r.name));
 }
 
 interface EnvOverridesEditorProps {
-  rows: EnvRow[];
-  onChange: (rows: EnvRow[]) => void;
+  rows: EnvDraftRow[];
+  onChange: (rows: EnvDraftRow[]) => void;
   /**
    * When true the editor sits behind a collapsible "Environment overrides"
    * toggle (deploy wizard). When false it renders always-open (edit modal).
@@ -59,7 +79,7 @@ export function EnvOverridesEditor({
               row.name.trim() !== "" && !ENV_NAME_RE.test(row.name);
             return (
               <div
-                key={idx}
+                key={row.id}
                 style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 6 }}
               >
                 <DhInput
@@ -93,7 +113,7 @@ export function EnvOverridesEditor({
         <DhButton
           size="sm"
           icon="plus"
-          onClick={() => onChange([...rows, { name: "", value: "" }])}
+          onClick={() => onChange([...rows, newEnvRow()])}
         >
           Add variable
         </DhButton>

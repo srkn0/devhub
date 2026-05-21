@@ -19,7 +19,8 @@ import { toast } from "sonner";
 
 import {
   EnvOverridesEditor,
-  type EnvRow,
+  type EnvDraftRow,
+  envRowsFromOverrides,
   envRowsValid,
   trimEnvRows,
 } from "@/components/env-overrides-editor";
@@ -55,7 +56,7 @@ export default function InstanceDetailClient({ name }: { name: string }) {
   const [tab, setTab] = useState<Tab>("overview");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [envOpen, setEnvOpen] = useState(false);
-  const [envRows, setEnvRows] = useState<EnvRow[]>([]);
+  const [envRows, setEnvRows] = useState<EnvDraftRow[]>([]);
 
   const restartMutation = useMutation(
     trpc.appInstance.restart.mutationOptions({
@@ -89,7 +90,7 @@ export default function InstanceDetailClient({ name }: { name: string }) {
   );
 
   function openEnvEdit() {
-    setEnvRows((inst.data?.envOverrides ?? []).map((e) => ({ ...e })));
+    setEnvRows(envRowsFromOverrides(inst.data?.envOverrides ?? []));
     setEnvOpen(true);
   }
 

@@ -14,7 +14,7 @@ import { toast } from "sonner";
 
 import {
   EnvOverridesEditor,
-  type EnvRow,
+  type EnvDraftRow,
   envRowsValid,
   trimEnvRows,
 } from "@/components/env-overrides-editor";
@@ -48,7 +48,7 @@ export default function NewInstanceClient({ initialTemplate }: { initialTemplate
   const [selectedTemplate, setSelectedTemplate] = useState<string | null>(initialTemplate);
   const [instanceName, setInstanceName] = useState("");
   const [storageOverride, setStorageOverride] = useState("");
-  const [envRows, setEnvRows] = useState<EnvRow[]>([]);
+  const [envRows, setEnvRows] = useState<EnvDraftRow[]>([]);
 
   useEffect(() => {
     if (initialTemplate && !instanceName) setInstanceName(initialTemplate);
