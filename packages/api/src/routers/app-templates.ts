@@ -15,6 +15,7 @@ interface AppTemplateObject {
   metadata: {
     name: string;
     creationTimestamp: string;
+    resourceVersion?: string;
     labels?: Record<string, string>;
     annotations?: Record<string, string>;
   };
@@ -172,6 +173,64 @@ function sourceTypeOf(src: AppTemplateObject["spec"]["source"]): string {
   return "unknown";
 }
 
+type CreateTemplateInput = z.infer<typeof createInput>;
+
+interface TemplateSpec {
+  displayName: string;
+  description?: string;
+  needsPassword: boolean;
+  source: Record<string, unknown>;
+  expose?: { httpPort: number; path?: string; backendServiceName?: string };
+}
+
+// Builds the AppTemplate `spec` object — shared verbatim by `create` and
+// `update` so the two stay in lockstep. Runs validateHelmValues for the helm
+// source type. The source *type* is fixed by the discriminated union; callers
+// updating an existing template must reject a type change before calling this.
+function buildTemplateSpec(input: CreateTemplateInput): TemplateSpec {
+  let source: Record<string, unknown>;
+  if (input.sourceType === "custom") {
+    source = {
+      custom: {
+        image: input.image,
+        ports: input.ports,
+        env: input.env,
+        storage: input.storage,
+        resources: input.resources,
+      },
+    };
+  } else if (input.sourceType === "helm") {
+    if (input.values) validateHelmValues(input.values);
+    source = {
+      helm: {
+        repo: input.repo,
+        chart: input.chart,
+        version: input.version,
+        values: input.values,
+      },
+    };
+  } else {
+    source = { manifest: { inline: input.inline } };
+  }
+
+  const spec: TemplateSpec = {
+    displayName: input.displayName,
+    description: input.description,
+    needsPassword: input.needsPassword ?? false,
+    source,
+  };
+  if (input.expose) {
+    spec.expose = {
+      httpPort: input.expose.httpPort,
+      ...(input.expose.path ? { path: input.expose.path } : {}),
+      ...("backendServiceName" in input.expose && input.expose.backendServiceName
+        ? { backendServiceName: input.expose.backendServiceName }
+        : {}),
+    };
+  }
+  return spec;
+}
+
 export const appTemplatesRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
     try {
@@ -202,66 +261,15 @@ export const appTemplatesRouter = router({
   }),
 
   create: adminProcedure.input(createInput).mutation(async ({ ctx, input }) => {
-    let source: Record<string, unknown>;
-
-    if (input.sourceType === "custom") {
-      source = {
-        custom: {
-          image: input.image,
-          ports: input.ports,
-          env: input.env,
-          storage: input.storage,
-          resources: input.resources,
-        },
-      };
-    } else if (input.sourceType === "helm") {
-      if (input.values) validateHelmValues(input.values);
-      source = {
-        helm: {
-          repo: input.repo,
-          chart: input.chart,
-          version: input.version,
-          values: input.values,
-        },
-      };
-    } else {
-      source = { manifest: { inline: input.inline } };
-    }
-
-    const body: {
-      apiVersion: string;
-      kind: string;
-      metadata: { name: string; annotations: Record<string, string> };
-      spec: {
-        displayName: string;
-        description?: string;
-        needsPassword: boolean;
-        source: Record<string, unknown>;
-        expose?: { httpPort: number; path?: string; backendServiceName?: string };
-      };
-    } = {
+    const body = {
       apiVersion: `${APPTEMPLATE_GROUP}/${APPTEMPLATE_VERSION}`,
       kind: "AppTemplate",
       metadata: {
         name: input.name,
         annotations: { [CREATED_BY_ANNOTATION]: ctx.session.user.id },
       },
-      spec: {
-        displayName: input.displayName,
-        description: input.description,
-        needsPassword: input.needsPassword ?? false,
-        source,
-      },
+      spec: buildTemplateSpec(input),
     };
-    if (input.expose) {
-      body.spec.expose = {
-        httpPort: input.expose.httpPort,
-        ...(input.expose.path ? { path: input.expose.path } : {}),
-        ...("backendServiceName" in input.expose && input.expose.backendServiceName
-          ? { backendServiceName: input.expose.backendServiceName }
-          : {}),
-      };
-    }
 
     try {
       await ctx.k8sCustomObjects.createClusterCustomObject(
@@ -363,76 +371,97 @@ export const appTemplatesRouter = router({
       }
     }),
 
-  update: adminProcedure
-    .input(
-      z.object({
-        name: z.string(),
-        displayName: z.string().min(1).optional(),
-        description: z.string().optional(),
-        needsPassword: z.boolean().optional(),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      const userId = ctx.session.user.id;
-      const ops: Array<{ op: string; path: string; value: unknown }> = [];
-      if (input.displayName !== undefined) ops.push({ op: "add", path: "/spec/displayName", value: input.displayName });
-      if (input.description !== undefined) ops.push({ op: "add", path: "/spec/description", value: input.description });
-      if (input.needsPassword !== undefined) ops.push({ op: "add", path: "/spec/needsPassword", value: input.needsPassword });
-      if (ops.length === 0) {
-        return { name: input.name, updated: false as const };
-      }
+  // Edits every field except the source *type*. Accepts the same input shape
+  // as `create` (the discriminated union already carries `name` via
+  // commonFields), so the edit form and create form emit identical payloads.
+  update: adminProcedure.input(createInput).mutation(async ({ ctx, input }) => {
+    const userId = ctx.session.user.id;
 
-      // Optimistic concurrency: fetch current resourceVersion, prepend a
-      // JSON Patch `test` op that fails-fast (409 Conflict) if anyone else
-      // mutated the template between our read and write. Surfaces as a
-      // TRPCError code: CONFLICT — the UI should reload the form rather
-      // than silently overwrite a concurrent admin edit.
-      let resourceVersion: string;
-      try {
-        const { body: current } = await ctx.k8sCustomObjects.getClusterCustomObject(
-          APPTEMPLATE_GROUP,
-          APPTEMPLATE_VERSION,
-          APPTEMPLATE_PLURAL,
-          input.name,
-        );
-        resourceVersion = (current as { metadata: { resourceVersion: string } }).metadata.resourceVersion;
-      } catch (err) {
-        throw k8sErrorToTRPC(err, {
-          fallback: "Failed to read AppTemplate",
-          notFoundMessage: "AppTemplate not found",
-        });
-      }
-
-      const jsonPatch = [
-        { op: "test", path: "/metadata/resourceVersion", value: resourceVersion },
-        ...ops,
-      ];
-
-      try {
-        await ctx.k8sCustomObjects.patchClusterCustomObject(
-          APPTEMPLATE_GROUP,
-          APPTEMPLATE_VERSION,
-          APPTEMPLATE_PLURAL,
-          input.name,
-          jsonPatch,
-          undefined,
-          undefined,
-          undefined,
-          { headers: { "Content-Type": "application/json-patch+json" } },
-        );
-      } catch (err) {
-        throw k8sErrorToTRPC(err, {
-          fallback: "Failed to update AppTemplate",
-          notFoundMessage: "AppTemplate not found",
-          alreadyExistsMessage: "AppTemplate was modified concurrently — reload and try again",
-        });
-      }
-      await writeAudit({
-        userId,
-        action: "template.update",
-        resourceId: input.name,
-        metadata: Object.fromEntries(ops.map((o) => [o.path.replace("/spec/", ""), o.value])),
+    // Read the current template once: we need its resourceVersion for
+    // optimistic concurrency and its source to enforce the type-lock rule.
+    let current: AppTemplateObject;
+    try {
+      const { body } = await ctx.k8sCustomObjects.getClusterCustomObject(
+        APPTEMPLATE_GROUP,
+        APPTEMPLATE_VERSION,
+        APPTEMPLATE_PLURAL,
+        input.name,
+      );
+      current = body as unknown as AppTemplateObject;
+    } catch (err) {
+      throw k8sErrorToTRPC(err, {
+        fallback: "Failed to read AppTemplate",
+        notFoundMessage: "AppTemplate not found",
       });
-      return { name: input.name, updated: true as const };
-    }),
+    }
+
+    // Built-in templates are seeded by the operator on every startup
+    // (cmd/seed.go) — any edit would be reverted on the next reconcile, so
+    // refuse rather than silently no-op.
+    if (isBuiltin(current)) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message:
+          `"${input.name}" is a built-in template managed by the operator and cannot be edited. ` +
+          "Edit internal/seed/builtin_templates.go in the operator to change a preset.",
+      });
+    }
+
+    // The source *type* is immutable: switching it (e.g. helm → custom) would
+    // orphan the previous workload / Helm release on every running instance,
+    // because the reconciler dispatches on whichever source is set now.
+    const currentType = sourceTypeOf(current.spec.source);
+    if (currentType !== input.sourceType) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message:
+          `Source type is immutable — cannot change a "${currentType}" template to "${input.sourceType}". ` +
+          "Delete and recreate the template instead.",
+      });
+    }
+
+    // Whole-spec replacement: `/spec` always exists and the operator only ever
+    // writes `status`, so replacing the entire subtree is safe and sidesteps
+    // the JSON Patch "op fails on an absent optional path" pitfall. The leading
+    // `test` op fails-fast (409 Conflict) on a concurrent edit — surfaced to
+    // the UI as a CONFLICT so it reloads rather than clobbering another admin.
+    const jsonPatch = [
+      {
+        op: "test",
+        path: "/metadata/resourceVersion",
+        value: current.metadata.resourceVersion,
+      },
+      { op: "replace", path: "/spec", value: buildTemplateSpec(input) },
+    ];
+
+    try {
+      await ctx.k8sCustomObjects.patchClusterCustomObject(
+        APPTEMPLATE_GROUP,
+        APPTEMPLATE_VERSION,
+        APPTEMPLATE_PLURAL,
+        input.name,
+        jsonPatch,
+        undefined,
+        undefined,
+        undefined,
+        { headers: { "Content-Type": "application/json-patch+json" } },
+      );
+    } catch (err) {
+      throw k8sErrorToTRPC(err, {
+        fallback: "Failed to update AppTemplate",
+        notFoundMessage: "AppTemplate not found",
+        alreadyExistsMessage: "AppTemplate was modified concurrently — reload and try again",
+      });
+    }
+    await writeAudit({
+      userId,
+      action: "template.update",
+      resourceId: input.name,
+      metadata: {
+        sourceType: input.sourceType,
+        ...(input.expose ? { exposed: true } : {}),
+      },
+    });
+    return { name: input.name };
+  }),
 });
