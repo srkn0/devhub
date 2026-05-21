@@ -175,7 +175,9 @@ describe("environment.addMember", () => {
 //
 // The cluster-scoped Environment CR is created before the DB transaction, so
 // a crash in between can leave a CR with no DB row (orphan). create() must:
-//   - adopt an orphan CR on AlreadyExists (no DB row → create DB rows anyway),
+//   - adopt an orphan CR on AlreadyExists only when its spec.ownerEmail is
+//     the caller's (no DB row → create DB rows anyway),
+//   - refuse to adopt an orphan provisioned for a different user (CONFLICT),
 //   - still CONFLICT when the CR has a backing DB row (genuine duplicate),
 //   - delete the CR it just created if the DB transaction fails.
 // ---------------------------------------------------------------------------
@@ -193,7 +195,7 @@ function createCtx(k8s: Record<string, unknown>) {
 }
 
 describe("environment.create — orphan CR handling", () => {
-  it("adopts an orphan CR (AlreadyExists + no DB row) and creates the DB rows", async () => {
+  it("adopts an orphan CR provisioned for the caller (AlreadyExists + no DB row)", async () => {
     // No DB Environment row exists, either at the pre-check or after the GET.
     envFindUnique.mockResolvedValue(null);
     orgCreate.mockResolvedValue({});
@@ -203,7 +205,10 @@ describe("environment.create — orphan CR handling", () => {
     const createClusterCustomObject = vi.fn(async () => {
       throw ALREADY_EXISTS;
     });
-    const getClusterCustomObject = vi.fn(async () => ({ body: {} }) as never);
+    // Orphan CR carries the caller's own ownerEmail → safe to adopt.
+    const getClusterCustomObject = vi.fn(async () =>
+      ({ body: { spec: { ownerEmail: "owner@example.com" } } }) as never,
+    );
     const deleteClusterCustomObject = vi.fn(async () => ({}) as never);
 
     const caller = createCaller(
@@ -220,6 +225,32 @@ describe("environment.create — orphan CR handling", () => {
     expect(envCreate).toHaveBeenCalled();
     // It must NOT be deleted — adoption succeeded.
     expect(deleteClusterCustomObject).not.toHaveBeenCalled();
+  });
+
+  it("refuses to adopt an orphan CR provisioned for a different user", async () => {
+    // No DB row, but the CR's spec.ownerEmail belongs to someone else — a
+    // concurrent same-name create or a genuine cross-user orphan. Adopting it
+    // would make the caller owner of an environment created under another
+    // identity, and the original creator's compensating delete could destroy
+    // it. Must CONFLICT instead.
+    envFindUnique.mockResolvedValue(null);
+
+    const createClusterCustomObject = vi.fn(async () => {
+      throw ALREADY_EXISTS;
+    });
+    const getClusterCustomObject = vi.fn(async () =>
+      ({ body: { spec: { ownerEmail: "someone-else@example.com" } } }) as never,
+    );
+
+    const caller = createCaller(
+      createCtx({ createClusterCustomObject, getClusterCustomObject }),
+    );
+
+    await expect(caller.create({ name: "contested" })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    // Adoption refused before the DB transaction — no rows written.
+    expect(dbTransaction).not.toHaveBeenCalled();
   });
 
   it("still CONFLICTs when the existing CR has a backing DB row (genuine duplicate)", async () => {

@@ -11,9 +11,15 @@ You may obtain a copy of the License at
 package controller
 
 import (
+	"context"
+	"reflect"
+	"sort"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/workqueue"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	devhubv1alpha1 "github.com/srkn0/devhub-operator/api/v1alpha1"
 )
@@ -183,4 +189,80 @@ func TestValidateAppTemplateSource(t *testing.T) {
 			}
 		})
 	}
+}
+
+// appInstanceToTemplateHandler keeps AppTemplate.status.instanceCount accurate
+// by re-reconciling the affected template(s) on AppInstance lifecycle events.
+// The subtle case is a templateRef retarget: both the old and the new
+// template must be enqueued, or the old one's count is left stale-high.
+func TestAppInstanceToTemplateHandler(t *testing.T) {
+	h := appInstanceToTemplateHandler()
+	ctx := context.Background()
+	newQueue := func() workqueue.TypedRateLimitingInterface[reconcile.Request] {
+		return workqueue.NewTypedRateLimitingQueue(
+			workqueue.DefaultTypedControllerRateLimiter[reconcile.Request](),
+		)
+	}
+	drain := func(q workqueue.TypedRateLimitingInterface[reconcile.Request]) []string {
+		names := []string{}
+		for q.Len() > 0 {
+			item, shutdown := q.Get()
+			if shutdown {
+				break
+			}
+			names = append(names, item.Name)
+			q.Done(item)
+		}
+		sort.Strings(names)
+		return names
+	}
+	instance := func(ref string) *devhubv1alpha1.AppInstance {
+		return &devhubv1alpha1.AppInstance{Spec: devhubv1alpha1.AppInstanceSpec{TemplateRef: ref}}
+	}
+
+	t.Run("create enqueues the instance's templateRef", func(t *testing.T) {
+		q := newQueue()
+		h.Create(ctx, event.CreateEvent{Object: instance("tpl-a")}, q)
+		if got := drain(q); !reflect.DeepEqual(got, []string{"tpl-a"}) {
+			t.Fatalf("got %v, want [tpl-a]", got)
+		}
+	})
+
+	t.Run("retargeting templateRef enqueues both old and new", func(t *testing.T) {
+		q := newQueue()
+		h.Update(ctx, event.UpdateEvent{
+			ObjectOld: instance("tpl-a"),
+			ObjectNew: instance("tpl-b"),
+		}, q)
+		if got := drain(q); !reflect.DeepEqual(got, []string{"tpl-a", "tpl-b"}) {
+			t.Fatalf("got %v, want [tpl-a tpl-b]", got)
+		}
+	})
+
+	t.Run("unchanged templateRef collapses to a single reconcile", func(t *testing.T) {
+		q := newQueue()
+		h.Update(ctx, event.UpdateEvent{
+			ObjectOld: instance("tpl-a"),
+			ObjectNew: instance("tpl-a"),
+		}, q)
+		if got := drain(q); !reflect.DeepEqual(got, []string{"tpl-a"}) {
+			t.Fatalf("got %v, want [tpl-a] (deduped)", got)
+		}
+	})
+
+	t.Run("delete enqueues the templateRef", func(t *testing.T) {
+		q := newQueue()
+		h.Delete(ctx, event.DeleteEvent{Object: instance("tpl-a")}, q)
+		if got := drain(q); !reflect.DeepEqual(got, []string{"tpl-a"}) {
+			t.Fatalf("got %v, want [tpl-a]", got)
+		}
+	})
+
+	t.Run("empty templateRef enqueues nothing", func(t *testing.T) {
+		q := newQueue()
+		h.Create(ctx, event.CreateEvent{Object: instance("")}, q)
+		if got := drain(q); len(got) != 0 {
+			t.Fatalf("got %v, want empty", got)
+		}
+	})
 }
