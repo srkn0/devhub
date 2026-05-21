@@ -2,6 +2,8 @@ package templates
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -128,6 +130,24 @@ func resolveChartRef(repo, chart string) (chartRef, repoURL string) {
 	return chart, repo
 }
 
+// helmMaxHistory caps how many superseded release revisions Helm keeps as
+// Secrets. The Helm SDK (unlike the CLI) defaults to keeping ALL revisions —
+// without this every upgrade leaks one more sh.helm.release Secret forever.
+const helmMaxHistory = 3
+
+// HelmSourceHash returns a stable hash of the inputs that determine a Helm
+// release's content. reconcileHelm compares it against a stored annotation to
+// skip redundant `helm upgrade` calls — without that gate every reconcile
+// (including the 15s readiness requeue) bumps the release revision.
+func HelmSourceHash(src *devhubv1alpha1.HelmSource) string {
+	h := sha256.New()
+	for _, field := range []string{src.Repo, src.Chart, src.Version, src.Values} {
+		h.Write([]byte(field))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 // HelmInstallOrUpgrade installs a Helm release if it doesn't exist, or
 // upgrades it if it does. ctx bounds individual API calls via boundedConfig.
 func HelmInstallOrUpgrade(ctx context.Context, restCfg *rest.Config, namespace, releaseName string, src *devhubv1alpha1.HelmSource) error {
@@ -161,6 +181,7 @@ func HelmInstallOrUpgrade(ctx context.Context, restCfg *rest.Config, namespace, 
 	if releaseExists {
 		client := action.NewUpgrade(cfg)
 		client.Namespace = namespace
+		client.MaxHistory = helmMaxHistory
 		client.ChartPathOptions.RepoURL = repoURL
 		if src.Version != "" {
 			client.Version = src.Version
