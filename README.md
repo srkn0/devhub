@@ -8,9 +8,7 @@ A Kubernetes self-service platform. Developers deploy databases, services, and I
 
 ### 👀 Quick look
 
-<p align="center">
-  <video src="https://github.com/srkn0/devhub/raw/main/images/demo.mp4" width="100%" autoplay loop muted playsinline controls></video>
-</p>
+https://github.com/user-attachments/assets/bd40fbd9-41e3-411f-951a-cd95a26faed2
 
 ### ⭐ devhub features
 
