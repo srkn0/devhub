@@ -14,6 +14,18 @@ import { writeAudit } from "../../lib/audit";
 import { isK8sNotFound, k8sErrorToTRPC } from "../../lib/k8s-errors";
 import { k8sName } from "../../lib/k8s-names";
 
+// CPU/memory overrides read from an Environment CR's spec.resources. Declared
+// at module scope and exported so the inferred return type of
+// admin.environments.getByName is nameable in the package's emitted .d.ts —
+// `declaration: true` rejects an exported router (adminRouter, appRouter) that
+// references a type it cannot name.
+export interface EnvResources {
+  cpu?: string;
+  memory?: string;
+  defaultCpu?: string;
+  defaultMemory?: string;
+}
+
 // Operator-side defaults for the per-Environment ResourceQuota +
 // LimitRange. Kept in sync with apps/operator/internal/controller/
 // environment_resources.go's env* constants. Surfaced to the UI so the
@@ -143,12 +155,6 @@ export const environmentsRouter = router({
       // every AppInstance/Workspace in the env's namespace. Each block is
       // independently fallible so a missing K8s permission downgrades the
       // affected section to "—" rather than blowing up the whole page.
-      interface EnvResources {
-        cpu?: string;
-        memory?: string;
-        defaultCpu?: string;
-        defaultMemory?: string;
-      }
       let phase: string | undefined;
       let namespace: string | undefined;
       let resources: EnvResources | null = null;
