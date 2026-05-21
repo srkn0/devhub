@@ -56,10 +56,6 @@ a `ValidatingAdmissionPolicy` (K8s 1.30+) that rejects operator Secret
 writes to namespaces it didn't provision. Out of scope for this chart —
 file an issue if you want a sample policy.
 
-For low-trust clusters, also enable the optional `NetworkPolicy` set
-(`networkPolicy.enabled=true`, default on) so a compromised platform pod
-can't pivot to scan the cluster on the side.
-
 ## Prerequisites
 
 1. Kubernetes ≥ 1.29 with the Gateway API `v1` CRDs installed.
