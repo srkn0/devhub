@@ -8,7 +8,7 @@ type AppInstanceSpec struct {
 	TemplateRef string `json:"templateRef"`
 	// Optional storage override (e.g. "2Gi"). Only applies to presets that use storage.
 	// Must be a valid Kubernetes resource.Quantity (e.g. "1Gi", "500Mi").
-	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?(m|Mi|Gi|Ki|M|G|K|Ti|T|P|Pi|E|Ei)?$`
+	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$`
 	Storage string `json:"storage,omitempty"`
 	// EnvOverrides are merged on top of the template's container env vars. Names
 	// matching an existing preset/template var replace its value; new names are appended.

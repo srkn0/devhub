@@ -27,7 +27,6 @@ var allowedManifestKinds = map[string]struct{}{
 	"ConfigMap":             {},
 	"Secret":                {},
 	"PersistentVolumeClaim": {},
-	"Ingress":               {},
 	"HTTPRoute":             {},
 	"NetworkPolicy":         {},
 	// Autoscaling
@@ -41,6 +40,7 @@ var allowedManifestKinds = map[string]struct{}{
 // error messages for the common attack-surface kinds.
 var forbiddenManifestKinds = map[string]string{
 	"Namespace":                      "namespaces are managed by Environment",
+	"Ingress":                        "ingresses are not supported; expose HTTP apps via spec.expose or an HTTPRoute (Gateway API)",
 	"ClusterRole":                    "cluster-scoped RBAC is admin-only",
 	"ClusterRoleBinding":             "cluster-scoped RBAC is admin-only",
 	"Role":                           "RBAC is provisioned by the operator",
@@ -160,9 +160,9 @@ func checkPodSecurity(obj *unstructured.Unstructured, kind string) error {
 		}
 	}
 
-	// Inspect both containers and initContainers for host ports and for the
-	// two securityContext privilege-escalation knobs.
-	for _, field := range []string{"containers", "initContainers"} {
+	// Inspect containers, initContainers and ephemeralContainers for host
+	// ports and for the two securityContext privilege-escalation knobs.
+	for _, field := range []string{"containers", "initContainers", "ephemeralContainers"} {
 		ctrs, ok, _ := unstructured.NestedSlice(podSpec, field)
 		if !ok {
 			continue

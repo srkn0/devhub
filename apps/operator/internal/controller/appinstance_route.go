@@ -124,7 +124,9 @@ func (r *AppInstanceReconciler) reconcileHTTPRoute(
 
 	hostname, err := r.Routing.RenderHostname(instance.Name, instance.Namespace)
 	if err != nil {
-		return err
+		cond.Set(&instance.Status.Conditions, instance.Generation, devhubv1alpha1.ConditionRouteReady,
+			metav1.ConditionFalse, "RenderFailed", err.Error())
+		return fmt.Errorf("render hostname: %w", err)
 	}
 	instance.Status.URL = routing.URLForHostname(hostname, expose.Path)
 	cond.Set(&instance.Status.Conditions, instance.Generation, devhubv1alpha1.ConditionRouteReady,

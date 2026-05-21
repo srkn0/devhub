@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -53,7 +54,12 @@ func workspaceRouteName(wsName string) string      { return workspaceResourcePre
 // hard caps on limits.cpu and limits.memory, so a pod without per-container
 // limits is rejected at admission. Callers pass the request profile so a
 // future "big" workspace type can ask for more than the workspace baseline.
-func containerResources(spec devhubv1alpha1.Resources, defaultCPU, defaultMem, requestCPU, requestMem string) corev1.ResourceRequirements {
+//
+// Parsing returns an error rather than panicking: spec.CPU / spec.Memory are
+// user-supplied, and resource.MustParse panics on any string the CRD pattern
+// fails to catch — which would wedge the reconcile in a panic loop. The error
+// surfaces as a DeploymentFailed condition on the Workspace instead.
+func containerResources(spec devhubv1alpha1.Resources, defaultCPU, defaultMem, requestCPU, requestMem string) (corev1.ResourceRequirements, error) {
 	cpu := spec.CPU
 	if cpu == "" {
 		cpu = defaultCPU
@@ -62,16 +68,32 @@ func containerResources(spec devhubv1alpha1.Resources, defaultCPU, defaultMem, r
 	if mem == "" {
 		mem = defaultMem
 	}
+	limitCPU, err := resource.ParseQuantity(cpu)
+	if err != nil {
+		return corev1.ResourceRequirements{}, fmt.Errorf("invalid cpu quantity %q: %w", cpu, err)
+	}
+	limitMem, err := resource.ParseQuantity(mem)
+	if err != nil {
+		return corev1.ResourceRequirements{}, fmt.Errorf("invalid memory quantity %q: %w", mem, err)
+	}
+	reqCPU, err := resource.ParseQuantity(requestCPU)
+	if err != nil {
+		return corev1.ResourceRequirements{}, fmt.Errorf("invalid request cpu quantity %q: %w", requestCPU, err)
+	}
+	reqMem, err := resource.ParseQuantity(requestMem)
+	if err != nil {
+		return corev1.ResourceRequirements{}, fmt.Errorf("invalid request memory quantity %q: %w", requestMem, err)
+	}
 	return corev1.ResourceRequirements{
 		Limits: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse(cpu),
-			corev1.ResourceMemory: resource.MustParse(mem),
+			corev1.ResourceCPU:    limitCPU,
+			corev1.ResourceMemory: limitMem,
 		},
 		Requests: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse(requestCPU),
-			corev1.ResourceMemory: resource.MustParse(requestMem),
+			corev1.ResourceCPU:    reqCPU,
+			corev1.ResourceMemory: reqMem,
 		},
-	}
+	}, nil
 }
 
 // reconcilePVC ensures the workspace's config PVC exists. Spec fields are only
@@ -183,6 +205,11 @@ func buildWorkspaceDeployment(ws *devhubv1alpha1.Workspace) (*appsv1.Deployment,
 		{Name: "TZ", Value: "Europe/Berlin"},
 	}
 
+	res, err := containerResources(ws.Spec.Resources, "1", "1Gi", "100m", "256Mi")
+	if err != nil {
+		return nil, err
+	}
+
 	containers := []corev1.Container{{
 		Image:           "linuxserver/code-server",
 		Name:            "workspace",
@@ -198,7 +225,7 @@ func buildWorkspaceDeployment(ws *devhubv1alpha1.Workspace) (*appsv1.Deployment,
 		// Resources must be set: Environment's ResourceQuota
 		// declares hard limits on limits.cpu/limits.memory, and without
 		// per-container limits Kubernetes refuses to create the Pod.
-		Resources: containerResources(ws.Spec.Resources, "1", "1Gi", "100m", "256Mi"),
+		Resources: res,
 	}}
 
 	volumes := []corev1.Volume{{

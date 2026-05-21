@@ -21,9 +21,9 @@ type RepositorySpec struct {
 // Values follow the standard Kubernetes resource.Quantity grammar
 // (e.g. "500m", "2", "1Gi", "512Mi").
 type Resources struct {
-	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?(m|Mi|Gi|Ki|M|G|K)?$`
+	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$`
 	CPU string `json:"cpu,omitempty"`
-	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?(m|Mi|Gi|Ki|M|G|K)?$`
+	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$`
 	Memory string `json:"memory,omitempty"`
 }
 
