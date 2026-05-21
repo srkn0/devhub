@@ -82,6 +82,17 @@ dev:
           runAsNonRoot: false
           runAsUser: 0
           runAsGroup: 0
+      # The chart's prod limit (512Mi) OOM-kills `pnpm install` + `next dev`.
+      # Give the dev container real headroom.
+      - op: replace
+        path: spec.containers.name=web.resources
+        value:
+          limits:
+            cpu: "2"
+            memory: 2Gi
+          requests:
+            cpu: 100m
+            memory: 256Mi
     persistenceOptions:
       name: devhub-web-devspace
     persistPaths:
@@ -145,6 +156,17 @@ dev:
           runAsNonRoot: false
           runAsUser: 0
           runAsGroup: 0
+      # The chart's prod limit (512Mi) OOM-kills `pnpm install` + the dev
+      # server. Give the dev container real headroom.
+      - op: replace
+        path: spec.containers.name=server.resources
+        value:
+          limits:
+            cpu: "2"
+            memory: 2Gi
+          requests:
+            cpu: 100m
+            memory: 256Mi
     persistenceOptions:
       name: devhub-server-devspace
     persistPaths:
