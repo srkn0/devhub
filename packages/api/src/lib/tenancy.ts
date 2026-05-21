@@ -117,6 +117,7 @@ export async function enforceQuota(
   env: { envName: string; maxAppInstances: number; maxWorkspaces: number },
   namespace: string,
   kind: "appInstance" | "workspace",
+  knownCount?: number,
 ): Promise<void> {
   const isInstance = kind === "appInstance";
   const cap = isInstance ? env.maxAppInstances : env.maxWorkspaces;
@@ -125,34 +126,39 @@ export async function enforceQuota(
   // a hard zero.
   if (cap <= 0) return;
 
-  const group = isInstance ? APPINSTANCE_GROUP : WORKSPACE_GROUP;
-  const version = isInstance ? APPINSTANCE_VERSION : WORKSPACE_VERSION;
-  const plural = isInstance ? APPINSTANCE_PLURAL : WORKSPACE_PLURAL;
+  // The caller may have already LISTed this namespace's CRs (e.g. the manifest
+  // single-instance guard in app-instances.create) — accept that count to skip
+  // a duplicate LIST.
+  let count = knownCount;
+  if (count === undefined) {
+    const group = isInstance ? APPINSTANCE_GROUP : WORKSPACE_GROUP;
+    const version = isInstance ? APPINSTANCE_VERSION : WORKSPACE_VERSION;
+    const plural = isInstance ? APPINSTANCE_PLURAL : WORKSPACE_PLURAL;
 
-  // Retry the LIST once on transient failure. A genuinely-flaky apiserver
-  // shouldn't block a legit create, but we won't silently let a denial of
-  // service against the LIST endpoint become a quota bypass either.
-  let count = 0;
-  let lastErr: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const { body } = await k8s.listNamespacedCustomObject(group, version, namespace, plural);
-      count = ((body as { items?: unknown[] }).items ?? []).length;
-      lastErr = undefined;
-      break;
-    } catch (err) {
-      lastErr = err;
+    // Retry the LIST once on transient failure. A genuinely-flaky apiserver
+    // shouldn't block a legit create, but we won't silently let a denial of
+    // service against the LIST endpoint become a quota bypass either.
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const { body } = await k8s.listNamespacedCustomObject(group, version, namespace, plural);
+        count = ((body as { items?: unknown[] }).items ?? []).length;
+        lastErr = undefined;
+        break;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    if (lastErr !== undefined) {
+      throw new TRPCError({
+        code: "INTERNAL_SERVER_ERROR",
+        message: `Failed to verify ${kind} quota for "${env.envName}" — refusing to create.`,
+        cause: lastErr,
+      });
     }
   }
-  if (lastErr !== undefined) {
-    throw new TRPCError({
-      code: "INTERNAL_SERVER_ERROR",
-      message: `Failed to verify ${kind} quota for "${env.envName}" — refusing to create.`,
-      cause: lastErr,
-    });
-  }
 
-  if (count >= cap) {
+  if ((count ?? 0) >= cap) {
     throw new TRPCError({
       code: "FORBIDDEN",
       message: `Environment "${env.envName}" has reached its ${kind} quota (${cap}). Delete an existing one or ask an admin to raise the cap.`,

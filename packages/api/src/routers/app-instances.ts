@@ -58,6 +58,7 @@ interface AppInstanceObject {
     namespace: string;
     creationTimestamp: string;
     resourceVersion?: string;
+    deletionTimestamp?: string;
   };
   spec: {
     templateRef: string;
@@ -75,6 +76,18 @@ interface AppInstanceObject {
 
 interface AppInstanceList {
   items: AppInstanceObject[];
+}
+
+// builtin + custom workloads are operator-built, so envOverrides land directly
+// on the container. Helm charts and raw manifests are opaque to the operator —
+// envOverrides on those instances would be written to the spec and then
+// silently ignored, so reject them rather than persist a dead field. Mirrors
+// the web UI's `supportsOverrides` / `envEditable` gating.
+function sourceAcceptsEnvOverrides(source: {
+  helm?: unknown;
+  manifest?: unknown;
+}): boolean {
+  return !source.helm && !source.manifest;
 }
 
 export const appInstancesRouter = router({
@@ -181,11 +194,9 @@ export const appInstancesRouter = router({
     .mutation(async ({ ctx, input }) => {
       const namespace = ctx.namespace;
 
-      // Manifest templates bake fixed resource names into their inline YAML, so
-      // a second instance from the same template in one namespace collides on
-      // those names — the operator rejects it and the AppInstance sticks in a
-      // failed state. Refuse the duplicate up front with a clear message.
-      let templateSource: { manifest?: unknown };
+      // Read the template once: needed for the manifest single-instance guard
+      // and to confirm the source type accepts per-instance env overrides.
+      let templateSource: { custom?: unknown; helm?: unknown; manifest?: unknown };
       try {
         const { body } = await ctx.k8sCustomObjects.getClusterCustomObject(
           APPTEMPLATE_GROUP,
@@ -193,13 +204,39 @@ export const appInstancesRouter = router({
           APPTEMPLATE_PLURAL,
           input.templateRef,
         );
-        templateSource = (body as { spec: { source: { manifest?: unknown } } }).spec.source;
+        templateSource = (
+          body as { spec: { source: typeof templateSource } }
+        ).spec.source;
       } catch (err) {
         throw k8sErrorToTRPC(err, {
           fallback: "Failed to read AppTemplate",
           notFoundMessage: `Template "${input.templateRef}" not found`,
         });
       }
+
+      // Env overrides only reach the workload for builtin/custom sources.
+      // Reject them up front rather than persist a spec field the Helm/manifest
+      // reconciler silently ignores.
+      if (
+        input.envOverrides &&
+        input.envOverrides.length > 0 &&
+        !sourceAcceptsEnvOverrides(templateSource)
+      ) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            `Template "${input.templateRef}" is Helm- or manifest-backed — ` +
+            "per-instance environment overrides are not supported for those source types.",
+        });
+      }
+
+      // Manifest templates bake fixed resource names into their inline YAML, so
+      // a second instance from the same template in one namespace collides on
+      // those names — the operator rejects it and the AppInstance sticks in a
+      // failed state. Refuse the duplicate up front with a clear message.
+      // `knownInstanceCount` is reused for the quota check below to avoid a
+      // second LIST of the same namespace.
+      let knownInstanceCount: number | undefined;
       if (templateSource.manifest) {
         let items: AppInstanceObject[];
         try {
@@ -213,7 +250,15 @@ export const appInstancesRouter = router({
         } catch (err) {
           throw k8sErrorToTRPC(err, { fallback: "Failed to list AppInstances" });
         }
-        const existing = items.find((i) => i.spec.templateRef === input.templateRef);
+        knownInstanceCount = items.length;
+        // Skip instances mid-deletion: a terminating one is not a real
+        // collision, and blocking on it would wrongly reject an immediate
+        // delete-then-redeploy.
+        const existing = items.find(
+          (i) =>
+            i.spec.templateRef === input.templateRef &&
+            !i.metadata.deletionTimestamp,
+        );
         if (existing) {
           throw new TRPCError({
             code: "CONFLICT",
@@ -224,7 +269,13 @@ export const appInstancesRouter = router({
         }
       }
 
-      await enforceQuota(ctx.k8sCustomObjects, ctx.env, namespace, "appInstance");
+      await enforceQuota(
+        ctx.k8sCustomObjects,
+        ctx.env,
+        namespace,
+        "appInstance",
+        knownInstanceCount,
+      );
 
       const body = {
         apiVersion: `${APPINSTANCE_GROUP}/${APPINSTANCE_VERSION}`,
@@ -307,6 +358,36 @@ export const appInstancesRouter = router({
         throw k8sErrorToTRPC(err, {
           fallback: "Failed to read AppInstance",
           notFoundMessage: "AppInstance not found",
+        });
+      }
+
+      // appInstance.update edits env overrides only, which the operator applies
+      // for builtin/custom sources. Fetch the template and reject the call for
+      // Helm/manifest instances rather than patch a field their reconciler
+      // ignores — keeps the API contract in step with the UI gating.
+      let templateSource: { helm?: unknown; manifest?: unknown };
+      try {
+        const { body } = await ctx.k8sCustomObjects.getClusterCustomObject(
+          APPTEMPLATE_GROUP,
+          APPTEMPLATE_VERSION,
+          APPTEMPLATE_PLURAL,
+          current.spec.templateRef,
+        );
+        templateSource = (
+          body as { spec: { source: typeof templateSource } }
+        ).spec.source;
+      } catch (err) {
+        throw k8sErrorToTRPC(err, {
+          fallback: "Failed to read AppTemplate",
+          notFoundMessage: `Template "${current.spec.templateRef}" not found`,
+        });
+      }
+      if (!sourceAcceptsEnvOverrides(templateSource)) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            `Instance "${input.name}" is Helm- or manifest-backed — ` +
+            "per-instance environment overrides are not supported for those source types.",
         });
       }
 

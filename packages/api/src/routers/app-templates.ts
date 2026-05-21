@@ -420,6 +420,12 @@ export const appTemplatesRouter = router({
       });
     }
 
+    // buildTemplateSpec defaults needsPassword to false; the edit form carries
+    // no field for it, so preserve whatever the stored template had rather than
+    // silently clearing it on every save.
+    const spec = buildTemplateSpec(input);
+    spec.needsPassword = current.spec.needsPassword ?? false;
+
     // Whole-spec replacement: `/spec` always exists and the operator only ever
     // writes `status`, so replacing the entire subtree is safe and sidesteps
     // the JSON Patch "op fails on an absent optional path" pitfall. The leading
@@ -431,7 +437,7 @@ export const appTemplatesRouter = router({
         path: "/metadata/resourceVersion",
         value: current.metadata.resourceVersion,
       },
-      { op: "replace", path: "/spec", value: buildTemplateSpec(input) },
+      { op: "replace", path: "/spec", value: spec },
     ];
 
     try {

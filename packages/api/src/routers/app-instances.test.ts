@@ -56,6 +56,12 @@ function instanceBody(spec: Record<string, unknown>) {
   } as never;
 }
 
+// appInstance.update fetches the referenced AppTemplate to gate Helm/manifest
+// sources — stub that GET with the desired source shape.
+function templateGet(source: Record<string, unknown>) {
+  return vi.fn(async () => ({ body: { spec: { source } } }) as never);
+}
+
 describe("appInstance.update", () => {
   it("replaces envOverrides while preserving templateRef and storage", async () => {
     const getNamespacedCustomObject = vi.fn(async () =>
@@ -65,9 +71,14 @@ describe("appInstance.update", () => {
         envOverrides: [{ name: "OLD", value: "1" }],
       }),
     );
+    const getClusterCustomObject = templateGet({ custom: { image: "nginx" } });
     const patchNamespacedCustomObject = vi.fn(async () => ({}) as never);
     const caller = createCaller(
-      tenantCtx({ getNamespacedCustomObject, patchNamespacedCustomObject }),
+      tenantCtx({
+        getNamespacedCustomObject,
+        getClusterCustomObject,
+        patchNamespacedCustomObject,
+      }),
     );
 
     await caller.update({ name: "inst", envOverrides: [{ name: "NEW", value: "2" }] });
@@ -93,15 +104,42 @@ describe("appInstance.update", () => {
     const getNamespacedCustomObject = vi.fn(async () =>
       instanceBody({ templateRef: "tpl", envOverrides: [{ name: "OLD", value: "1" }] }),
     );
+    const getClusterCustomObject = templateGet({ custom: { image: "nginx" } });
     const patchNamespacedCustomObject = vi.fn(async () => ({}) as never);
     const caller = createCaller(
-      tenantCtx({ getNamespacedCustomObject, patchNamespacedCustomObject }),
+      tenantCtx({
+        getNamespacedCustomObject,
+        getClusterCustomObject,
+        patchNamespacedCustomObject,
+      }),
     );
 
     await caller.update({ name: "inst", envOverrides: [] });
 
     const patch = callArgs(patchNamespacedCustomObject, 0)[5] as [PatchOp, PatchOp];
     expect(patch[1].value).toEqual({ templateRef: "tpl" });
+  });
+
+  it("rejects env edits on a Helm-backed instance", async () => {
+    const getNamespacedCustomObject = vi.fn(async () =>
+      instanceBody({ templateRef: "tpl" }),
+    );
+    const getClusterCustomObject = templateGet({
+      helm: { repo: "oci://ghcr.io/x/y" },
+    });
+    const patchNamespacedCustomObject = vi.fn(async () => ({}) as never);
+    const caller = createCaller(
+      tenantCtx({
+        getNamespacedCustomObject,
+        getClusterCustomObject,
+        patchNamespacedCustomObject,
+      }),
+    );
+
+    await expect(
+      caller.update({ name: "inst", envOverrides: [{ name: "NEW", value: "2" }] }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(patchNamespacedCustomObject).not.toHaveBeenCalled();
   });
 
   it("maps a missing instance to NOT_FOUND", async () => {

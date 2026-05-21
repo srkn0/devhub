@@ -37,7 +37,7 @@ function adminCtx(k8s: unknown) {
 
 interface TemplateBody {
   metadata: { name: string; resourceVersion: string; labels?: Record<string, string> };
-  spec: { source: Record<string, unknown> };
+  spec: { source: Record<string, unknown>; needsPassword?: boolean };
 }
 
 function customTemplate(over?: Partial<TemplateBody>): TemplateBody {
@@ -121,6 +121,20 @@ describe("appTemplate.update", () => {
     expect(writeAudit).toHaveBeenCalledWith(
       expect.objectContaining({ action: "template.update", resourceId: "my-tpl" }),
     );
+  });
+
+  it("preserves needsPassword from the stored template — the form omits it", async () => {
+    const k8s = mockK8s({
+      get: customTemplate({
+        spec: { source: { custom: { image: "nginx" } }, needsPassword: true },
+      }),
+      patch: "ok",
+    });
+    const caller = createCaller(adminCtx(k8s));
+    await caller.update(customInput);
+
+    const patch = callArgs(k8s.patchClusterCustomObject, 0)[4] as [PatchOp, PatchOp];
+    expect(patch[1].value).toMatchObject({ needsPassword: true });
   });
 
   it("maps a missing template to NOT_FOUND", async () => {
