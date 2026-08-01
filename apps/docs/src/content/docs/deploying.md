@@ -68,8 +68,8 @@ Five things to set, four of them about routing:
 
 | Path | Default | Notes |
 |---|---|---|
-| `networkPolicy.enabled` | `true` | NetworkPolicies confining web ↔ server ↔ postgres. Silently ignored by clusters without an NP controller. |
-| `networkPolicy.ingressControllerNamespace` | `""` | When set, web ingress is restricted to that ingress controller's namespace. Empty allows any in-cluster source (port-forward still works). |
+| `operator.metrics.networkPolicy.enabled` | `true` | NetworkPolicy for the operator metrics endpoint when metrics are enabled. Silently ignored by clusters without an NP controller. |
+| `operator.metrics.networkPolicy.from` | `[]` | Optional ingress selectors for metrics scraping. Empty means no additional `from` selector is rendered. |
 | `server.securityContext.readOnlyRootFilesystem` | `true` | Server runs with a RO root FS. Pod Security Standards `restricted`-compatible. |
 | `web.securityContext.readOnlyRootFilesystem` | (unset) | Next.js standalone writes `.next/cache`, so the root FS stays writable. Everything else (`runAsNonRoot`, capabilities drop, seccomp) is on by default. |
 

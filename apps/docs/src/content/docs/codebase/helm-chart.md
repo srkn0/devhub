@@ -92,7 +92,12 @@ CI catches the case where someone forgot the copy.
 
 ## NetworkPolicies
 
-templates/networkpolicy.yaml renders three NetworkPolicies (one per platform pod), gated on `networkPolicy.enabled` (default true). The rules mirror the actual call graph:
+The chart currently renders a NetworkPolicy only for the operator metrics
+endpoint, gated by `operator.metrics.networkPolicy.enabled`. Tenant
+NetworkPolicies are created by the Environment controller when an Environment
+CR is reconciled. The umbrella chart does not yet render web/server/postgres
+pod-to-pod NetworkPolicies; the graph below is the target call graph to harden
+against:
 
 ```mermaid
 flowchart TD
@@ -124,7 +129,7 @@ flowchart TD
     class web,server,postgres pod
 ```
 
-Clusters without a NetworkPolicy controller (kindnet, flannel without `--network-policy`) silently ignore these resources, so the toggle is safe to leave on by default.
+Clusters without a NetworkPolicy controller (kindnet, flannel without `--network-policy`) silently ignore NetworkPolicy resources, so the operator metrics toggle is safe to leave on by default.
 
 ## CI version sync
 

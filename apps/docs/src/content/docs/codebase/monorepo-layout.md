@@ -28,7 +28,7 @@ The Go modules in apps/operator/ are independent. They pull their own deps via g
 | env | everywhere | Zod-validated env vars (`src/server.ts`, `src/web.ts`). Fails loud at startup if anything's missing. |
 | ui | web, docs | shadcn-style primitives (`dh-button`, `dh-card`, etc.) plus design tokens in `src/styles/globals.css`. |
 | config | every TS package | Shared `tsconfig.base.json` with `strict: true` and `noUncheckedIndexedAccess`. |
-| charts/devhub | distribution | Helm umbrella chart with three subcharts (operator, server, web), bundled Postgres, NetworkPolicy templates. |
+| charts/devhub | distribution | Helm umbrella chart with three subcharts (operator, server, web), bundled Postgres, and operator metrics NetworkPolicy support. |
 
 ## Dependency direction
 

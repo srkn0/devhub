@@ -45,10 +45,19 @@ https://github.com/user-attachments/assets/bd40fbd9-41e3-411f-951a-cd95a26faed2
 
 ### 📚 Documentation
 
-Want to learn how it works? See the [devhub documentation](https://docs.devhub.example.com) — architecture, CRD reference, multi-tenancy, deploying, and the local-cluster onboarding walkthrough.
+Want to learn how it works? See the [devhub documentation](./apps/docs/src/content/docs/) — architecture, CRD reference, multi-tenancy, deploying, and the local-cluster onboarding walkthrough.
 
 ### 🚀 Deployments
 
 - ☸️ [**Helm chart**](./packages/charts/devhub/) — OCI release at `oci://ghcr.io/srkn0/charts/devhub`. Three subcharts (operator, server, web) — toggle any of them off.
 - 🛠️ [**Local kind cluster**](./apps/docs/src/content/docs/developing/) — one-script bootstrap; reach a working dashboard at `https://app.apps.127-0-0-1.sslip.io` in under 15 minutes.
 - 🔁 [**DevSpace inner loop**](./devspace.yaml) — `devspace dev` syncs source into a running pod with hot reload (air for Go, `next dev` for web).
+
+### 🔐 Security model
+
+devhub is a platform-engineering lab, not a hardened multi-tenant product. The
+operator provisions namespace, quota, limit-range, and egress-oriented tenant
+NetworkPolicies, and the chart can protect the operator metrics endpoint with a
+NetworkPolicy. Platform web/server/postgres pod-to-pod NetworkPolicies are not
+currently rendered by the chart. Treat that as an explicit hardening gap before
+using this outside a controlled lab cluster.

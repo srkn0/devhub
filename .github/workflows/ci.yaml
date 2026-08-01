@@ -92,3 +92,6 @@ jobs:
         # turbo check-types fans out to every package that declares a
         # check-types script; individual packages call tsc --noEmit.
         run: pnpm turbo check-types
+
+      - name: API unit tests
+        run: pnpm --filter @devhub/api test
