@@ -25,8 +25,9 @@ set -euo pipefail
 CLUSTER_NAME="${CLUSTER_NAME:-devhub}"
 BASE_DOMAIN="${BASE_DOMAIN:-apps.127-0-0-1.sslip.io}"
 DEVHUB_NAMESPACE="${DEVHUB_NAMESPACE:-devhub-operator-system}"
-CHART_VERSION="${CHART_VERSION:-0.5.0}"
-GATEWAY_API_VERSION="${GATEWAY_API_VERSION:-v1.2.0}"
+# Empty means latest for the OCI chart. Set CHART_VERSION to pin a release.
+CHART_VERSION="${CHART_VERSION:-}"
+GATEWAY_API_VERSION="${GATEWAY_API_VERSION:-v1.6.1}"
 
 log() { printf "\n\033[1;34m==>\033[0m %s\n" "$*"; }
 
@@ -65,7 +66,13 @@ kubectl config use-context "kind-${CLUSTER_NAME}" >/dev/null
 
 # 2. Gateway API CRDs
 log "Installing Gateway API CRDs (${GATEWAY_API_VERSION})"
-kubectl apply -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/standard-install.yaml" >/dev/null
+kubectl apply --server-side -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/experimental-install.yaml" >/dev/null
+kubectl wait --for=condition=Established --timeout=60s \
+  crd/gatewayclasses.gateway.networking.k8s.io \
+  crd/gateways.gateway.networking.k8s.io \
+  crd/httproutes.gateway.networking.k8s.io \
+  crd/tlsroutes.gateway.networking.k8s.io \
+  crd/backendtlspolicies.gateway.networking.k8s.io >/dev/null
 
 # 3. Traefik with Gateway API
 log "Installing Traefik with Gateway API support"
@@ -76,8 +83,12 @@ helm upgrade --install traefik traefik/traefik \
   --set providers.kubernetesGateway.enabled=true \
   --set service.type=NodePort \
   --set ports.web.nodePort=30080 \
-  --set ports.websecure.nodePort=30443 \
-  --wait
+  --set ports.websecure.nodePort=30443
+
+# Helm's --wait can block on the LoadBalancer status in kind even though the
+# Traefik pod is already usable. The rollout is the meaningful readiness check
+# for this local setup.
+kubectl -n traefik rollout status deployment/traefik --timeout=60s >/dev/null
 
 log "Creating Gateway resource"
 kubectl apply -n traefik -f - <<EOF
@@ -97,9 +108,16 @@ spec:
 EOF
 
 # 4. devhub
-log "Installing devhub from oci://ghcr.io/srkn0/charts/devhub:${CHART_VERSION}"
-helm upgrade --install devhub "oci://ghcr.io/srkn0/charts/devhub" \
-  --version "${CHART_VERSION}" \
+if [[ -n "${CHART_VERSION}" ]]; then
+  log "Installing devhub chart version ${CHART_VERSION}"
+else
+  log "Installing latest devhub chart"
+fi
+DEVHUB_HELM_ARGS=(upgrade --install devhub "oci://ghcr.io/srkn0/charts/devhub")
+if [[ -n "${CHART_VERSION}" ]]; then
+  DEVHUB_HELM_ARGS+=(--version "${CHART_VERSION}")
+fi
+helm "${DEVHUB_HELM_ARGS[@]}" \
   --namespace "${DEVHUB_NAMESPACE}" --create-namespace \
   --set "operator.routing.baseDomain=${BASE_DOMAIN}" \
   --set "operator.routing.http.parentRefs[0].name=traefik" \
