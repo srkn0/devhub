@@ -11,13 +11,11 @@ hooks:
 
 commands:
   up: |-
-    flux suspend kustomization app -n devhub-operator-system
     make -C apps/operator install
     kubectl apply -k apps/operator/config/default
-    kubectl apply -f dev/pvcs.yaml
     devspace dev
   down: |-
-    devspace reset pods && flux resume kustomization app -n devhub-operator-system
+    devspace reset pods
   regen-crds: |-
     cd apps/operator && make generate manifests install
   apply-manifests: |-
@@ -44,6 +42,10 @@ dev:
     env:
       - name: NODE_ENV
         value: development
+      # next dev blocks cross-origin asset requests unless the external
+      # reverse-proxy hostname is explicitly trusted.
+      - name: ALLOWED_DEV_ORIGIN
+        value: app.apps.127-0-0-1.sslip.io
     sync:
       - path: ./:/app
         excludePaths:

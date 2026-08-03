@@ -16,6 +16,7 @@
 #   3. Install Traefik with Gateway API enabled + a Gateway listening on its
 #      internal web entryPoint (:8000), exposed to the host on :80.
 #   4. helm install devhub against that Gateway.
+#   5. Create the retained local PVCs used by DevSpace.
 #
 # DNS-without-DNS: sslip.io resolves <anything>.apps.127-0-0-1.sslip.io to
 # 127.0.0.1, so the wildcard cert / DNS pair you'd need for a real deploy
@@ -140,6 +141,13 @@ helm "${DEVHUB_HELM_ARGS[@]}" \
   --set "web.ingress.className=traefik" \
   --set "server.config.betterAuthUrl=${DASHBOARD_URL}" \
   --wait --timeout 5m
+
+# 5. DevSpace storage. This is applied after Helm so the target namespace
+# exists. The manifest also creates the local-path-retain StorageClass used by
+# these PVCs; kind only provides the deletion-on-cluster-teardown `standard`
+# class by default.
+log "Creating retained local storage for DevSpace"
+kubectl apply -f dev/pvcs.yaml >/dev/null
 
 cat <<EOF
 

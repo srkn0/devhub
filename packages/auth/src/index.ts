@@ -6,32 +6,12 @@ import { admin, organization } from "better-auth/plugins";
 
 import { sendMail } from "./mailer";
 
-/**
- * Derive a shared cookie domain from BETTER_AUTH_URL when the operator hasn't
- * set COOKIE_DOMAIN explicitly. For api.devhub.example.com we infer
- * `devhub.example.com` so cookies set by the server are also visible to the
- * web app on a sibling subdomain. Falls back to host-only cookies for
- * localhost, raw IPs, and apex-only deployments (foo.com).
- *
- * This intentionally doesn't consult the public suffix list — it's a "best
- * effort" default. Set COOKIE_DOMAIN explicitly for production rollouts on
- * registry-style domains (e.g. *.co.uk).
- */
-function deriveCookieDomain(url: string): string | undefined {
-  try {
-    const host = new URL(url).hostname;
-    if (host === "localhost" || /^\d+\.\d+\.\d+\.\d+$/.test(host)) return undefined;
-    const parts = host.split(".");
-    if (parts.length < 3) return undefined; // apex domain like foo.com
-    return parts.slice(1).join(".");
-  } catch {
-    return undefined;
-  }
-}
-
 export function createAuth() {
   const prisma = createPrismaClient();
-  const cookieDomain = env.COOKIE_DOMAIN ?? deriveCookieDomain(env.BETTER_AUTH_URL);
+  // The browser reaches the API through the web app's same-origin proxy, so
+  // host-only cookies are the safe default. Cross-subdomain cookies are only
+  // enabled when an operator explicitly opts in with COOKIE_DOMAIN.
+  const cookieDomain = env.COOKIE_DOMAIN;
 
   return betterAuth({
     database: prismaAdapter(prisma, {
